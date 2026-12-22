@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { HeartHandshake, ArrowLeft, User, Building2 } from "lucide-react";
+import { HeartHandshake, ArrowLeft, User, Building2, Loader2 } from "lucide-react";
 import { CITIES, RELIGIONS } from "@/lib/constants";
 
 function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
@@ -274,9 +274,14 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
             </div>
           )}
 
-          <button type="submit" disabled={submitting} className="btn-primary w-full">
+          <button
+            type="submit"
+            disabled={submitting}
+            aria-busy={submitting}
+            className="btn-primary w-full"
+          >
             {submitting
-              ? "Please wait..."
+              ? <><Loader2 className="h-4 w-4 animate-spin" />{mode === "login" ? "Signing in..." : "Creating account..."}</>
               : mode === "login"
               ? "Sign In"
               : "Create Account"}

@@ -1,6 +1,7 @@
 "use client";
 
-import { X, Printer, ShieldCheck, MapPin, Briefcase, GraduationCap, Users, Phone, Mail, Lock } from "lucide-react";
+import { useState } from "react";
+import { X, Printer, ShieldCheck, MapPin, Briefcase, GraduationCap, Users, Phone, Mail, Lock, Loader2 } from "lucide-react";
 import { calcAge, formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
 import { PhotoGallery, PhotoReference } from "./PhotoGallery";
 
@@ -53,21 +54,28 @@ export function BiodataModal({
   bureauBranding?: string | null;
   onClose: () => void;
 }) {
+  const [isPrinting, setIsPrinting] = useState(false);
   const age = calcAge(candidate.dateOfBirth);
   const hobbies = safeJsonArray(candidate.hobbies);
 
   async function handlePrint() {
-    await fetch("/api/audit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "BIODATA_EXPORTED",
-        entityType: "CandidateProfile",
-        entityId: candidate.id,
-        summary: `Exported printable biodata for ${candidate.fullName} (${candidate.profileCode}).`,
-      }),
-    }).catch(() => {});
-    window.print();
+    if (isPrinting) return;
+    setIsPrinting(true);
+    try {
+      await fetch("/api/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "BIODATA_EXPORTED",
+          entityType: "CandidateProfile",
+          entityId: candidate.id,
+          summary: `Exported printable biodata for ${candidate.fullName} (${candidate.profileCode}).`,
+        }),
+      }).catch(() => {});
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
   }
 
   return (
@@ -81,9 +89,18 @@ export function BiodataModal({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={handlePrint} className="btn-primary py-2 text-xs">
-              <Printer className="h-3.5 w-3.5" />
-              Print / Save PDF
+            <button
+              onClick={handlePrint}
+              disabled={isPrinting}
+              aria-busy={isPrinting}
+              className="btn-primary py-2 text-xs"
+            >
+              {isPrinting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Printer className="h-3.5 w-3.5" />
+              )}
+              {isPrinting ? "Preparing..." : "Print / Save PDF"}
             </button>
             <button
               onClick={onClose}

@@ -19,6 +19,7 @@ import {
   Send,
   Flag,
   Building2,
+  Loader2,
 } from "lucide-react";
 import { AvatarBadge } from "./AvatarBadge";
 import { BiodataCandidate, BiodataModal } from "./BiodataModal";
@@ -119,11 +120,14 @@ export function UserDashboardClient({
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const candidateRequestId = useRef(0);
   const [interests, setInterests] = useState<InterestItem[]>([]);
+  const [loadingInterests, setLoadingInterests] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
   const [draftMsg, setDraftMsg] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [biodataTarget, setBiodataTarget] = useState<BiodataCandidate | null>(null);
   const [reportTarget, setReportTarget] = useState<EnrichedCandidate | null>(null);
   const [reportReason, setReportReason] = useState("");
@@ -215,24 +219,36 @@ export function UserDashboardClient({
   }, [debouncedQ, filterCity, filterReligion, filterDiet, tab]);
 
   const loadInterests = useCallback(async () => {
-    const res = await fetch("/api/interests");
-    if (res.ok) {
+    setLoadingInterests(true);
+    try {
+      const res = await fetch("/api/interests");
+      if (!res.ok) throw new Error("Interest request failed.");
       const data = await res.json();
       setInterests(data.interests || []);
+    } catch {
+      showToast("Couldn't load interests. Please retry.");
+    } finally {
+      setLoadingInterests(false);
     }
   }, []);
 
   const loadMessages = useCallback(async (peerId?: string | null) => {
     const target = peerId ?? activePeerId;
     const url = target ? `/api/messages?peerId=${encodeURIComponent(target)}` : "/api/messages";
-    const res = await fetch(url);
-    if (res.ok) {
+    setLoadingMessages(true);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Messages request failed.");
       const data = await res.json();
       setThreads(data.threads || []);
       setMessages(data.messages || []);
       if (!target && data.threads?.length > 0) {
         setActivePeerId(data.threads[0].candidateId);
       }
+    } catch {
+      showToast("Couldn't load messages. Please retry.");
+    } finally {
+      setLoadingMessages(false);
     }
   }, [activePeerId]);
 
@@ -247,121 +263,166 @@ export function UserDashboardClient({
   }, [loadInterests]);
 
   async function sendInterest(candidateId: string, name: string) {
-    const res = await fetch("/api/interests", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ toCandidateId: candidateId }),
-    });
-    if (res.ok) {
+    if (pendingAction) return;
+    setPendingAction(`interest:${candidateId}`);
+    try {
+      const res = await fetch("/api/interests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toCandidateId: candidateId }),
+      });
+      if (!res.ok) throw new Error("Interest request failed.");
       showToast(`Interest sent to ${name}`);
-      loadCandidates();
-      loadInterests();
+      await Promise.all([loadCandidates(), loadInterests()]);
+    } catch {
+      showToast("Couldn't send interest. Please try again.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
   async function respondInterest(id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN") {
-    const res = await fetch("/api/interests", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    if (res.ok) {
+    if (pendingAction) return;
+    setPendingAction(`interest:${id}`);
+    try {
+      const res = await fetch("/api/interests", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status }),
+      });
+      if (!res.ok) throw new Error("Interest response failed.");
       showToast(`Interest ${status.toLowerCase()}`);
-      loadInterests();
-      loadCandidates();
+      await Promise.all([loadInterests(), loadCandidates()]);
+    } catch {
+      showToast("Couldn't update this interest. Please try again.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
   async function toggleShortlist(candidateId: string) {
-    const res = await fetch("/api/shortlist", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetCandidateId: candidateId }),
-    });
-    if (res.ok) {
+    if (pendingAction) return;
+    setPendingAction(`shortlist:${candidateId}`);
+    try {
+      const res = await fetch("/api/shortlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetCandidateId: candidateId }),
+      });
+      if (!res.ok) throw new Error("Shortlist request failed.");
       const data = await res.json();
       showToast(data.shortlisted ? "Added to shortlist" : "Removed from shortlist");
-      loadCandidates();
+      await loadCandidates();
+    } catch {
+      showToast("Couldn't update your shortlist. Please try again.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
   async function handleSendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!activePeerId || !draftMsg.trim()) return;
-    const res = await fetch("/api/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ toCandidateId: activePeerId, body: draftMsg.trim() }),
-    });
-    if (res.ok) {
+    if (pendingAction || !activePeerId || !draftMsg.trim()) return;
+    setPendingAction("message");
+    try {
+      const res = await fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toCandidateId: activePeerId, body: draftMsg.trim() }),
+      });
+      if (!res.ok) throw new Error("Message request failed.");
       setDraftMsg("");
-      loadMessages(activePeerId);
+      await loadMessages(activePeerId);
+    } catch {
+      showToast("Couldn't send your message. Please try again.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
   async function savePreferences(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/preferences", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        gender: prefGender,
-        minAge: Number(minAge),
-        maxAge: Number(maxAge),
-        minIncomeLakhs: Number(minIncome),
-        religions: prefReligions,
-        cities: prefCities,
-        diets: prefDiets,
-        mustHaveReligion,
-        mustHaveLocation,
-      }),
-    });
-    if (res.ok) {
+    if (pendingAction) return;
+    setPendingAction("preferences");
+    try {
+      const res = await fetch("/api/preferences", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          gender: prefGender,
+          minAge: Number(minAge),
+          maxAge: Number(maxAge),
+          minIncomeLakhs: Number(minIncome),
+          religions: prefReligions,
+          cities: prefCities,
+          diets: prefDiets,
+          mustHaveReligion,
+          mustHaveLocation,
+        }),
+      });
+      if (!res.ok) throw new Error("Preference update failed.");
       showToast("Partner preferences saved — matches re-ranked!");
       setTab("matches");
+    } catch {
+      showToast("Couldn't save your preferences. Please try again.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/profile", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        about: aboutText,
-        visibleToBureaus,
-        blurPhotos,
-        hideContactInfo,
-        contactPhone,
-        city: profCity,
-        profession: profProfession,
-        annualIncomeLakhs: Number(profIncome),
-        diet: profDiet,
-        community: profCommunity,
-      }),
-    });
-    if (res.ok) {
+    if (pendingAction) return;
+    setPendingAction("profile");
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          about: aboutText,
+          visibleToBureaus,
+          blurPhotos,
+          hideContactInfo,
+          contactPhone,
+          city: profCity,
+          profession: profProfession,
+          annualIncomeLakhs: Number(profIncome),
+          diet: profDiet,
+          community: profCommunity,
+        }),
+      });
+      if (!res.ok) throw new Error("Profile update failed.");
       const data = await res.json();
       setProfile((prev) => ({ ...prev, ...data.profile }));
       showToast("Profile & privacy settings saved");
+    } catch {
+      showToast("Couldn't save your profile. Please try again.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
   async function submitReport(e: React.FormEvent) {
     e.preventDefault();
-    if (!reportTarget || !reportReason.trim()) return;
-    const res = await fetch("/api/reports", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        reportedCandidateId: reportTarget.id,
-        reason: reportReason.trim(),
-      }),
-    });
-    if (res.ok) {
+    if (pendingAction || !reportTarget || !reportReason.trim()) return;
+    setPendingAction("report");
+    try {
+      const res = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reportedCandidateId: reportTarget.id,
+          reason: reportReason.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error("Report request failed.");
       showToast("Report submitted to Platform Admin");
       setReportTarget(null);
       setReportReason("");
+    } catch {
+      showToast("Couldn't submit your report. Please try again.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
@@ -485,12 +546,22 @@ export function UserDashboardClient({
           </div>
 
           {loadingCandidates ? (
-            <div className="card p-12 text-center text-sm text-stone-500">Loading matches...</div>
+            <div role="status" className="card flex items-center justify-center gap-2 p-12 text-sm text-stone-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading matches...
+            </div>
           ) : candidateError ? (
             <div role="alert" className="card space-y-3 p-8 text-center text-sm text-rose-700">
               <p>{candidateError}</p>
-              <button type="button" onClick={() => loadCandidates()} className="btn-secondary">
-                Retry
+              <button
+                type="button"
+                onClick={() => loadCandidates()}
+                disabled={loadingCandidates}
+                aria-busy={loadingCandidates}
+                className="btn-secondary"
+              >
+                {loadingCandidates && <Loader2 className="h-4 w-4 animate-spin" />}
+                {loadingCandidates ? "Retrying..." : "Retry"}
               </button>
             </div>
           ) : candidates.length === 0 ? (
@@ -588,29 +659,50 @@ export function UserDashboardClient({
                     ) : c.interest?.status === "PENDING" && c.interest.direction === "received" ? (
                       <button
                         onClick={() => respondInterest(c.interest!.id, "ACCEPTED")}
+                        disabled={pendingAction !== null}
+                        aria-busy={pendingAction === `interest:${c.interest!.id}`}
                         className="btn-primary flex-1 py-2 text-xs"
                       >
-                        <Check className="h-3.5 w-3.5" /> Accept Interest
+                        {pendingAction === `interest:${c.interest!.id}` ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" />
+                        )}
+                        {pendingAction === `interest:${c.interest!.id}` ? "Accepting..." : "Accept Interest"}
                       </button>
                     ) : (
                       <button
                         onClick={() => sendInterest(c.id, c.fullName)}
+                        disabled={pendingAction !== null}
+                        aria-busy={pendingAction === `interest:${c.id}`}
                         className="btn-primary flex-1 py-2 text-xs"
                       >
-                        <Heart className="h-3.5 w-3.5" /> Send Interest
+                        {pendingAction === `interest:${c.id}` ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Heart className="h-3.5 w-3.5" />
+                        )}
+                        {pendingAction === `interest:${c.id}` ? "Sending..." : "Send Interest"}
                       </button>
                     )}
 
                     <button
                       onClick={() => toggleShortlist(c.id)}
+                      disabled={pendingAction !== null}
+                      aria-busy={pendingAction === `shortlist:${c.id}`}
+                      aria-label={pendingAction === `shortlist:${c.id}` ? "Updating shortlist" : "Shortlist"}
                       className={`rounded-xl border p-2 transition ${
                         c.shortlisted
                           ? "border-brand-300 bg-brand-50 text-brand-700"
                           : "border-stone-200 text-stone-500 hover:bg-stone-50"
                       }`}
-                      title="Shortlist"
+                      title={pendingAction === `shortlist:${c.id}` ? "Updating shortlist..." : "Shortlist"}
                     >
-                      <Bookmark className="h-4 w-4" fill={c.shortlisted ? "currentColor" : "none"} />
+                      {pendingAction === `shortlist:${c.id}` ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Bookmark className="h-4 w-4" fill={c.shortlisted ? "currentColor" : "none"} />
+                      )}
                     </button>
                     <button
                       onClick={() => setBiodataTarget(c)}
@@ -638,8 +730,10 @@ export function UserDashboardClient({
                 type="button"
                 onClick={() => loadCandidates(nextCandidatePage, true)}
                 disabled={loadingMoreCandidates}
+                aria-busy={loadingMoreCandidates}
                 className="btn-secondary"
               >
+                {loadingMoreCandidates && <Loader2 className="h-4 w-4 animate-spin" />}
                 {loadingMoreCandidates ? "Loading more..." : "Load more matches"}
               </button>
             </div>
@@ -650,7 +744,12 @@ export function UserDashboardClient({
       {/* INTERESTS TAB */}
       {tab === "interests" && (
         <div className="grid gap-4 md:grid-cols-2">
-          {interests.length === 0 ? (
+          {loadingInterests ? (
+            <div role="status" className="card col-span-2 flex items-center justify-center gap-2 p-12 text-sm text-stone-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading your interests...
+            </div>
+          ) : interests.length === 0 ? (
             <div className="card col-span-2 p-12 text-center text-sm text-stone-500">
               No interests yet. Explore Matches to connect with people.
             </div>
@@ -715,24 +814,41 @@ export function UserDashboardClient({
                     <>
                       <button
                         onClick={() => respondInterest(item.id, "ACCEPTED")}
+                        disabled={pendingAction !== null}
+                        aria-busy={pendingAction === `interest:${item.id}`}
                         className="btn-primary flex-1 py-2 text-xs"
                       >
-                        <Check className="h-3.5 w-3.5" /> Accept
+                        {pendingAction === `interest:${item.id}` ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" />
+                        )}
+                        {pendingAction === `interest:${item.id}` ? "Accepting..." : "Accept"}
                       </button>
                       <button
                         onClick={() => respondInterest(item.id, "DECLINED")}
+                        disabled={pendingAction !== null}
+                        aria-busy={pendingAction === `interest:${item.id}`}
                         className="btn-secondary flex-1 py-2 text-xs"
                       >
-                        <X className="h-3.5 w-3.5" /> Decline
+                        {pendingAction === `interest:${item.id}` ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <X className="h-3.5 w-3.5" />
+                        )}
+                        {pendingAction === `interest:${item.id}` ? "Declining..." : "Decline"}
                       </button>
                     </>
                   )}
                   {item.direction === "sent" && item.status === "PENDING" && (
                     <button
                       onClick={() => respondInterest(item.id, "WITHDRAWN")}
+                      disabled={pendingAction !== null}
+                      aria-busy={pendingAction === `interest:${item.id}`}
                       className="btn-secondary py-2 text-xs"
                     >
-                      Withdraw
+                      {pendingAction === `interest:${item.id}` && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {pendingAction === `interest:${item.id}` ? "Withdrawing..." : "Withdraw"}
                     </button>
                   )}
                   {item.status === "ACCEPTED" && (
@@ -760,7 +876,12 @@ export function UserDashboardClient({
             <div className="border-b border-stone-100 px-4 py-3 text-xs font-bold uppercase tracking-wider text-stone-500">
               Mutual Matches ({threads.length})
             </div>
-            {threads.length === 0 ? (
+            {loadingMessages ? (
+              <div role="status" className="flex items-center justify-center gap-2 p-5 text-xs text-stone-500">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading conversations...
+              </div>
+            ) : threads.length === 0 ? (
               <p className="p-5 text-xs text-stone-500">
                 Accept an interest to unlock private messaging.
               </p>
@@ -787,7 +908,12 @@ export function UserDashboardClient({
             {activePeerId ? (
               <>
                 <div className="flex-1 space-y-3 overflow-y-auto p-5">
-                  {messages.length === 0 ? (
+                  {loadingMessages ? (
+                    <div role="status" className="flex items-center justify-center gap-2 py-8 text-xs text-stone-500">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading conversation...
+                    </div>
+                  ) : messages.length === 0 ? (
                     <p className="text-center text-xs text-stone-400">
                       Say hello to start the conversation!
                     </p>
@@ -820,8 +946,18 @@ export function UserDashboardClient({
                     value={draftMsg}
                     onChange={(e) => setDraftMsg(e.target.value)}
                   />
-                  <button type="submit" className="btn-primary">
-                    <Send className="h-4 w-4" /> Send
+                  <button
+                    type="submit"
+                    disabled={pendingAction !== null || !draftMsg.trim()}
+                    aria-busy={pendingAction === "message"}
+                    className="btn-primary"
+                  >
+                    {pendingAction === "message" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    {pendingAction === "message" ? "Sending..." : "Send"}
                   </button>
                 </form>
               </>
@@ -935,8 +1071,14 @@ export function UserDashboardClient({
             </div>
           </div>
 
-          <button type="submit" className="btn-primary">
-            Save Preferences &amp; Re-rank Matches
+          <button
+            type="submit"
+            disabled={pendingAction !== null}
+            aria-busy={pendingAction === "preferences"}
+            className="btn-primary"
+          >
+            {pendingAction === "preferences" && <Loader2 className="h-4 w-4 animate-spin" />}
+            {pendingAction === "preferences" ? "Saving preferences..." : "Save Preferences & Re-rank Matches"}
           </button>
         </form>
       )}
@@ -994,8 +1136,14 @@ export function UserDashboardClient({
               />
             </div>
             <div className="flex flex-wrap gap-3">
-              <button type="submit" className="btn-primary">
-                Save Profile &amp; Privacy
+              <button
+                type="submit"
+                disabled={pendingAction !== null}
+                aria-busy={pendingAction === "profile"}
+                className="btn-primary"
+              >
+                {pendingAction === "profile" && <Loader2 className="h-4 w-4 animate-spin" />}
+                {pendingAction === "profile" ? "Saving profile..." : "Save Profile & Privacy"}
               </button>
               <button
                 type="button"
@@ -1094,8 +1242,14 @@ export function UserDashboardClient({
               <button type="button" onClick={() => setReportTarget(null)} className="btn-secondary">
                 Cancel
               </button>
-              <button type="submit" className="btn-primary">
-                Submit Report
+              <button
+                type="submit"
+                disabled={pendingAction !== null}
+                aria-busy={pendingAction === "report"}
+                className="btn-primary"
+              >
+                {pendingAction === "report" && <Loader2 className="h-4 w-4 animate-spin" />}
+                {pendingAction === "report" ? "Submitting..." : "Submit Report"}
               </button>
             </div>
           </form>

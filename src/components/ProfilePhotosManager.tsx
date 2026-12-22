@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ImagePlus, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
 import { PhotoGallery, PhotoReference } from "./PhotoGallery";
 
 interface ProfilePhoto extends PhotoReference {
@@ -16,6 +16,7 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
   const [maxPhotos, setMaxPhotos] = useState(6);
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
+  const [pendingPhotoAction, setPendingPhotoAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -88,7 +89,9 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
     }
   }
 
-  async function saveOrder(photoIds: string[]) {
+  async function saveOrder(photoIds: string[], actionKey: string) {
+    if (pendingPhotoAction || isUploading) return;
+    setPendingPhotoAction(actionKey);
     setError(null);
     try {
       const response = await fetch(`/api/profile/photos/${photoIds[0]}`, {
@@ -98,9 +101,7 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
       });
       const data = await response.json();
       if (!response.ok) {
-        setError(data.error || "Could not update your photo order.");
-        await loadPhotos();
-        return;
+        throw new Error(data.error || "Could not update your photo order.");
       }
       setPhotos((current) => {
         const byId = new Map(current.map((photo) => [photo.id, photo]));
@@ -110,22 +111,38 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
         });
       });
       setNotice("Photo order updated.");
-    } catch {
-      setError("Connection issue. Could not update your photo order.");
+    } catch (orderError) {
       await loadPhotos();
+      setError(
+        orderError instanceof Error
+          ? orderError.message
+          : "Connection issue. Could not update your photo order."
+      );
+    } finally {
+      setPendingPhotoAction(null);
     }
   }
 
   async function movePhoto(index: number, direction: -1 | 1) {
     const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= photos.length) return;
+    if (
+      targetIndex < 0 ||
+      targetIndex >= photos.length ||
+      pendingPhotoAction ||
+      isUploading
+    ) return;
     const ordered = [...photos];
     [ordered[index], ordered[targetIndex]] = [ordered[targetIndex], ordered[index]];
-    await saveOrder(ordered.map((photo) => photo.id));
+    await saveOrder(
+      ordered.map((photo) => photo.id),
+      `order:${photos[index].id}:${direction}`
+    );
   }
 
   async function deletePhoto(photo: ProfilePhoto) {
+    if (pendingPhotoAction || isUploading) return;
     if (!window.confirm("Delete this photo from your profile?")) return;
+    setPendingPhotoAction(`delete:${photo.id}`);
     setError(null);
     setNotice(null);
     try {
@@ -134,11 +151,12 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
       if (!response.ok) throw new Error(data.error || "Could not delete the photo.");
       setPhotos((current) => current.filter((item) => item.id !== photo.id));
       setNotice("Photo deleted.");
-      await loadPhotos();
     } catch (deleteError) {
       setError(
         deleteError instanceof Error ? deleteError.message : "Could not delete the photo."
       );
+    } finally {
+      setPendingPhotoAction(null);
     }
   }
 
@@ -157,10 +175,11 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={isLoading || isUploading || photos.length >= maxPhotos}
+          disabled={isLoading || isUploading || pendingPhotoAction !== null || photos.length >= maxPhotos}
+          aria-busy={isUploading}
           className="btn-primary shrink-0 py-2 text-xs"
         >
-          <ImagePlus className="h-4 w-4" />
+          {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
           {isUploading ? "Uploading..." : "Add photos"}
         </button>
         <input
@@ -178,7 +197,10 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
       {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
 
       {isLoading ? (
-        <p className="py-6 text-center text-sm text-stone-500">Loading your photos...</p>
+        <p role="status" className="flex items-center justify-center gap-2 py-6 text-sm text-stone-500">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading your photos...
+        </p>
       ) : photos.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-8 text-center">
           <ImagePlus className="mx-auto h-8 w-8 text-stone-400" />
@@ -203,29 +225,44 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
                   <button
                     type="button"
                     onClick={() => movePhoto(index, -1)}
-                    disabled={index === 0 || isUploading}
+                    disabled={index === 0 || isUploading || pendingPhotoAction !== null}
+                    aria-busy={pendingPhotoAction === `order:${photo.id}:-1`}
                     className="rounded-lg p-2 text-stone-500 hover:bg-stone-100 disabled:opacity-30"
                     aria-label={`Move photo ${index + 1} earlier`}
                   >
-                    <ArrowUp className="h-4 w-4" />
+                    {pendingPhotoAction === `order:${photo.id}:-1` ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowUp className="h-4 w-4" />
+                    )}
                   </button>
                   <button
                     type="button"
                     onClick={() => movePhoto(index, 1)}
-                    disabled={index === photos.length - 1 || isUploading}
+                    disabled={index === photos.length - 1 || isUploading || pendingPhotoAction !== null}
+                    aria-busy={pendingPhotoAction === `order:${photo.id}:1`}
                     className="rounded-lg p-2 text-stone-500 hover:bg-stone-100 disabled:opacity-30"
                     aria-label={`Move photo ${index + 1} later`}
                   >
-                    <ArrowDown className="h-4 w-4" />
+                    {pendingPhotoAction === `order:${photo.id}:1` ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowDown className="h-4 w-4" />
+                    )}
                   </button>
                   <button
                     type="button"
                     onClick={() => deletePhoto(photo)}
-                    disabled={isUploading}
+                    disabled={isUploading || pendingPhotoAction !== null}
+                    aria-busy={pendingPhotoAction === `delete:${photo.id}`}
                     className="rounded-lg p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-30"
                     aria-label={`Delete photo ${index + 1}`}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    {pendingPhotoAction === `delete:${photo.id}` ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -233,7 +270,18 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
           ))}
         </div>
       )}
-      {isUploading && <p role="status" className="text-xs text-stone-500">Uploading your photos securely...</p>}
+      {isUploading && (
+        <p role="status" className="flex items-center gap-2 text-xs text-stone-500">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Uploading your photos securely...
+        </p>
+      )}
+      {pendingPhotoAction?.startsWith("order:") && (
+        <p role="status" className="flex items-center gap-2 text-xs text-stone-500">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Updating photo order...
+        </p>
+      )}
     </section>
   );
 }
