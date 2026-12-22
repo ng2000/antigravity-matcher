@@ -1,0 +1,277 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser, logAudit } from "@/lib/auth";
+import { calcAge, computeCompletionScore, computeMatchScore } from "@/lib/matching";
+import { sanitizeCandidateForViewer } from "@/lib/privacy";
+import { AVATAR_TONES } from "@/lib/constants";
+
+export const runtime = "nodejs";
+
+export async function GET(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const q = (searchParams.get("q") || "").trim().toLowerCase();
+  const gender = searchParams.get("gender") || "";
+  const religion = searchParams.get("religion") || "";
+  const community = searchParams.get("community") || "";
+  const city = searchParams.get("city") || "";
+  const maritalStatus = searchParams.get("maritalStatus") || "";
+  const diet = searchParams.get("diet") || "";
+  const minAge = Number(searchParams.get("minAge") || 0);
+  const maxAge = Number(searchParams.get("maxAge") || 0);
+  const minIncome = Number(searchParams.get("minIncome") || 0);
+  const scope = searchParams.get("scope") || "all"; // all | my-clients | shortlist
+  const presetId = searchParams.get("presetId") || "";
+
+  // Determine bureau access
+  if (user.role === "BUREAU" && user.bureau?.approvalStatus !== "APPROVED") {
+    // Pending bureaus can only see their own clients
+    if (scope !== "my-clients") {
+      return NextResponse.json({
+        candidates: [],
+        bureauPending: true,
+        message: "Your bureau account is awaiting admin verification before full directory access is enabled.",
+      });
+    }
+  }
+
+  let activePref = user.candidate?.preference ?? null;
+  if (user.role === "BUREAU" && user.bureau && presetId) {
+    activePref = await prisma.partnerPreference.findFirst({
+      where: { id: presetId, bureauId: user.bureau.id },
+    });
+  }
+
+  // Query base candidates
+  const where: Record<string, unknown> = {
+    profileStatus: "ACTIVE",
+  };
+
+  if (user.role === "USER" && user.candidate) {
+    where.id = { not: user.candidate.id };
+  }
+
+  if (user.role === "BUREAU" && user.bureau) {
+    if (scope === "my-clients") {
+      where.managedByBureauId = user.bureau.id;
+    } else {
+      where.OR = [
+        { visibleToBureaus: true },
+        { managedByBureauId: user.bureau.id },
+      ];
+    }
+  }
+
+  if (gender && gender !== "Any") where.gender = gender;
+  if (religion && religion !== "Any") where.religion = religion;
+  if (community && community !== "Any") where.community = community;
+  if (city && city !== "Any") where.city = city;
+  if (maritalStatus && maritalStatus !== "Any") where.maritalStatus = maritalStatus;
+  if (diet && diet !== "Any") where.diet = diet;
+  if (minIncome > 0) where.annualIncomeLakhs = { gte: minIncome };
+
+  const candidates = await prisma.candidateProfile.findMany({
+    where,
+    include: {
+      managedByBureau: {
+        select: { id: true, businessName: true, city: true, approvalStatus: true },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  // Load viewer's relationships for enrichment
+  let mutualIds = new Set<string>();
+  let interestMap = new Map<string, { id: string; status: string; direction: "sent" | "received" }>();
+  let shortlistIds = new Set<string>();
+  let bureauNoteMap = new Map<string, { pipelineStage: string; note: string }>();
+
+  if (user.role === "USER" && user.candidate) {
+    const [interests, shortlists] = await Promise.all([
+      prisma.interest.findMany({
+        where: {
+          OR: [
+            { fromCandidateId: user.candidate.id },
+            { toCandidateId: user.candidate.id },
+          ],
+        },
+      }),
+      prisma.shortlist.findMany({
+        where: { ownerCandidateId: user.candidate.id },
+      }),
+    ]);
+
+    for (const i of interests) {
+      const isSent = i.fromCandidateId === user.candidate.id;
+      const otherId = isSent ? i.toCandidateId : i.fromCandidateId;
+      interestMap.set(otherId, {
+        id: i.id,
+        status: i.status,
+        direction: isSent ? "sent" : "received",
+      });
+      if (i.status === "ACCEPTED") mutualIds.add(otherId);
+    }
+    shortlistIds = new Set(shortlists.map((s) => s.targetCandidateId));
+  }
+
+  if (user.role === "BUREAU" && user.bureau) {
+    const [shortlists, notes] = await Promise.all([
+      prisma.shortlist.findMany({ where: { bureauId: user.bureau.id } }),
+      prisma.bureauNote.findMany({ where: { bureauId: user.bureau.id } }),
+    ]);
+    shortlistIds = new Set(shortlists.map((s) => s.targetCandidateId));
+    for (const n of notes) {
+      bureauNoteMap.set(n.candidateId, { pipelineStage: n.pipelineStage, note: n.note });
+    }
+  }
+
+  let results = candidates
+    .filter((c) => {
+      if (scope === "shortlist" && !shortlistIds.has(c.id)) return false;
+      const age = calcAge(c.dateOfBirth);
+      if (minAge > 0 && age < minAge) return false;
+      if (maxAge > 0 && age > maxAge) return false;
+      if (q) {
+        const hay = `${c.fullName} ${c.profileCode} ${c.city} ${c.community} ${c.religion} ${c.profession} ${c.education} ${c.company || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .map((c) => {
+      const safe = sanitizeCandidateForViewer(c, {
+        viewerRole: user.role,
+        viewerCandidateId: user.candidate?.id,
+        viewerBureauId: user.bureau?.id,
+        hasMutualMatch: mutualIds.has(c.id),
+      });
+
+      const match = computeMatchScore(c, activePref);
+      return {
+        ...safe,
+        managedByBureau: c.managedByBureau,
+        age: calcAge(c.dateOfBirth),
+        matchScore: match.score,
+        matchReasons: match.reasons,
+        shortlisted: shortlistIds.has(c.id),
+        interest: interestMap.get(c.id) ?? null,
+        bureauNote: bureauNoteMap.get(c.id) ?? null,
+      };
+    });
+
+  // Sort by matchScore when scoring preference exists (for users or bureau preset matching)
+  if (user.role === "USER" || presetId) {
+    results = results.sort((a, b) => b.matchScore - a.matchScore);
+  }
+
+  return NextResponse.json({ candidates: results, bureauPending: false });
+}
+
+const createClientSchema = z.object({
+  fullName: z.string().min(2).max(100),
+  gender: z.enum(["Male", "Female"]),
+  dateOfBirth: z.string().min(4),
+  heightCm: z.number().int().min(120).max(220).default(168),
+  maritalStatus: z.string().default("Never Married"),
+  religion: z.string().default("Hindu"),
+  community: z.string().default("Punjabi"),
+  motherTongue: z.string().default("Hindi"),
+  city: z.string().default("Delhi NCR"),
+  state: z.string().default("Delhi"),
+  education: z.string().default("B.Tech / B.E."),
+  college: z.string().optional(),
+  profession: z.string().default("Working Professional"),
+  company: z.string().optional(),
+  annualIncomeLakhs: z.number().int().min(0).max(500).default(15),
+  familyType: z.string().default("Nuclear"),
+  familyValues: z.string().default("Moderate"),
+  fatherOccupation: z.string().optional(),
+  motherOccupation: z.string().optional(),
+  diet: z.string().default("Vegetarian"),
+  about: z.string().min(10).max(1500),
+  hobbies: z.array(z.string()).default([]),
+  contactPhone: z.string().optional(),
+  contactEmail: z.string().optional(),
+  visibleToBureaus: z.boolean().default(true),
+});
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "BUREAU" || !user.bureau) {
+    return NextResponse.json({ error: "Only marriage bureaus can add offline client profiles." }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const parsed = createClientSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid client profile details." },
+      { status: 400 }
+    );
+  }
+
+  const d = parsed.data;
+  const count = await prisma.candidateProfile.count();
+  const profileCode = `SUT-${1001 + count + Math.floor(Math.random() * 90)}`;
+  const hobbiesJson = JSON.stringify(d.hobbies);
+  const completionScore = computeCompletionScore({
+    ...d,
+    hobbies: hobbiesJson,
+    college: d.college ?? null,
+    company: d.company ?? null,
+    fatherOccupation: d.fatherOccupation ?? null,
+    motherOccupation: d.motherOccupation ?? null,
+    contactPhone: d.contactPhone ?? null,
+  });
+
+  const candidate = await prisma.candidateProfile.create({
+    data: {
+      profileCode,
+      managedByBureauId: user.bureau.id,
+      managedByLabel: "Bureau",
+      fullName: d.fullName.trim(),
+      gender: d.gender,
+      dateOfBirth: d.dateOfBirth,
+      heightCm: d.heightCm,
+      maritalStatus: d.maritalStatus,
+      religion: d.religion,
+      community: d.community,
+      motherTongue: d.motherTongue,
+      city: d.city,
+      state: d.state,
+      education: d.education,
+      college: d.college || null,
+      profession: d.profession,
+      company: d.company || null,
+      annualIncomeLakhs: d.annualIncomeLakhs,
+      familyType: d.familyType,
+      familyValues: d.familyValues,
+      fatherOccupation: d.fatherOccupation || null,
+      motherOccupation: d.motherOccupation || null,
+      diet: d.diet,
+      about: d.about,
+      hobbies: hobbiesJson,
+      avatarTone: AVATAR_TONES[Math.floor(Math.random() * AVATAR_TONES.length)],
+      visibleToBureaus: d.visibleToBureaus,
+      hideContactInfo: true,
+      contactPhone: d.contactPhone || user.bureau.contactPhone,
+      contactEmail: d.contactEmail || user.bureau.contactEmail,
+      verificationStatus: user.bureau.approvalStatus === "APPROVED" ? "VERIFIED" : "PENDING",
+      profileStatus: "ACTIVE",
+      completionScore,
+    },
+  });
+
+  await logAudit({
+    actorUserId: user.id,
+    actorRole: "BUREAU",
+    action: "CLIENT_PROFILE_CREATED",
+    entityType: "CandidateProfile",
+    entityId: candidate.id,
+    summary: `${user.bureau.businessName} added offline client profile ${candidate.fullName} (${candidate.profileCode}).`,
+  });
+
+  return NextResponse.json({ candidate }, { status: 201 });
+}

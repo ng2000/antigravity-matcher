@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Sutra</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #faf7f5;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #1c1917;
+      padding: 24px;
+      text-align: center;
+    }
+    .card {
+      max-width: 340px;
+      background: #ffffff;
+      border: 1px solid #e7e5e4;
+      border-radius: 24px;
+      padding: 28px 24px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+    }
+    .logo {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 14px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, #e11d48, #881337);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-family: Georgia, serif;
+      font-size: 28px;
+      font-weight: 700;
+    }
+    h1 { font-family: Georgia, serif; font-size: 22px; margin-bottom: 8px; }
+    p { font-size: 13px; color: #57534e; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">S</div>
+    <h1>Sutra</h1>
+    <p>
+      Unable to reach the Sutra server right now. Check your internet connection or update <code>SUTRA_APP_URL</code> in <code>capacitor.config.ts</code>.
+    </p>
+  </div>
+</body>
+</html>

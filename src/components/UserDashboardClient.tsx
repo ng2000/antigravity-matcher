@@ -1,0 +1,1033 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Sparkles,
+  Search,
+  Heart,
+  MessageSquare,
+  SlidersHorizontal,
+  UserCog,
+  Bookmark,
+  ShieldCheck,
+  MapPin,
+  Briefcase,
+  GraduationCap,
+  FileText,
+  Check,
+  X,
+  Send,
+  Flag,
+  Building2,
+} from "lucide-react";
+import { AvatarBadge } from "./AvatarBadge";
+import { BiodataCandidate, BiodataModal } from "./BiodataModal";
+import { CITIES, COMMUNITIES, DIETS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
+import { formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
+
+interface EnrichedCandidate extends BiodataCandidate {
+  age: number;
+  matchScore: number;
+  matchReasons: string[];
+  shortlisted: boolean;
+  interest: { id: string; status: string; direction: "sent" | "received" } | null;
+}
+
+interface InterestItem {
+  id: string;
+  status: string;
+  note: string | null;
+  direction: "sent" | "received";
+  initiatedByBureau: string | null;
+  otherCandidate: {
+    id: string;
+    profileCode: string;
+    fullName: string;
+    age: number;
+    city: string;
+    religion: string;
+    community: string;
+    education: string;
+    profession: string;
+    avatarTone: string;
+    blurPhotos: boolean;
+    managedByLabel: string;
+    managedByBureau: string | null;
+    contactPhone: string | null;
+    contactEmail: string | null;
+  };
+}
+
+interface Thread {
+  candidateId: string;
+  profileCode: string;
+  fullName: string;
+  age: number;
+  city: string;
+  profession: string;
+  avatarTone: string;
+  lastMessage: string;
+}
+
+interface ChatMessage {
+  id: string;
+  fromCandidateId: string;
+  toCandidateId: string;
+  body: string;
+  createdAt: string;
+}
+
+export function UserDashboardClient({
+  initialProfile,
+  initialPreference,
+}: {
+  initialProfile: BiodataCandidate & {
+    visibleToBureaus: boolean;
+    hideContactInfo: boolean;
+    profileStatus: string;
+    completionScore: number;
+    createdAt: string;
+    updatedAt: string;
+  };
+  initialPreference: {
+    gender: string | null;
+    minAge: number;
+    maxAge: number;
+    minHeightCm: number;
+    maxHeightCm: number;
+    minIncomeLakhs: number;
+    religions: string;
+    communities: string;
+    cities: string;
+    maritalStatuses: string;
+    educations: string;
+    diets: string;
+    mustHaveReligion: boolean;
+    mustHaveLocation: boolean;
+  } | null;
+}) {
+  const [tab, setTab] = useState<"matches" | "shortlist" | "interests" | "messages" | "preferences" | "profile">("matches");
+  const [profile, setProfile] = useState(initialProfile);
+  const [candidates, setCandidates] = useState<EnrichedCandidate[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(true);
+  const [interests, setInterests] = useState<InterestItem[]>([]);
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [activePeerId, setActivePeerId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draftMsg, setDraftMsg] = useState("");
+  const [toast, setToast] = useState<string | null>(null);
+  const [biodataTarget, setBiodataTarget] = useState<BiodataCandidate | null>(null);
+  const [reportTarget, setReportTarget] = useState<EnrichedCandidate | null>(null);
+  const [reportReason, setReportReason] = useState("");
+
+  // Search filters
+  const [q, setQ] = useState("");
+  const [filterCity, setFilterCity] = useState("Any");
+  const [filterReligion, setFilterReligion] = useState("Any");
+  const [filterDiet, setFilterDiet] = useState("Any");
+
+  // Preferences form state
+  const [prefGender, setPrefGender] = useState(initialPreference?.gender || (profile.gender === "Male" ? "Female" : "Male"));
+  const [minAge, setMinAge] = useState(initialPreference?.minAge ?? 24);
+  const [maxAge, setMaxAge] = useState(initialPreference?.maxAge ?? 32);
+  const [minIncome, setMinIncome] = useState(initialPreference?.minIncomeLakhs ?? 0);
+  const [prefReligions, setPrefReligions] = useState<string[]>(safeJsonArray(initialPreference?.religions));
+  const [prefCities, setPrefCities] = useState<string[]>(safeJsonArray(initialPreference?.cities));
+  const [prefDiets, setPrefDiets] = useState<string[]>(safeJsonArray(initialPreference?.diets));
+  const [mustHaveReligion, setMustHaveReligion] = useState(Boolean(initialPreference?.mustHaveReligion));
+  const [mustHaveLocation, setMustHaveLocation] = useState(Boolean(initialPreference?.mustHaveLocation));
+
+  // Profile form state
+  const [aboutText, setAboutText] = useState(profile.about);
+  const [visibleToBureaus, setVisibleToBureaus] = useState(profile.visibleToBureaus);
+  const [blurPhotos, setBlurPhotos] = useState(profile.blurPhotos);
+  const [hideContactInfo, setHideContactInfo] = useState(profile.hideContactInfo);
+  const [contactPhone, setContactPhone] = useState(profile.contactPhone || "");
+  const [profCity, setProfCity] = useState(profile.city);
+  const [profProfession, setProfProfession] = useState(profile.profession);
+  const [profIncome, setProfIncome] = useState(profile.annualIncomeLakhs);
+  const [profDiet, setProfDiet] = useState(profile.diet);
+  const [profCommunity, setProfCommunity] = useState(profile.community);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3200);
+  }
+
+  const loadCandidates = useCallback(async () => {
+    setLoadingCandidates(true);
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (filterCity !== "Any") params.set("city", filterCity);
+    if (filterReligion !== "Any") params.set("religion", filterReligion);
+    if (filterDiet !== "Any") params.set("diet", filterDiet);
+    if (tab === "shortlist") params.set("scope", "shortlist");
+
+    const res = await fetch(`/api/candidates?${params.toString()}`);
+    if (res.ok) {
+      const data = await res.json();
+      setCandidates(data.candidates || []);
+    }
+    setLoadingCandidates(false);
+  }, [q, filterCity, filterReligion, filterDiet, tab]);
+
+  const loadInterests = useCallback(async () => {
+    const res = await fetch("/api/interests");
+    if (res.ok) {
+      const data = await res.json();
+      setInterests(data.interests || []);
+    }
+  }, []);
+
+  const loadMessages = useCallback(async (peerId?: string | null) => {
+    const target = peerId ?? activePeerId;
+    const url = target ? `/api/messages?peerId=${encodeURIComponent(target)}` : "/api/messages";
+    const res = await fetch(url);
+    if (res.ok) {
+      const data = await res.json();
+      setThreads(data.threads || []);
+      setMessages(data.messages || []);
+      if (!target && data.threads?.length > 0) {
+        setActivePeerId(data.threads[0].candidateId);
+      }
+    }
+  }, [activePeerId]);
+
+  useEffect(() => {
+    if (tab === "matches" || tab === "shortlist") loadCandidates();
+    if (tab === "interests") loadInterests();
+    if (tab === "messages") loadMessages(activePeerId);
+  }, [tab, loadCandidates, loadInterests, loadMessages, activePeerId]);
+
+  useEffect(() => {
+    loadInterests();
+  }, [loadInterests]);
+
+  async function sendInterest(candidateId: string, name: string) {
+    const res = await fetch("/api/interests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ toCandidateId: candidateId }),
+    });
+    if (res.ok) {
+      showToast(`Interest sent to ${name}`);
+      loadCandidates();
+      loadInterests();
+    }
+  }
+
+  async function respondInterest(id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN") {
+    const res = await fetch("/api/interests", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status }),
+    });
+    if (res.ok) {
+      showToast(`Interest ${status.toLowerCase()}`);
+      loadInterests();
+      loadCandidates();
+    }
+  }
+
+  async function toggleShortlist(candidateId: string) {
+    const res = await fetch("/api/shortlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetCandidateId: candidateId }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      showToast(data.shortlisted ? "Added to shortlist" : "Removed from shortlist");
+      loadCandidates();
+    }
+  }
+
+  async function handleSendMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activePeerId || !draftMsg.trim()) return;
+    const res = await fetch("/api/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ toCandidateId: activePeerId, body: draftMsg.trim() }),
+    });
+    if (res.ok) {
+      setDraftMsg("");
+      loadMessages(activePeerId);
+    }
+  }
+
+  async function savePreferences(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/preferences", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        gender: prefGender,
+        minAge: Number(minAge),
+        maxAge: Number(maxAge),
+        minIncomeLakhs: Number(minIncome),
+        religions: prefReligions,
+        cities: prefCities,
+        diets: prefDiets,
+        mustHaveReligion,
+        mustHaveLocation,
+      }),
+    });
+    if (res.ok) {
+      showToast("Partner preferences saved — matches re-ranked!");
+      setTab("matches");
+    }
+  }
+
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        about: aboutText,
+        visibleToBureaus,
+        blurPhotos,
+        hideContactInfo,
+        contactPhone,
+        city: profCity,
+        profession: profProfession,
+        annualIncomeLakhs: Number(profIncome),
+        diet: profDiet,
+        community: profCommunity,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setProfile((prev) => ({ ...prev, ...data.profile }));
+      showToast("Profile & privacy settings saved");
+    }
+  }
+
+  async function submitReport(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reportTarget || !reportReason.trim()) return;
+    const res = await fetch("/api/reports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reportedCandidateId: reportTarget.id,
+        reason: reportReason.trim(),
+      }),
+    });
+    if (res.ok) {
+      showToast("Report submitted to Platform Admin");
+      setReportTarget(null);
+      setReportReason("");
+    }
+  }
+
+  function toggleChip(list: string[], value: string, setter: (v: string[]) => void) {
+    setter(list.includes(value) ? list.filter((i) => i !== value) : [...list, value]);
+  }
+
+  const pendingReceivedCount = interests.filter(
+    (i) => i.direction === "received" && i.status === "PENDING"
+  ).length;
+  const mutualCount = interests.filter((i) => i.status === "ACCEPTED").length;
+
+  const navItems = [
+    { key: "matches", label: "Matches", icon: Sparkles },
+    { key: "shortlist", label: "Shortlist", icon: Bookmark },
+    { key: "interests", label: "Interests", icon: Heart, badge: pendingReceivedCount },
+    { key: "messages", label: "Messages", icon: MessageSquare, badge: mutualCount },
+    { key: "preferences", label: "Preferences", icon: SlidersHorizontal },
+    { key: "profile", label: "Profile & Privacy", icon: UserCog },
+  ] as const;
+
+  return (
+    <div className="space-y-6">
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-stone-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      {/* Top Welcome Strip */}
+      <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="flex items-center gap-4">
+          <AvatarBadge name={profile.fullName} tone={profile.avatarTone} size="md" />
+          <div>
+            <h1 className="font-serif text-xl font-bold text-stone-900">
+              Namaste, {profile.fullName.split(" ")[0]}
+            </h1>
+            <p className="text-xs text-stone-500">
+              {profile.profession} • {profile.city} • Profile {profile.completionScore}% complete
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span
+            className={`rounded-full px-3 py-1 font-semibold ${
+              visibleToBureaus
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-stone-100 text-stone-600"
+            }`}
+          >
+            {visibleToBureaus ? "Visible to verified bureaus" : "Hidden from bureaus"}
+          </span>
+          <span className="rounded-full bg-brand-50 px-3 py-1 font-semibold text-brand-700">
+            {mutualCount} mutual match{mutualCount === 1 ? "" : "es"}
+          </span>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              onClick={() => setTab(item.key)}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold ${
+                active
+                  ? "bg-brand-600 text-white shadow-sm"
+                  : "border border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {item.label}
+              {"badge" in item && item.badge ? (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    active ? "bg-white text-brand-700" : "bg-brand-100 text-brand-700"
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* MATCHES / SHORTLIST TAB */}
+      {(tab === "matches" || tab === "shortlist") && (
+        <div className="space-y-4">
+          <div className="card grid gap-3 p-4 sm:grid-cols-4">
+            <div className="relative sm:col-span-1">
+              <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
+              <input
+                className="input pl-9"
+                placeholder="Search name, role, city..."
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
+            <select className="input" value={filterCity} onChange={(e) => setFilterCity(e.target.value)}>
+              <option value="Any">All Cities</option>
+              {CITIES.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            <select className="input" value={filterReligion} onChange={(e) => setFilterReligion(e.target.value)}>
+              <option value="Any">All Religions</option>
+              {RELIGIONS.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+            <select className="input" value={filterDiet} onChange={(e) => setFilterDiet(e.target.value)}>
+              <option value="Any">Any Diet</option>
+              {DIETS.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
+
+          {loadingCandidates ? (
+            <div className="card p-12 text-center text-sm text-stone-500">Loading matches...</div>
+          ) : candidates.length === 0 ? (
+            <div className="card p-12 text-center text-sm text-stone-500">
+              {tab === "shortlist"
+                ? "You haven't shortlisted any profiles yet."
+                : "No profiles match your current filters."}
+            </div>
+          ) : (
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {candidates.map((c) => (
+                <article key={c.id} className="card flex flex-col justify-between p-5 transition hover:shadow-md">
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <AvatarBadge name={c.fullName} tone={c.avatarTone} blur={c.blurPhotos} size="md" />
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="font-serif text-lg font-bold text-stone-900">{c.fullName}</h3>
+                            {c.verificationStatus === "VERIFIED" && (
+                              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                            )}
+                          </div>
+                          <p className="text-xs text-stone-500">
+                            {c.age} yrs • {formatHeight(c.heightCm).split(" (")[0]} • {c.profileCode}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700">
+                        {c.matchScore}% match
+                      </span>
+                    </div>
+
+                    <div className="mt-4 space-y-1.5 text-xs text-stone-600">
+                      <p className="flex items-center gap-1.5">
+                        <Briefcase className="h-3.5 w-3.5 text-stone-400" />
+                        {c.profession}{c.company ? ` at ${c.company}` : ""} ({formatIncome(c.annualIncomeLakhs)})
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <GraduationCap className="h-3.5 w-3.5 text-stone-400" />
+                        {c.education}{c.college ? ` • ${c.college}` : ""}
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 text-stone-400" />
+                        {c.city} • {c.religion}, {c.community} • {c.diet}
+                      </p>
+                      {c.managedByBureau && (
+                        <p className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                          <Building2 className="h-3 w-3" /> Managed by {c.managedByBureau.businessName}
+                        </p>
+                      )}
+                    </div>
+
+                    {c.matchReasons.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1">
+                        {c.matchReasons.map((r) => (
+                          <span
+                            key={r}
+                            className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-600"
+                          >
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-stone-600">
+                      {c.about}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3">
+                    {c.interest?.status === "ACCEPTED" ? (
+                      <button
+                        onClick={() => {
+                          setActivePeerId(c.id);
+                          setTab("messages");
+                        }}
+                        className="btn-primary flex-1 py-2 text-xs bg-emerald-600 hover:bg-emerald-700"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" /> Message Match
+                      </button>
+                    ) : c.interest?.status === "PENDING" && c.interest.direction === "sent" ? (
+                      <span className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                        Interest Sent
+                      </span>
+                    ) : c.interest?.status === "PENDING" && c.interest.direction === "received" ? (
+                      <button
+                        onClick={() => respondInterest(c.interest!.id, "ACCEPTED")}
+                        className="btn-primary flex-1 py-2 text-xs"
+                      >
+                        <Check className="h-3.5 w-3.5" /> Accept Interest
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => sendInterest(c.id, c.fullName)}
+                        className="btn-primary flex-1 py-2 text-xs"
+                      >
+                        <Heart className="h-3.5 w-3.5" /> Send Interest
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => toggleShortlist(c.id)}
+                      className={`rounded-xl border p-2 transition ${
+                        c.shortlisted
+                          ? "border-brand-300 bg-brand-50 text-brand-700"
+                          : "border-stone-200 text-stone-500 hover:bg-stone-50"
+                      }`}
+                      title="Shortlist"
+                    >
+                      <Bookmark className="h-4 w-4" fill={c.shortlisted ? "currentColor" : "none"} />
+                    </button>
+                    <button
+                      onClick={() => setBiodataTarget(c)}
+                      className="rounded-xl border border-stone-200 p-2 text-stone-500 hover:bg-stone-50"
+                      title="View Biodata"
+                    >
+                      <FileText className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={() => setReportTarget(c)}
+                      className="rounded-xl border border-stone-200 p-2 text-stone-400 hover:text-rose-600"
+                      title="Report Profile"
+                    >
+                      <Flag className="h-4 w-4" />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* INTERESTS TAB */}
+      {tab === "interests" && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {interests.length === 0 ? (
+            <div className="card col-span-2 p-12 text-center text-sm text-stone-500">
+              No interests yet. Explore Matches to connect with people.
+            </div>
+          ) : (
+            interests.map((item) => (
+              <div key={item.id} className="card flex flex-col justify-between gap-3 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <AvatarBadge
+                      name={item.otherCandidate.fullName}
+                      tone={item.otherCandidate.avatarTone}
+                      blur={item.otherCandidate.blurPhotos}
+                      size="md"
+                    />
+                    <div>
+                      <h3 className="font-serif text-lg font-bold text-stone-900">
+                        {item.otherCandidate.fullName}
+                      </h3>
+                      <p className="text-xs text-stone-500">
+                        {item.otherCandidate.age} yrs • {item.otherCandidate.city} • {item.otherCandidate.profession}
+                      </p>
+                      <p className="text-xs text-stone-500">
+                        {item.otherCandidate.religion}, {item.otherCandidate.community}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                      item.status === "ACCEPTED"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : item.status === "DECLINED"
+                        ? "bg-rose-50 text-rose-700"
+                        : "bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    {item.direction === "received" ? "Received" : "Sent"} • {item.status}
+                  </span>
+                </div>
+
+                {item.initiatedByBureau && (
+                  <p className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
+                    <Building2 className="h-3.5 w-3.5" /> Introduced by {item.initiatedByBureau}
+                  </p>
+                )}
+
+                {item.note && (
+                  <p className="rounded-xl bg-stone-50 p-3 text-xs italic text-stone-600">
+                    &ldquo;{item.note}&rdquo;
+                  </p>
+                )}
+
+                {item.status === "ACCEPTED" && item.otherCandidate.contactPhone && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800">
+                    <strong>Contact unlocked:</strong> {item.otherCandidate.contactPhone}
+                    {item.otherCandidate.contactEmail ? ` • ${item.otherCandidate.contactEmail}` : ""}
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  {item.direction === "received" && item.status === "PENDING" && (
+                    <>
+                      <button
+                        onClick={() => respondInterest(item.id, "ACCEPTED")}
+                        className="btn-primary flex-1 py-2 text-xs"
+                      >
+                        <Check className="h-3.5 w-3.5" /> Accept
+                      </button>
+                      <button
+                        onClick={() => respondInterest(item.id, "DECLINED")}
+                        className="btn-secondary flex-1 py-2 text-xs"
+                      >
+                        <X className="h-3.5 w-3.5" /> Decline
+                      </button>
+                    </>
+                  )}
+                  {item.direction === "sent" && item.status === "PENDING" && (
+                    <button
+                      onClick={() => respondInterest(item.id, "WITHDRAWN")}
+                      className="btn-secondary py-2 text-xs"
+                    >
+                      Withdraw
+                    </button>
+                  )}
+                  {item.status === "ACCEPTED" && (
+                    <button
+                      onClick={() => {
+                        setActivePeerId(item.otherCandidate.id);
+                        setTab("messages");
+                      }}
+                      className="btn-primary py-2 text-xs"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" /> Open Chat
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* MESSAGES TAB */}
+      {tab === "messages" && (
+        <div className="card grid min-h-[460px] overflow-hidden md:grid-cols-3">
+          <aside className="border-b border-stone-200 md:border-b-0 md:border-r">
+            <div className="border-b border-stone-100 px-4 py-3 text-xs font-bold uppercase tracking-wider text-stone-500">
+              Mutual Matches ({threads.length})
+            </div>
+            {threads.length === 0 ? (
+              <p className="p-5 text-xs text-stone-500">
+                Accept an interest to unlock private messaging.
+              </p>
+            ) : (
+              threads.map((t) => (
+                <button
+                  key={t.candidateId}
+                  onClick={() => setActivePeerId(t.candidateId)}
+                  className={`flex w-full items-center gap-3 px-4 py-3 text-left transition ${
+                    activePeerId === t.candidateId ? "bg-brand-50" : "hover:bg-stone-50"
+                  }`}
+                >
+                  <AvatarBadge name={t.fullName} tone={t.avatarTone} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-stone-900">{t.fullName}</div>
+                    <div className="truncate text-xs text-stone-500">{t.lastMessage}</div>
+                  </div>
+                </button>
+              ))
+            )}
+          </aside>
+
+          <section className="flex flex-col md:col-span-2">
+            {activePeerId ? (
+              <>
+                <div className="flex-1 space-y-3 overflow-y-auto p-5">
+                  {messages.length === 0 ? (
+                    <p className="text-center text-xs text-stone-400">
+                      Say hello to start the conversation!
+                    </p>
+                  ) : (
+                    messages.map((m) => {
+                      const mine = m.fromCandidateId === profile.id;
+                      return (
+                        <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                          <div
+                            className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm ${
+                              mine
+                                ? "bg-brand-600 text-white"
+                                : "bg-stone-100 text-stone-800"
+                            }`}
+                          >
+                            {m.body}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                <form
+                  onSubmit={handleSendMessage}
+                  className="flex gap-2 border-t border-stone-200 p-4"
+                >
+                  <input
+                    className="input flex-1"
+                    placeholder="Write a respectful message..."
+                    value={draftMsg}
+                    onChange={(e) => setDraftMsg(e.target.value)}
+                  />
+                  <button type="submit" className="btn-primary">
+                    <Send className="h-4 w-4" /> Send
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div className="grid flex-1 place-items-center p-6 text-sm text-stone-400">
+                Select a mutual match to view your conversation.
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* PREFERENCES TAB */}
+      {tab === "preferences" && (
+        <form onSubmit={savePreferences} className="card space-y-5 p-6">
+          <div>
+            <h2 className="font-serif text-xl font-bold text-stone-900">Partner Preferences</h2>
+            <p className="text-sm text-stone-500">
+              Our matching engine uses these criteria to compute your compatibility score across all candidates.
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div>
+              <label className="label">Looking For</label>
+              <select className="input" value={prefGender} onChange={(e) => setPrefGender(e.target.value)}>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Any">Any</option>
+              </select>
+            </div>
+            <div>
+              <label className="label">Min Age</label>
+              <input type="number" className="input" value={minAge} onChange={(e) => setMinAge(Number(e.target.value))} min={18} max={70} />
+            </div>
+            <div>
+              <label className="label">Max Age</label>
+              <input type="number" className="input" value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value))} min={18} max={75} />
+            </div>
+            <div>
+              <label className="label">Min Income (LPA)</label>
+              <input type="number" className="input" value={minIncome} onChange={(e) => setMinIncome(Number(e.target.value))} min={0} max={200} />
+            </div>
+          </div>
+
+          <div>
+            <label className="label">Preferred Religions</label>
+            <div className="flex flex-wrap gap-2">
+              {RELIGIONS.map((r) => (
+                <button
+                  type="button"
+                  key={r}
+                  onClick={() => toggleChip(prefReligions, r, setPrefReligions)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    prefReligions.includes(r)
+                      ? "bg-brand-600 text-white"
+                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            <label className="mt-2 inline-flex items-center gap-2 text-xs text-stone-600">
+              <input type="checkbox" checked={mustHaveReligion} onChange={(e) => setMustHaveReligion(e.target.checked)} />
+              Treat religion as a must-have filter
+            </label>
+          </div>
+
+          <div>
+            <label className="label">Preferred Cities</label>
+            <div className="flex flex-wrap gap-2">
+              {CITIES.map((c) => (
+                <button
+                  type="button"
+                  key={c}
+                  onClick={() => toggleChip(prefCities, c, setPrefCities)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    prefCities.includes(c)
+                      ? "bg-brand-600 text-white"
+                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+            <label className="mt-2 inline-flex items-center gap-2 text-xs text-stone-600">
+              <input type="checkbox" checked={mustHaveLocation} onChange={(e) => setMustHaveLocation(e.target.checked)} />
+              Treat city as a must-have filter
+            </label>
+          </div>
+
+          <div>
+            <label className="label">Preferred Diet</label>
+            <div className="flex flex-wrap gap-2">
+              {DIETS.map((d) => (
+                <button
+                  type="button"
+                  key={d}
+                  onClick={() => toggleChip(prefDiets, d, setPrefDiets)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    prefDiets.includes(d)
+                      ? "bg-brand-600 text-white"
+                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button type="submit" className="btn-primary">
+            Save Preferences &amp; Re-rank Matches
+          </button>
+        </form>
+      )}
+
+      {/* PROFILE & PRIVACY TAB */}
+      {tab === "profile" && (
+        <form onSubmit={saveProfile} className="grid gap-6 lg:grid-cols-3">
+          <div className="card space-y-4 p-6 lg:col-span-2">
+            <h2 className="font-serif text-xl font-bold text-stone-900">Edit My Profile</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label">City</label>
+                <select className="input" value={profCity} onChange={(e) => setProfCity(e.target.value)}>
+                  {CITIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">Community</label>
+                <select className="input" value={profCommunity} onChange={(e) => setProfCommunity(e.target.value)}>
+                  {COMMUNITIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">Profession</label>
+                <input className="input" value={profProfession} onChange={(e) => setProfProfession(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">Annual Income (LPA)</label>
+                <input type="number" className="input" value={profIncome} onChange={(e) => setProfIncome(Number(e.target.value))} />
+              </div>
+              <div>
+                <label className="label">Diet</label>
+                <select className="input" value={profDiet} onChange={(e) => setProfDiet(e.target.value)}>
+                  {DIETS.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">Contact Phone</label>
+                <input className="input" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
+              </div>
+            </div>
+            <div>
+              <label className="label">About Me</label>
+              <textarea
+                rows={4}
+                className="input"
+                value={aboutText}
+                onChange={(e) => setAboutText(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button type="submit" className="btn-primary">
+                Save Profile &amp; Privacy
+              </button>
+              <button
+                type="button"
+                onClick={() => setBiodataTarget({ ...profile, contactUnlocked: true })}
+                className="btn-secondary"
+              >
+                <FileText className="h-4 w-4" /> Preview My Biodata PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="card space-y-4 p-6">
+            <h2 className="font-serif text-xl font-bold text-stone-900">Privacy &amp; Consent</h2>
+            <p className="text-xs text-stone-500">
+              Control exactly who can discover your profile and view sensitive contact details.
+            </p>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
+              <div>
+                <div className="text-sm font-semibold text-stone-900">
+                  Visible to Marriage Bureaus
+                </div>
+                <div className="text-xs text-stone-500">
+                  Let admin-verified bureaus include you in family searches &amp; introductions.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={visibleToBureaus}
+                onChange={(e) => setVisibleToBureaus(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-brand-600"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
+              <div>
+                <div className="text-sm font-semibold text-stone-900">Blur Photos</div>
+                <div className="text-xs text-stone-500">
+                  Keep your portrait blurred until you accept an interest.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={blurPhotos}
+                onChange={(e) => setBlurPhotos(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-brand-600"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
+              <div>
+                <div className="text-sm font-semibold text-stone-900">Hide Contact Info</div>
+                <div className="text-xs text-stone-500">
+                  Mask phone &amp; email until mutual acceptance.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={hideContactInfo}
+                onChange={(e) => setHideContactInfo(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-brand-600"
+              />
+            </label>
+          </div>
+        </form>
+      )}
+
+      {/* BIODATA MODAL */}
+      {biodataTarget && (
+        <BiodataModal candidate={biodataTarget} onClose={() => setBiodataTarget(null)} />
+      )}
+
+      {/* REPORT MODAL */}
+      {reportTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm">
+          <form onSubmit={submitReport} className="card w-full max-w-md space-y-4 p-6">
+            <h3 className="font-serif text-lg font-bold text-stone-900">
+              Report {reportTarget.fullName}
+            </h3>
+            <p className="text-xs text-stone-500">
+              Reports go directly to the Platform Admin moderation queue.
+            </p>
+            <textarea
+              rows={3}
+              required
+              className="input"
+              placeholder="Describe the concern..."
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setReportTarget(null)} className="btn-secondary">
+                Cancel
+              </button>
+              <button type="submit" className="btn-primary">
+                Submit Report
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Re-export check so unused import warning doesn't trigger
+export { MARITAL_STATUSES };

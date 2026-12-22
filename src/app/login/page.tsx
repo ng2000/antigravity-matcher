@@ -1,0 +1,283 @@
+"use client";
+
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { HeartHandshake, ArrowLeft, User, Building2 } from "lucide-react";
+import { CITIES, RELIGIONS } from "@/lib/constants";
+
+function AuthFormInner() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const initialMode = params.get("mode") === "register" ? "register" : "login";
+
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
+  const [role, setRole] = useState<"USER" | "BUREAU">("USER");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [gender, setGender] = useState<"Male" | "Female">("Male");
+  const [city, setCity] = useState("Delhi NCR");
+  const [religion, setReligion] = useState("Hindu");
+  const [businessName, setBusinessName] = useState("");
+  const [licenseNumber, setLicenseNumber] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
+      const payload =
+        mode === "login"
+          ? { email, password }
+          : {
+              fullName,
+              email,
+              phone,
+              password,
+              role,
+              gender,
+              city,
+              religion,
+              businessName,
+              licenseNumber,
+            };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Something went wrong.");
+        setSubmitting(false);
+        return;
+      }
+      router.push(data.redirectTo || "/dashboard");
+      router.refresh();
+    } catch {
+      setError("Network error. Please try again.");
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#faf7f5] px-4 py-10">
+      <div className="mb-6 flex w-full max-w-md items-center justify-between">
+        <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-stone-600 hover:text-stone-900">
+          <ArrowLeft className="h-4 w-4" /> Back to home
+        </Link>
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-white">
+            <HeartHandshake className="h-4 w-4" />
+          </div>
+          <span className="font-serif text-lg font-bold text-stone-900">Sutra</span>
+        </div>
+      </div>
+
+      <div className="card w-full max-w-md p-6 sm:p-8">
+        <div className="grid grid-cols-2 rounded-xl bg-stone-100 p-1">
+          <button
+            type="button"
+            onClick={() => setMode("login")}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              mode === "login" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("register")}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              mode === "register" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
+            }`}
+          >
+            Create Account
+          </button>
+        </div>
+
+        <h1 className="mt-5 font-serif text-2xl font-bold text-stone-900">
+          {mode === "login" ? "Welcome back" : "Join Sutra"}
+        </h1>
+        <p className="mt-1 text-sm text-stone-500">
+          {mode === "login"
+            ? "Sign in to access your personalized portal."
+            : "Register as a candidate/family or as a marriage bureau partner."}
+        </p>
+
+        {error && (
+          <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {mode === "register" && (
+            <>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRole("USER")}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                    role === "USER"
+                      ? "border-brand-600 bg-brand-50 text-brand-700"
+                      : "border-stone-200 text-stone-600 hover:bg-stone-50"
+                  }`}
+                >
+                  <User className="h-4 w-4" /> Candidate / Family
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRole("BUREAU")}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
+                    role === "BUREAU"
+                      ? "border-amber-600 bg-amber-50 text-amber-800"
+                      : "border-stone-200 text-stone-600 hover:bg-stone-50"
+                  }`}
+                >
+                  <Building2 className="h-4 w-4" /> Marriage Bureau
+                </button>
+              </div>
+
+              <div>
+                <label className="label">Full Name</label>
+                <input
+                  className="input"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                  placeholder={role === "BUREAU" ? "Owner / Matchmaker name" : "Candidate name"}
+                />
+              </div>
+            </>
+          )}
+
+          <div>
+            <label className="label">Email</label>
+            <input
+              type="email"
+              className="input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              placeholder="you@example.com"
+            />
+          </div>
+
+          {mode === "register" && (
+            <div>
+              <label className="label">Phone (optional)</label>
+              <input
+                className="input"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 98XXX XXXXX"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="label">Password</label>
+            <input
+              type="password"
+              className="input"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={6}
+              placeholder="Minimum 6 characters"
+            />
+          </div>
+
+          {mode === "register" && role === "USER" && (
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="label">Gender</label>
+                <select className="input px-2.5" value={gender} onChange={(e) => setGender(e.target.value as "Male" | "Female")}>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">Religion</label>
+                <select className="input px-2.5" value={religion} onChange={(e) => setReligion(e.target.value)}>
+                  {RELIGIONS.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">City</label>
+                <select className="input px-2.5" value={city} onChange={(e) => setCity(e.target.value)}>
+                  {CITIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {mode === "register" && role === "BUREAU" && (
+            <div className="space-y-3 rounded-xl bg-amber-50/60 p-3.5">
+              <div>
+                <label className="label">Bureau Business Name</label>
+                <input
+                  className="input"
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                  required
+                  placeholder="e.g., Shagun Matchmakers"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="label">City</label>
+                  <select className="input px-2.5" value={city} onChange={(e) => setCity(e.target.value)}>
+                    {CITIES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">License / Reg #</label>
+                  <input
+                    className="input"
+                    value={licenseNumber}
+                    onChange={(e) => setLicenseNumber(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-amber-800">
+                New marriage bureaus are reviewed by a Platform Admin before full directory browsing unlocks.
+              </p>
+            </div>
+          )}
+
+          <button type="submit" disabled={submitting} className="btn-primary w-full">
+            {submitting
+              ? "Please wait..."
+              : mode === "login"
+              ? "Sign In"
+              : "Create Account"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#faf7f5]" />}>
+      <AuthFormInner />
+    </Suspense>
+  );
+}

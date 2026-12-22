@@ -1,0 +1,115 @@
+import crypto from "crypto";
+import { cookies } from "next/headers";
+import { prisma } from "./prisma";
+
+export const SESSION_COOKIE = "sutra_session";
+const SESSION_TTL_DAYS = 7;
+
+export type AppRole = "USER" | "BUREAU" | "ADMIN";
+
+function hashToken(raw: string): string {
+  return crypto.createHash("sha256").update(raw).digest("hex");
+}
+
+export async function createSession(userId: string) {
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
+
+  await prisma.session.create({
+    data: {
+      tokenHash,
+      userId,
+      expiresAt,
+    },
+  });
+
+  const cookieStore = cookies();
+  cookieStore.set(SESSION_COOKIE, rawToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    expires: expiresAt,
+    secure: process.env.NODE_ENV === "production",
+  });
+
+  return { expiresAt };
+}
+
+export async function destroySession() {
+  const cookieStore = cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
+  if (rawToken) {
+    await prisma.session.deleteMany({
+      where: { tokenHash: hashToken(rawToken) },
+    });
+  }
+  cookieStore.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
+}
+
+export async function getCurrentUser() {
+  const cookieStore = cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
+  if (!rawToken) return null;
+
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: hashToken(rawToken) },
+    include: {
+      user: {
+        include: {
+          candidate: {
+            include: {
+              preference: true,
+            },
+          },
+          bureau: true,
+        },
+      },
+    },
+  });
+
+  if (!session || session.expiresAt < new Date()) {
+    return null;
+  }
+
+  if (session.user.status === "BANNED") {
+    return null;
+  }
+
+  return session.user;
+}
+
+export function dashboardPathForRole(role: string): string {
+  if (role === "ADMIN") return "/admin";
+  if (role === "BUREAU") return "/bureau";
+  return "/dashboard";
+}
+
+export async function logAudit(params: {
+  actorUserId?: string | null;
+  actorRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+}) {
+  try {
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: params.actorUserId ?? null,
+        actorRole: params.actorRole,
+        action: params.action,
+        entityType: params.entityType,
+        entityId: params.entityId,
+        summary: params.summary,
+      },
+    });
+  } catch {
+    // Non-blocking audit log
+  }
+}

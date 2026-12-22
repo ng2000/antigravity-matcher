@@ -1,0 +1,262 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// Roles: USER | BUREAU | ADMIN
+// Status: ACTIVE | SUSPENDED | BANNED
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  phone          String?
+  passwordHash   String
+  fullName       String
+  role           String    @default("USER") // USER | BUREAU | ADMIN
+  status         String    @default("ACTIVE") // ACTIVE | SUSPENDED | BANNED
+  emailVerified  Boolean   @default(true)
+  phoneVerified  Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  sessions       Session[]
+  candidate      CandidateProfile?
+  bureau         BureauProfile?
+  reportsFiled   Report[]          @relation("Reporter")
+  auditLogs      AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model BureauProfile {
+  id             String             @id @default(cuid())
+  userId         String             @unique
+  businessName   String
+  licenseNumber  String?
+  city           String
+  state          String
+  description    String?
+  contactPhone   String
+  contactEmail   String
+  approvalStatus String             @default("PENDING") // PENDING | APPROVED | REJECTED
+  planTier       String             @default("AGENCY_PRO") // STARTER | AGENCY_PRO
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clients        CandidateProfile[] @relation("ManagedByBureau")
+  preferences    PartnerPreference[] @relation("BureauPresets")
+  notes          BureauNote[]
+  shortlists     Shortlist[]        @relation("BureauShortlists")
+  interestsSent  Interest[]         @relation("BureauInitiated")
+}
+
+model CandidateProfile {
+  id                  String   @id @default(cuid())
+  profileCode         String   @unique // e.g., SUT-1001
+  userId              String?  @unique // null if offline bureau-managed client
+  managedByBureauId   String?
+  managedByLabel      String   @default("Self") // Self | Parent | Sibling | Bureau
+
+  // Identity & Basics
+  fullName            String
+  gender              String   // Male | Female
+  dateOfBirth         String   // YYYY-MM-DD
+  heightCm            Int      @default(168)
+  maritalStatus       String   @default("Never Married") // Never Married | Divorced | Widowed | Awaiting Divorce
+  religion            String
+  community           String
+  motherTongue        String
+  city                String
+  state               String
+  country             String   @default("India")
+
+  // Education & Career
+  education           String
+  college             String?
+  profession          String
+  company             String?
+  annualIncomeLakhs   Int      @default(10)
+
+  // Family & Lifestyle
+  familyType          String   @default("Nuclear") // Nuclear | Joint
+  familyValues        String   @default("Moderate") // Traditional | Moderate | Liberal
+  fatherOccupation    String?
+  motherOccupation    String?
+  siblingsCount       Int      @default(1)
+  diet                String   @default("Vegetarian") // Vegetarian | Non-Vegetarian | Eggetarian | Vegan | Jain
+  drinking            String   @default("No") // No | Occasionally | Yes
+  smoking             String   @default("No") // No | Occasionally | Yes
+
+  // Bio & Media
+  about               String
+  hobbies             String   @default("[]") // JSON array of strings
+  photoUrl            String?
+  avatarTone          String   @default("#be123c") // warm gradient fallback color
+
+  // Privacy & Moderation
+  visibleToBureaus    Boolean  @default(true)
+  blurPhotos          Boolean  @default(false)
+  hideContactInfo     Boolean  @default(true)
+  contactPhone        String?
+  contactEmail        String?
+  verificationStatus  String   @default("VERIFIED") // PENDING | VERIFIED | FLAGGED
+  profileStatus       String   @default("ACTIVE")   // ACTIVE | HIDDEN | SUSPENDED
+  completionScore     Int      @default(80)
+
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user                User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  managedByBureau     BureauProfile?      @relation("ManagedByBureau", fields: [managedByBureauId], references: [id], onDelete: SetNull)
+  preference          PartnerPreference?  @relation("CandidatePreference")
+  interestsSent       Interest[]          @relation("FromCandidate")
+  interestsReceived   Interest[]          @relation("ToCandidate")
+  shortlistedBy       Shortlist[]         @relation("ShortlistTarget")
+  shortlistsOwned     Shortlist[]         @relation("ShortlistOwner")
+  bureauNotes         BureauNote[]
+  messagesSent        Message[]           @relation("MsgFrom")
+  messagesReceived    Message[]           @relation("MsgTo")
+  reportsReceived     Report[]            @relation("ReportedCandidate")
+
+  @@index([gender, city, religion, community])
+  @@index([managedByBureauId])
+  @@index([fullName])
+}
+
+model PartnerPreference {
+  id                 String   @id @default(cuid())
+  label              String   @default("My Partner Preferences")
+  candidateId        String?  @unique
+  bureauId           String?
+  forClientName      String?
+
+  gender             String?  // Male | Female | Any
+  minAge             Int      @default(22)
+  maxAge             Int      @default(35)
+  minHeightCm        Int      @default(150)
+  maxHeightCm        Int      @default(195)
+  minIncomeLakhs     Int      @default(0)
+  religions          String   @default("[]") // JSON array
+  communities        String   @default("[]") // JSON array
+  cities             String   @default("[]") // JSON array
+  maritalStatuses    String   @default("[]") // JSON array
+  educations         String   @default("[]") // JSON array
+  diets              String   @default("[]") // JSON array
+  mustHaveReligion   Boolean  @default(false)
+  mustHaveLocation   Boolean  @default(false)
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  candidate          CandidateProfile? @relation("CandidatePreference", fields: [candidateId], references: [id], onDelete: Cascade)
+  bureau             BureauProfile?    @relation("BureauPresets", fields: [bureauId], references: [id], onDelete: Cascade)
+
+  @@index([bureauId])
+}
+
+model Interest {
+  id                 String   @id @default(cuid())
+  fromCandidateId    String
+  toCandidateId      String
+  initiatedByBureauId String?
+  note               String?
+  status             String   @default("PENDING") // PENDING | ACCEPTED | DECLINED | WITHDRAWN
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  fromCandidate      CandidateProfile @relation("FromCandidate", fields: [fromCandidateId], references: [id], onDelete: Cascade)
+  toCandidate        CandidateProfile @relation("ToCandidate", fields: [toCandidateId], references: [id], onDelete: Cascade)
+  initiatedByBureau  BureauProfile?   @relation("BureauInitiated", fields: [initiatedByBureauId], references: [id], onDelete: SetNull)
+
+  @@unique([fromCandidateId, toCandidateId])
+  @@index([toCandidateId, status])
+}
+
+model Shortlist {
+  id               String   @id @default(cuid())
+  ownerCandidateId String?
+  bureauId         String?
+  targetCandidateId String
+  folder           String   @default("Favorites")
+  createdAt        DateTime @default(now())
+
+  ownerCandidate   CandidateProfile? @relation("ShortlistOwner", fields: [ownerCandidateId], references: [id], onDelete: Cascade)
+  bureau           BureauProfile?    @relation("BureauShortlists", fields: [bureauId], references: [id], onDelete: Cascade)
+  targetCandidate  CandidateProfile  @relation("ShortlistTarget", fields: [targetCandidateId], references: [id], onDelete: Cascade)
+
+  @@index([ownerCandidateId])
+  @@index([bureauId])
+}
+
+model BureauNote {
+  id             String   @id @default(cuid())
+  bureauId       String
+  candidateId    String
+  pipelineStage  String   @default("SHORTLISTED") // SHORTLISTED | SHARED | FAMILY_INTERESTED | MEETING_FIXED | FINALIZED | CLOSED
+  note           String
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  bureau         BureauProfile    @relation(fields: [bureauId], references: [id], onDelete: Cascade)
+  candidate      CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([bureauId, candidateId])
+}
+
+model Message {
+  id              String   @id @default(cuid())
+  fromCandidateId String
+  toCandidateId   String
+  body            String
+  createdAt       DateTime @default(now())
+
+  fromCandidate   CandidateProfile @relation("MsgFrom", fields: [fromCandidateId], references: [id], onDelete: Cascade)
+  toCandidate     CandidateProfile @relation("MsgTo", fields: [toCandidateId], references: [id], onDelete: Cascade)
+
+  @@index([fromCandidateId, toCandidateId])
+}
+
+model Report {
+  id                  String   @id @default(cuid())
+  reporterUserId      String
+  reportedCandidateId String
+  reason              String
+  details             String?
+  status              String   @default("OPEN") // OPEN | RESOLVED | DISMISSED
+  resolutionNote      String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  reporter            User             @relation("Reporter", fields: [reporterUserId], references: [id], onDelete: Cascade)
+  reportedCandidate   CandidateProfile @relation("ReportedCandidate", fields: [reportedCandidateId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorUserId String?
+  actorRole  String
+  action     String   // e.g., CONTACT_VIEWED | BIODATA_EXPORTED | BUREAU_APPROVED | USER_SUSPENDED | INTRO_SENT
+  entityType String
+  entityId   String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  actor      User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
