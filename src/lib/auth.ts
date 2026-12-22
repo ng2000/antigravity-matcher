@@ -79,7 +79,7 @@ export async function getCurrentUser() {
     return null;
   }
 
-  if (session.user.status === "BANNED") {
+  if (session.user.status !== "ACTIVE") {
     return null;
   }
 
@@ -106,7 +106,7 @@ export async function getPhotoViewer() {
     },
   });
 
-  if (!session || session.expiresAt < new Date() || session.user.status === "BANNED") {
+  if (!session || session.expiresAt < new Date() || session.user.status !== "ACTIVE") {
     return null;
   }
 

@@ -285,7 +285,7 @@ export function UserDashboardClient({
     let polling = false;
     const lastMessageId = messages.length > 0 ? messages[messages.length - 1].id : null;
     const pollMessages = async () => {
-      if (polling) return;
+      if (polling || document.visibilityState !== "visible") return;
       polling = true;
       try {
         const params = new URLSearchParams({

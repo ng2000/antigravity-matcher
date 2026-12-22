@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Building2,
   Users,
@@ -11,7 +11,17 @@ import {
   ShieldCheck,
   Ban,
   BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  UserRound,
 } from "lucide-react";
+
+type OverviewList = "bureaus" | "candidates" | "reports" | "audit";
 
 interface OverviewData {
   kpis: {
@@ -54,7 +64,7 @@ interface OverviewData {
     details: string | null;
     status: string;
     createdAt: string;
-    reporter: { fullName: string; email: string; role: string };
+    reporter: { fullName: string; role: string };
     reportedCandidate: {
       id: string;
       profileCode: string;
@@ -69,16 +79,116 @@ interface OverviewData {
     action: string;
     summary: string;
     createdAt: string;
-    actor: { fullName: string; email: string } | null;
+    actor: { fullName: string } | null;
   }>;
+  pagination: {
+    pageSize: number;
+    bureaus: { page: number; total: number };
+    candidates: { page: number; total: number };
+    reports: { page: number; total: number };
+    audit: { page: number; total: number };
+  };
 }
 
-export function AdminDashboardClient() {
+interface AdminManagedUser {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string | null;
+  role: string;
+  status: string;
+  createdAt: string;
+  candidate: {
+    id: string;
+    profileCode: string;
+    gender: string;
+    dateOfBirth: string;
+    city: string;
+    state: string;
+    religion: string;
+    community: string;
+    profession: string;
+    education: string;
+    profileStatus: string;
+    verificationStatus: string;
+  } | null;
+  bureau: {
+    id: string;
+    businessName: string;
+    licenseNumber: string | null;
+    city: string;
+    state: string;
+    contactPhone: string;
+    approvalStatus: string;
+  } | null;
+}
+
+interface AdminUserForm {
+  fullName: string;
+  email: string;
+  phone: string;
+  status: "ACTIVE" | "SUSPENDED" | "BANNED";
+  gender: string;
+  dateOfBirth: string;
+  city: string;
+  state: string;
+  religion: string;
+  community: string;
+  profession: string;
+  education: string;
+  profileStatus: string;
+  verificationStatus: string;
+  businessName: string;
+  licenseNumber: string;
+}
+
+export function AdminDashboardClient({ currentAdminId }: { currentAdminId: string }) {
   const [data, setData] = useState<OverviewData | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"bureaus" | "candidates" | "reports" | "audit">("bureaus");
+  const [tab, setTab] = useState<OverviewList | "users">("bureaus");
   const [toast, setToast] = useState<string | null>(null);
+  const [listPages, setListPages] = useState<Record<OverviewList, number>>({
+    bureaus: 1,
+    candidates: 1,
+    reports: 1,
+    audit: 1,
+  });
+  const overviewRequestId = useRef(0);
+  const [adminUsers, setAdminUsers] = useState<AdminManagedUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersPageSize, setUsersPageSize] = useState(25);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersTotalPages, setUsersTotalPages] = useState(1);
+  const [userSearch, setUserSearch] = useState("");
+  const [appliedUserSearch, setAppliedUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState<"ALL" | "USER" | "BUREAU" | "ADMIN">("ALL");
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [editingUser, setEditingUser] = useState<AdminManagedUser | null>(null);
+  const [editUserForm, setEditUserForm] = useState<AdminUserForm | null>(null);
+  const [passwordUser, setPasswordUser] = useState<AdminManagedUser | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [busyUserAction, setBusyUserAction] = useState(false);
+  const usersRequestId = useRef(0);
+  const [createUserForm, setCreateUserForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    password: "",
+    role: "USER" as "USER" | "BUREAU" | "ADMIN",
+    gender: "Female" as "Male" | "Female",
+    dateOfBirth: "1998-01-01",
+    city: "Delhi NCR",
+    state: "Delhi",
+    religion: "Hindu",
+    community: "Punjabi",
+    profession: "Working Professional",
+    education: "B.Tech / B.E.",
+    businessName: "",
+  });
 
   function showToast(msg: string) {
     setToast(msg);
@@ -86,22 +196,65 @@ export function AdminDashboardClient() {
   }
 
   const loadOverview = useCallback(async () => {
+    const requestId = ++overviewRequestId.current;
     setLoadingOverview(true);
     setOverviewError(null);
     try {
-      const res = await fetch("/api/admin/overview");
+      const params = new URLSearchParams({
+        bureausPage: String(listPages.bureaus),
+        candidatesPage: String(listPages.candidates),
+        reportsPage: String(listPages.reports),
+        auditPage: String(listPages.audit),
+      });
+      const res = await fetch(`/api/admin/overview?${params.toString()}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Admin overview request failed.");
-      setData(await res.json());
+      const overview = await res.json();
+      if (requestId === overviewRequestId.current) setData(overview);
     } catch {
-      setOverviewError("Couldn't load the admin console. Check your connection and retry.");
+      if (requestId === overviewRequestId.current) {
+        setOverviewError("Couldn't load the admin console. Check your connection and retry.");
+      }
     } finally {
-      setLoadingOverview(false);
+      if (requestId === overviewRequestId.current) setLoadingOverview(false);
     }
-  }, []);
+  }, [listPages]);
 
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
+
+  const loadUsers = useCallback(async () => {
+    const requestId = ++usersRequestId.current;
+    setUsersLoading(true);
+    setUsersError(null);
+    try {
+      const params = new URLSearchParams({
+        page: String(usersPage),
+        q: appliedUserSearch,
+      });
+      if (userRoleFilter !== "ALL") params.set("role", userRoleFilter);
+      const res = await fetch(`/api/admin/users?${params.toString()}`, { cache: "no-store" });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not load accounts.");
+      if (requestId === usersRequestId.current) {
+        setAdminUsers(result.users || []);
+        setUsersPage(result.pagination.page);
+        setUsersPageSize(result.pagination.pageSize);
+        setUsersTotal(result.pagination.total);
+        setUsersTotalPages(result.pagination.totalPages);
+      }
+    } catch (error) {
+      if (requestId === usersRequestId.current) {
+        setUsersError(error instanceof Error ? error.message : "Could not load accounts.");
+      }
+    } finally {
+      if (requestId === usersRequestId.current) setUsersLoading(false);
+    }
+  }, [usersPage, appliedUserSearch, userRoleFilter]);
+
+  useEffect(() => {
+    if (tab === "users") void loadUsers();
+  }, [tab, loadUsers]);
 
   async function updateBureau(id: string, approvalStatus: "APPROVED" | "REJECTED" | "PENDING") {
     const res = await fetch(`/api/admin/bureaus/${id}`, {
@@ -142,6 +295,154 @@ export function AdminDashboardClient() {
     }
   }
 
+  function openEditUser(user: AdminManagedUser) {
+    setEditingUser(user);
+    setEditUserForm({
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone || user.bureau?.contactPhone || "",
+      status: user.status as AdminUserForm["status"],
+      gender: user.candidate?.gender || "Female",
+      dateOfBirth: user.candidate?.dateOfBirth || "1998-01-01",
+      city: user.candidate?.city || user.bureau?.city || "",
+      state: user.candidate?.state || user.bureau?.state || "",
+      religion: user.candidate?.religion || "",
+      community: user.candidate?.community || "",
+      profession: user.candidate?.profession || "",
+      education: user.candidate?.education || "",
+      profileStatus: user.candidate?.profileStatus || "ACTIVE",
+      verificationStatus: user.candidate?.verificationStatus || "PENDING",
+      businessName: user.bureau?.businessName || "",
+      licenseNumber: user.bureau?.licenseNumber || "",
+    });
+  }
+
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (busyUserAction) return;
+    setBusyUserAction(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...createUserForm,
+          phone: createUserForm.phone || undefined,
+          city: createUserForm.city || undefined,
+          state: createUserForm.state || undefined,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not create account.");
+      showToast(`${result.user.role} account created.`);
+      void loadOverview();
+      setShowCreateUser(false);
+      setCreateUserForm((current) => ({ ...current, fullName: "", email: "", phone: "", password: "" }));
+      if (usersPage === 1 && !appliedUserSearch) {
+        void loadUsers();
+      } else {
+        setUsersPage(1);
+        setAppliedUserSearch("");
+        setUserSearch("");
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not create account.");
+    } finally {
+      setBusyUserAction(false);
+    }
+  }
+
+  async function handleSaveUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUser || !editUserForm || busyUserAction) return;
+    if (editUserForm.status !== "ACTIVE" && editingUser.status !== editUserForm.status) {
+      if (!window.confirm(`Set this account to ${editUserForm.status}? Its active sessions will be revoked.`)) return;
+    }
+    setBusyUserAction(true);
+    const payload = {
+      fullName: editUserForm.fullName,
+      email: editUserForm.email,
+      phone: editUserForm.phone || null,
+      status: editUserForm.status,
+      ...(editingUser.candidate
+        ? {
+            candidate: {
+              gender: editUserForm.gender,
+              dateOfBirth: editUserForm.dateOfBirth,
+              city: editUserForm.city,
+              state: editUserForm.state,
+              religion: editUserForm.religion,
+              community: editUserForm.community,
+              profession: editUserForm.profession,
+              education: editUserForm.education,
+              profileStatus: editUserForm.profileStatus,
+              verificationStatus: editUserForm.verificationStatus,
+            },
+          }
+        : {}),
+      ...(editingUser.bureau
+        ? {
+            bureau: {
+              businessName: editUserForm.businessName,
+              licenseNumber: editUserForm.licenseNumber || null,
+              city: editUserForm.city,
+              state: editUserForm.state,
+            },
+          }
+        : {}),
+    };
+    try {
+      const res = await fetch(`/api/admin/users/${editingUser.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not update account.");
+      setAdminUsers((current) =>
+        current.map((user) => user.id === editingUser.id ? result.user : user)
+      );
+      void loadOverview();
+      showToast("Account and profile updated.");
+      setEditingUser(null);
+      setEditUserForm(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update account.");
+    } finally {
+      setBusyUserAction(false);
+    }
+  }
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!passwordUser || busyUserAction) return;
+    if (newPassword !== confirmNewPassword) {
+      showToast("Passwords do not match.");
+      return;
+    }
+    setBusyUserAction(true);
+    try {
+      const res = await fetch(`/api/admin/users/${passwordUser.id}/password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: newPassword }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not reset password.");
+      const resettingSelf = passwordUser.id === currentAdminId;
+      showToast("Password reset; the account's existing sessions were revoked.");
+      if (!resettingSelf) void loadOverview();
+      setPasswordUser(null);
+      setNewPassword("");
+      setConfirmNewPassword("");
+      if (resettingSelf) window.location.assign("/login");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not reset password.");
+    } finally {
+      setBusyUserAction(false);
+    }
+  }
+
   if (!data) {
     return (
       <div className="card space-y-3 p-12 text-center text-sm text-stone-500">
@@ -165,15 +466,46 @@ export function AdminDashboardClient() {
     { label: "Total Profiles", value: data.kpis.totalCandidates, sub: `${data.kpis.totalUsers} direct accounts` },
     { label: "Marriage Bureaus", value: data.kpis.totalBureaus, sub: `${data.kpis.pendingBureaus} pending approval` },
     { label: "Mutual Matches", value: data.kpis.mutualMatches, sub: `${data.kpis.totalInterests} total interests` },
-    { label: "Open Reports", value: data.kpis.openReports, sub: `${data.auditLogs.length} recent audit logs` },
+    { label: "Open Reports", value: data.kpis.openReports, sub: `${data.pagination.audit.total} audit logs` },
   ];
 
   const tabs = [
-    { key: "bureaus", label: `Marriage Bureaus (${data.bureaus.length})`, icon: Building2 },
-    { key: "candidates", label: `Profiles (${data.candidates.length})`, icon: Users },
+    { key: "bureaus", label: `Marriage Bureaus (${data.pagination.bureaus.total})`, icon: Building2 },
+    { key: "candidates", label: `Profiles (${data.pagination.candidates.total})`, icon: Users },
     { key: "reports", label: `Reports (${data.kpis.openReports} open)`, icon: Flag },
     { key: "audit", label: "Audit Logs", icon: ScrollText },
+    { key: "users", label: `Users (${usersTotal})`, icon: UserRound },
   ] as const;
+
+  function overviewPageControls(list: OverviewList) {
+    if (!data) return null;
+    const pagination = data.pagination[list];
+    const first = pagination.total === 0 ? 0 : (pagination.page - 1) * data.pagination.pageSize + 1;
+    const last = Math.min(pagination.page * data.pagination.pageSize, pagination.total);
+    return (
+      <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-4 py-3 text-xs text-stone-500">
+        <span>Showing {first}–{last} of {pagination.total}</span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="btn-secondary px-2 py-1"
+            disabled={pagination.page <= 1 || loadingOverview}
+            onClick={() => setListPages((current) => ({ ...current, [list]: pagination.page - 1 }))}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" /> Previous
+          </button>
+          <button
+            type="button"
+            className="btn-secondary px-2 py-1"
+            disabled={last >= pagination.total || loadingOverview}
+            onClick={() => setListPages((current) => ({ ...current, [list]: pagination.page + 1 }))}
+          >
+            Next <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -292,6 +624,7 @@ export function AdminDashboardClient() {
               </tbody>
             </table>
           </div>
+          {overviewPageControls("bureaus")}
         </div>
       )}
 
@@ -379,6 +712,7 @@ export function AdminDashboardClient() {
               </tbody>
             </table>
           </div>
+          {overviewPageControls("candidates")}
         </div>
       )}
 
@@ -426,6 +760,171 @@ export function AdminDashboardClient() {
               </div>
             ))
           )}
+          {overviewPageControls("reports")}
+        </div>
+      )}
+
+      {tab === "users" && (
+        <div className="space-y-4">
+          <div className="card space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-stone-900">Account management</h2>
+                <p className="text-xs text-stone-500">Create accounts, edit profile details, manage access, or reset passwords.</p>
+              </div>
+              <button type="button" onClick={() => setShowCreateUser((current) => !current)} className="btn-primary py-2 text-xs">
+                <Plus className="h-4 w-4" /> {showCreateUser ? "Close form" : "Add user"}
+              </button>
+            </div>
+
+            {showCreateUser && (
+              <form onSubmit={handleCreateUser} className="space-y-4 rounded-xl border border-stone-200 bg-stone-50 p-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <label className="text-xs font-medium text-stone-600">Full name
+                    <input required minLength={2} maxLength={100} value={createUserForm.fullName} onChange={(e) => setCreateUserForm((current) => ({ ...current, fullName: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                  </label>
+                  <label className="text-xs font-medium text-stone-600">Email
+                    <input required type="email" value={createUserForm.email} onChange={(e) => setCreateUserForm((current) => ({ ...current, email: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                  </label>
+                  <label className="text-xs font-medium text-stone-600">Initial password
+                    <input required minLength={8} type="password" autoComplete="new-password" value={createUserForm.password} onChange={(e) => setCreateUserForm((current) => ({ ...current, password: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                  </label>
+                  <label className="text-xs font-medium text-stone-600">Role
+                    <select value={createUserForm.role} onChange={(e) => setCreateUserForm((current) => ({ ...current, role: e.target.value as typeof current.role }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
+                      <option value="USER">Member</option>
+                      <option value="BUREAU">Marriage bureau</option>
+                      <option value="ADMIN">Administrator</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-medium text-stone-600">Phone
+                    <input required={createUserForm.role === "BUREAU"} value={createUserForm.phone} onChange={(e) => setCreateUserForm((current) => ({ ...current, phone: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                  </label>
+                  {createUserForm.role === "USER" && (
+                    <>
+                      <label className="text-xs font-medium text-stone-600">Gender
+                        <select value={createUserForm.gender} onChange={(e) => setCreateUserForm((current) => ({ ...current, gender: e.target.value as "Male" | "Female" }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
+                          <option>Female</option><option>Male</option>
+                        </select>
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">Date of birth
+                        <input required type="date" value={createUserForm.dateOfBirth} onChange={(e) => setCreateUserForm((current) => ({ ...current, dateOfBirth: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">City
+                        <input required value={createUserForm.city} onChange={(e) => setCreateUserForm((current) => ({ ...current, city: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">Religion
+                        <input required value={createUserForm.religion} onChange={(e) => setCreateUserForm((current) => ({ ...current, religion: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">Community
+                        <input required value={createUserForm.community} onChange={(e) => setCreateUserForm((current) => ({ ...current, community: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">Profession
+                        <input value={createUserForm.profession} onChange={(e) => setCreateUserForm((current) => ({ ...current, profession: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">Education
+                        <input value={createUserForm.education} onChange={(e) => setCreateUserForm((current) => ({ ...current, education: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                    </>
+                  )}
+                  {createUserForm.role === "BUREAU" && (
+                    <>
+                      <label className="text-xs font-medium text-stone-600">Business name
+                        <input value={createUserForm.businessName} onChange={(e) => setCreateUserForm((current) => ({ ...current, businessName: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">City
+                        <input required value={createUserForm.city} onChange={(e) => setCreateUserForm((current) => ({ ...current, city: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">State
+                        <input required value={createUserForm.state} onChange={(e) => setCreateUserForm((current) => ({ ...current, state: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                    </>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-stone-500">Share the initial password with the user through a secure channel.</p>
+                  <button type="submit" disabled={busyUserAction} aria-busy={busyUserAction} className="btn-primary py-2 text-xs">
+                    {busyUserAction ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                    {busyUserAction ? "Creating..." : "Create account"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setUsersPage(1);
+                setAppliedUserSearch(userSearch.trim());
+              }}
+              className="flex flex-wrap gap-2"
+            >
+              <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search name, email, or phone" className="min-w-[220px] flex-1 rounded-lg border border-stone-200 px-3 py-2 text-sm" />
+              <select aria-label="Filter by role" value={userRoleFilter} onChange={(e) => { setUsersPage(1); setUserRoleFilter(e.target.value as typeof userRoleFilter); }} className="rounded-lg border border-stone-200 px-3 py-2 text-sm">
+                <option value="ALL">All roles</option>
+                <option value="USER">Members</option>
+                <option value="BUREAU">Bureaus</option>
+                <option value="ADMIN">Admins</option>
+              </select>
+              <button type="submit" className="btn-secondary py-2 text-xs"><Search className="h-4 w-4" /> Search</button>
+            </form>
+          </div>
+
+          <div className="card overflow-hidden" aria-busy={usersLoading}>
+            {usersError && (
+              <div role="alert" className="flex items-center justify-between gap-3 border-b border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                <span>{usersError}</span>
+                <button type="button" onClick={() => void loadUsers()} className="btn-secondary px-2 py-1 text-xs">Retry</button>
+              </div>
+            )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-stone-200 bg-stone-50 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                  <tr>
+                    <th className="px-4 py-3">Account</th>
+                    <th className="px-4 py-3">Role / Profile</th>
+                    <th className="px-4 py-3">Access</th>
+                    <th className="px-4 py-3">Created</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {usersLoading && adminUsers.length === 0 ? (
+                    <tr><td colSpan={5} className="p-10 text-center text-sm text-stone-500"><span role="status" className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />Loading accounts...</span></td></tr>
+                  ) : adminUsers.length === 0 ? (
+                    <tr><td colSpan={5} className="p-10 text-center text-sm text-stone-500">{usersError ? "Unable to load accounts." : "No accounts found."}</td></tr>
+                  ) : adminUsers.map((managedUser) => (
+                    <tr key={managedUser.id} className={usersLoading ? "opacity-60" : ""}>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-stone-900">{managedUser.fullName}</div>
+                        <div className="text-xs text-stone-500">{managedUser.email}{managedUser.phone ? ` • ${managedUser.phone}` : ""}</div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-stone-600">
+                        <div className="font-semibold">{managedUser.role}</div>
+                        {managedUser.candidate ? `${managedUser.candidate.profileCode} • ${managedUser.candidate.city}` : managedUser.bureau ? `${managedUser.bureau.businessName} • ${managedUser.bureau.city}` : "No linked profile"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${managedUser.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{managedUser.status}</span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-stone-500">{new Date(managedUser.createdAt).toLocaleDateString()}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1.5">
+                          <button type="button" onClick={() => openEditUser(managedUser)} className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-100" title="Edit account and profile"><Pencil className="h-4 w-4" /></button>
+                          <button type="button" onClick={() => { setPasswordUser(managedUser); setNewPassword(""); setConfirmNewPassword(""); }} className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-100" title="Reset password"><KeyRound className="h-4 w-4" /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-stone-100 px-4 py-3 text-xs text-stone-500">
+              <span>{usersTotal === 0 ? 0 : (usersPage - 1) * usersPageSize + 1}–{Math.min(usersPage * usersPageSize, usersTotal)} of {usersTotal}</span>
+              <div className="flex gap-2">
+                <button type="button" className="btn-secondary px-2 py-1" disabled={usersPage <= 1 || usersLoading} onClick={() => setUsersPage((page) => page - 1)}><ChevronLeft className="h-3.5 w-3.5" /> Previous</button>
+                <button type="button" className="btn-secondary px-2 py-1" disabled={usersPage >= usersTotalPages || usersLoading} onClick={() => setUsersPage((page) => page + 1)}>Next <ChevronRight className="h-3.5 w-3.5" /></button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -445,6 +944,69 @@ export function AdminDashboardClient() {
               </span>
             </div>
           ))}
+          {overviewPageControls("audit")}
+        </div>
+      )}
+
+      {editingUser && editUserForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form role="dialog" aria-modal="true" aria-labelledby="edit-user-title" onSubmit={handleSaveUser} className="max-h-[90vh] w-full max-w-3xl space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 id="edit-user-title" className="font-serif text-xl font-bold text-stone-900">Edit {editingUser.role} account</h2>
+              <button type="button" onClick={() => { setEditingUser(null); setEditUserForm(null); }} className="rounded-lg p-2 text-stone-500 hover:bg-stone-100" aria-label="Close"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-medium text-stone-600">Full name<input required minLength={2} value={editUserForm.fullName} onChange={(e) => setEditUserForm((current) => current && ({ ...current, fullName: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+              <label className="text-xs font-medium text-stone-600">Email<input required type="email" value={editUserForm.email} onChange={(e) => setEditUserForm((current) => current && ({ ...current, email: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+              <label className="text-xs font-medium text-stone-600">Phone<input value={editUserForm.phone} onChange={(e) => setEditUserForm((current) => current && ({ ...current, phone: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+              <label className="text-xs font-medium text-stone-600">Account access{editingUser.id === currentAdminId ? <input disabled value="ACTIVE (current account)" className="mt-1 w-full rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm" /> : <select value={editUserForm.status} onChange={(e) => setEditUserForm((current) => current && ({ ...current, status: e.target.value as AdminUserForm["status"] }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option><option value="BANNED">Banned</option></select>}</label>
+              {editingUser.candidate && (
+                <>
+                  <label className="text-xs font-medium text-stone-600">Gender<select value={editUserForm.gender} onChange={(e) => setEditUserForm((current) => current && ({ ...current, gender: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Female</option><option>Male</option></select></label>
+                  <label className="text-xs font-medium text-stone-600">Date of birth<input type="date" value={editUserForm.dateOfBirth} onChange={(e) => setEditUserForm((current) => current && ({ ...current, dateOfBirth: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">City<input value={editUserForm.city} onChange={(e) => setEditUserForm((current) => current && ({ ...current, city: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">State<input value={editUserForm.state} onChange={(e) => setEditUserForm((current) => current && ({ ...current, state: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">Religion<input value={editUserForm.religion} onChange={(e) => setEditUserForm((current) => current && ({ ...current, religion: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">Community<input value={editUserForm.community} onChange={(e) => setEditUserForm((current) => current && ({ ...current, community: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">Profession<input value={editUserForm.profession} onChange={(e) => setEditUserForm((current) => current && ({ ...current, profession: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">Education<input value={editUserForm.education} onChange={(e) => setEditUserForm((current) => current && ({ ...current, education: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">Profile status<select value={editUserForm.profileStatus} onChange={(e) => setEditUserForm((current) => current && ({ ...current, profileStatus: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>ACTIVE</option><option>HIDDEN</option><option>SUSPENDED</option></select></label>
+                  <label className="text-xs font-medium text-stone-600">Verification<select value={editUserForm.verificationStatus} onChange={(e) => setEditUserForm((current) => current && ({ ...current, verificationStatus: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>PENDING</option><option>VERIFIED</option><option>FLAGGED</option></select></label>
+                </>
+              )}
+              {editingUser.bureau && (
+                <>
+                  <label className="text-xs font-medium text-stone-600">Business name<input value={editUserForm.businessName} onChange={(e) => setEditUserForm((current) => current && ({ ...current, businessName: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">License number<input value={editUserForm.licenseNumber} onChange={(e) => setEditUserForm((current) => current && ({ ...current, licenseNumber: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">City<input value={editUserForm.city} onChange={(e) => setEditUserForm((current) => current && ({ ...current, city: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">State<input value={editUserForm.state} onChange={(e) => setEditUserForm((current) => current && ({ ...current, state: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                </>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary py-2 text-xs" onClick={() => { setEditingUser(null); setEditUserForm(null); }}>Cancel</button>
+              <button type="submit" disabled={busyUserAction} aria-busy={busyUserAction} className="btn-primary py-2 text-xs">{busyUserAction && <Loader2 className="h-4 w-4 animate-spin" />}Save changes</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {passwordUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form role="dialog" aria-modal="true" aria-labelledby="reset-password-title" onSubmit={handleResetPassword} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 id="reset-password-title" className="font-serif text-xl font-bold text-stone-900">Reset password</h2>
+              <button type="button" onClick={() => setPasswordUser(null)} className="rounded-lg p-2 text-stone-500 hover:bg-stone-100" aria-label="Close"><X className="h-4 w-4" /></button>
+            </div>
+            <p className="text-sm text-stone-600">Set a new password for {passwordUser.email}. All current sessions will be revoked{passwordUser.id === currentAdminId ? ", including yours" : ""}.</p>
+            <input required minLength={8} maxLength={128} type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" aria-label="New password" />
+            <input required minLength={8} maxLength={128} type="password" autoComplete="new-password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} className="w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" aria-label="Confirm new password" placeholder="Confirm new password" />
+            <p className="text-xs text-stone-500">Share the new password securely; it is not emailed automatically or forced to change at next login.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary py-2 text-xs" onClick={() => setPasswordUser(null)}>Cancel</button>
+              <button type="submit" disabled={busyUserAction} aria-busy={busyUserAction} className="btn-primary py-2 text-xs">{busyUserAction && <Loader2 className="h-4 w-4 animate-spin" />}Reset password</button>
+            </div>
+          </form>
         </div>
       )}
     </div>

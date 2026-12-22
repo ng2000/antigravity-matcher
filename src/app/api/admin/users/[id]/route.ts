@@ -1,0 +1,178 @@
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser, logAudit } from "@/lib/auth";
+
+export const runtime = "nodejs";
+
+const pastDate = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value &&
+      date <= new Date();
+  }, "Date of birth must be a valid past date.");
+
+const schema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  email: z.string().email().max(254).optional(),
+  phone: z.string().trim().max(24).nullable().optional(),
+  status: z.enum(["ACTIVE", "SUSPENDED", "BANNED"]).optional(),
+  candidate: z.object({
+    gender: z.enum(["Male", "Female"]).optional(),
+    dateOfBirth: pastDate.optional(),
+    city: z.string().trim().min(1).max(100).optional(),
+    state: z.string().trim().min(1).max(100).optional(),
+    religion: z.string().trim().min(1).max(80).optional(),
+    community: z.string().trim().min(1).max(100).optional(),
+    profession: z.string().trim().min(1).max(120).optional(),
+    education: z.string().trim().min(1).max(120).optional(),
+    profileStatus: z.enum(["ACTIVE", "HIDDEN", "SUSPENDED"]).optional(),
+    verificationStatus: z.enum(["PENDING", "VERIFIED", "FLAGGED"]).optional(),
+    visibleToBureaus: z.boolean().optional(),
+    hideContactInfo: z.boolean().optional(),
+  }).partial().optional(),
+  bureau: z.object({
+    businessName: z.string().trim().min(2).max(120).optional(),
+    licenseNumber: z.string().trim().max(100).nullable().optional(),
+    city: z.string().trim().min(1).max(100).optional(),
+    state: z.string().trim().min(1).max(100).optional(),
+    contactPhone: z.string().trim().min(6).max(24).optional(),
+  }).partial().optional(),
+}).refine((data) => Object.keys(data).length > 0, "Provide at least one field to update.");
+
+export async function PATCH(req: Request, context: { params: { id: string } }) {
+  const admin = await getCurrentUser();
+  if (!admin || admin.role !== "ADMIN") {
+    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid update." },
+      { status: 400 }
+    );
+  }
+
+  const data = parsed.data;
+  if (context.params.id === admin.id && data.status && data.status !== "ACTIVE") {
+    return NextResponse.json({ error: "You cannot suspend or ban your own admin account." }, { status: 400 });
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { id: context.params.id },
+    select: { id: true, candidate: { select: { id: true } }, bureau: { select: { id: true } } },
+  });
+  if (!existing) return NextResponse.json({ error: "Account not found." }, { status: 404 });
+  if (data.candidate && !existing.candidate) {
+    return NextResponse.json({ error: "This account has no member profile." }, { status: 400 });
+  }
+  if (data.bureau && !existing.bureau) {
+    return NextResponse.json({ error: "This account has no bureau profile." }, { status: 400 });
+  }
+
+  try {
+    const updatedUser = await prisma.$transaction(async (tx) => {
+      const userData: {
+        fullName?: string;
+        email?: string;
+        phone?: string | null;
+        status?: string;
+      } = {};
+      if (data.fullName !== undefined) userData.fullName = data.fullName;
+      if (data.email !== undefined) userData.email = data.email.trim().toLowerCase();
+      if (data.phone !== undefined) userData.phone = data.phone || null;
+      if (data.status !== undefined) userData.status = data.status;
+
+      await tx.user.update({ where: { id: existing.id }, data: userData });
+
+      if (existing.candidate && (data.candidate || data.fullName || data.email || data.phone !== undefined)) {
+        await tx.candidateProfile.update({
+          where: { id: existing.candidate.id },
+          data: {
+            ...data.candidate,
+            ...(data.fullName !== undefined ? { fullName: data.fullName } : {}),
+            ...(data.email !== undefined ? { contactEmail: data.email.trim().toLowerCase() } : {}),
+            ...(data.phone !== undefined ? { contactPhone: data.phone || null } : {}),
+          },
+        });
+      }
+
+      if (existing.bureau && (data.bureau || data.email || data.phone !== undefined)) {
+        await tx.bureauProfile.update({
+          where: { id: existing.bureau.id },
+          data: {
+            ...data.bureau,
+            ...(data.email !== undefined ? { contactEmail: data.email.trim().toLowerCase() } : {}),
+            ...(data.phone !== undefined ? { contactPhone: data.phone || "Not provided" } : {}),
+          },
+        });
+      }
+
+      if (data.status && data.status !== "ACTIVE") {
+        await tx.session.deleteMany({ where: { userId: existing.id } });
+      }
+
+      return tx.user.findUniqueOrThrow({
+        where: { id: existing.id },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          status: true,
+          createdAt: true,
+          candidate: {
+            select: {
+              id: true,
+              profileCode: true,
+              gender: true,
+              dateOfBirth: true,
+              city: true,
+              state: true,
+              religion: true,
+              community: true,
+              profession: true,
+              education: true,
+              profileStatus: true,
+              verificationStatus: true,
+            },
+          },
+          bureau: {
+            select: {
+              id: true,
+              businessName: true,
+              licenseNumber: true,
+              city: true,
+              state: true,
+              contactPhone: true,
+              approvalStatus: true,
+            },
+          },
+        },
+      });
+    });
+
+    await logAudit({
+      actorUserId: admin.id,
+      actorRole: "ADMIN",
+      action: data.status && data.status !== "ACTIVE" ? `USER_${data.status}` : "USER_UPDATED",
+      entityType: "User",
+      entityId: updatedUser.id,
+      summary: `Admin updated ${updatedUser.role} account ${updatedUser.email}; fields: ${Object.keys(data).join(", ")}.`,
+    });
+
+    return NextResponse.json({ user: updatedUser });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
+    }
+    console.error("Admin user update failed:", error);
+    return NextResponse.json({ error: "Could not update the account." }, { status: 500 });
+  }
+}

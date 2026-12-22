@@ -19,7 +19,7 @@ export default async function AdminPage() {
         subtitle="Platform Governance, Trust & Audit"
       />
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <AdminDashboardClient />
+        <AdminDashboardClient currentAdminId={user.id} />
       </main>
     </div>
   );

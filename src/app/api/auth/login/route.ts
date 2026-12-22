@@ -26,8 +26,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
     }
 
-    if (user.status === "BANNED") {
-      return NextResponse.json({ error: "This account has been suspended." }, { status: 403 });
+    if (user.status !== "ACTIVE") {
+      return NextResponse.json({ error: "This account is unavailable. Contact support." }, { status: 403 });
     }
 
     const ok = await bcrypt.compare(parsed.data.password, user.passwordHash);

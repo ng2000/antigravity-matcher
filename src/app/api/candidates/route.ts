@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
-  const q = (searchParams.get("q") || "").trim().toLowerCase();
+  const q = (searchParams.get("q") || "").trim().slice(0, 100).toLowerCase();
   const gender = searchParams.get("gender") || "";
   const religion = searchParams.get("religion") || "";
   const community = searchParams.get("community") || "";
@@ -54,6 +54,9 @@ export async function GET(req: Request) {
     if (scope !== "shortlist" && preferredGender && preferredGender !== "Any") {
       where.gender = preferredGender;
     }
+    if (scope === "shortlist") {
+      where.shortlistedBy = { some: { ownerCandidateId: user.candidate.id } };
+    }
   }
 
   if (user.role === "BUREAU" && user.bureau) {
@@ -65,6 +68,9 @@ export async function GET(req: Request) {
         { managedByBureauId: user.bureau.id },
       ];
     }
+    if (scope === "shortlist") {
+      where.shortlistedBy = { some: { bureauId: user.bureau.id } };
+    }
   }
 
   if (gender && gender !== "Any") where.gender = gender;
@@ -74,6 +80,20 @@ export async function GET(req: Request) {
   if (maritalStatus && maritalStatus !== "Any") where.maritalStatus = maritalStatus;
   if (diet && diet !== "Any") where.diet = diet;
   if (minIncome > 0) where.annualIncomeLakhs = { gte: minIncome };
+  if (q) {
+    where.AND = [{
+      OR: [
+        { fullName: { contains: q, mode: "insensitive" } },
+        { profileCode: { contains: q, mode: "insensitive" } },
+        { city: { contains: q, mode: "insensitive" } },
+        { community: { contains: q, mode: "insensitive" } },
+        { religion: { contains: q, mode: "insensitive" } },
+        { profession: { contains: q, mode: "insensitive" } },
+        { education: { contains: q, mode: "insensitive" } },
+        { company: { contains: q, mode: "insensitive" } },
+      ],
+    }];
+  }
 
   const candidatesPromise = prisma.candidateProfile.findMany({
     where,
@@ -143,12 +163,16 @@ export async function GET(req: Request) {
       : Promise.resolve([]);
   const shortlistsPromise =
     user.role === "USER" && user.candidate
-      ? prisma.shortlist.findMany({
+      ? scope === "shortlist"
+        ? Promise.resolve([])
+        : prisma.shortlist.findMany({
           where: { ownerCandidateId: user.candidate.id },
           select: { targetCandidateId: true },
         })
       : user.role === "BUREAU" && user.bureau
-        ? prisma.shortlist.findMany({
+        ? scope === "shortlist"
+          ? Promise.resolve([])
+          : prisma.shortlist.findMany({
             where: { bureauId: user.bureau.id },
             select: { targetCandidateId: true },
           })
@@ -224,7 +248,7 @@ export async function GET(req: Request) {
         age,
         matchScore: match.score,
         matchReasons: match.reasons,
-        shortlisted: shortlistIds.has(c.id),
+        shortlisted: scope === "shortlist" || shortlistIds.has(c.id),
         interest: interestMap.get(c.id) ?? null,
         bureauNote: bureauNoteMap.get(c.id) ?? null,
       },
