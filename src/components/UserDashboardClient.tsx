@@ -272,8 +272,23 @@ export function UserDashboardClient({
         body: JSON.stringify({ toCandidateId: candidateId }),
       });
       if (!res.ok) throw new Error("Interest request failed.");
+      const data = await res.json();
+      setCandidates((current) =>
+        current.map((candidate) =>
+          candidate.id === candidateId
+            ? {
+                ...candidate,
+                interest: {
+                  id: data.interest.id,
+                  status: data.interest.status,
+                  direction: "sent",
+                },
+              }
+            : candidate
+        )
+      );
       showToast(`Interest sent to ${name}`);
-      await Promise.all([loadCandidates(), loadInterests()]);
+      void loadInterests();
     } catch {
       showToast("Couldn't send interest. Please try again.");
     } finally {
@@ -291,8 +306,37 @@ export function UserDashboardClient({
         body: JSON.stringify({ id, status }),
       });
       if (!res.ok) throw new Error("Interest response failed.");
+      const data = await res.json();
+      const candidateId =
+        candidates.find((candidate) => candidate.interest?.id === id)?.id ??
+        interests.find((interest) => interest.id === id)?.otherCandidate.id;
+      const direction =
+        candidates.find((candidate) => candidate.interest?.id === id)?.interest?.direction ??
+        interests.find((interest) => interest.id === id)?.direction ??
+        "sent";
+      if (candidateId) {
+        setCandidates((current) =>
+          current.map((candidate) =>
+            candidate.id === candidateId
+              ? {
+                  ...candidate,
+                  interest: {
+                    id: data.interest.id,
+                    status: data.interest.status,
+                    direction,
+                  },
+                }
+              : candidate
+          )
+        );
+      }
+      setInterests((current) =>
+        current.map((interest) =>
+          interest.id === id ? { ...interest, status: data.interest.status } : interest
+        )
+      );
       showToast(`Interest ${status.toLowerCase()}`);
-      await Promise.all([loadInterests(), loadCandidates()]);
+      void loadInterests();
     } catch {
       showToast("Couldn't update this interest. Please try again.");
     } finally {
@@ -744,7 +788,13 @@ export function UserDashboardClient({
       {/* INTERESTS TAB */}
       {tab === "interests" && (
         <div className="grid gap-4 md:grid-cols-2">
-          {loadingInterests ? (
+          {loadingInterests && interests.length > 0 && (
+            <div role="status" className="card col-span-2 flex items-center justify-center gap-2 p-3 text-xs text-stone-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Updating interests...
+            </div>
+          )}
+          {loadingInterests && interests.length === 0 ? (
             <div role="status" className="card col-span-2 flex items-center justify-center gap-2 p-12 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading your interests...
