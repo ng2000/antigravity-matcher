@@ -1,14 +1,107 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
 
 export const runtime = "nodejs";
 
+const dateOfBirthSchema = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value &&
+      date <= new Date();
+  }, "Enter a valid past date.");
+
 const schema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  gender: z.enum(["Male", "Female"]).optional(),
+  dateOfBirth: dateOfBirthSchema.optional(),
+  heightCm: z.number().int().min(120).max(220).optional(),
+  maritalStatus: z.enum(["Never Married", "Divorced", "Widowed", "Awaiting Divorce"]).optional(),
+  religion: z.string().trim().min(1).max(80).optional(),
+  community: z.string().trim().min(1).max(100).optional(),
+  motherTongue: z.string().trim().min(1).max(80).optional(),
+  city: z.string().trim().min(1).max(100).optional(),
+  state: z.string().trim().min(1).max(100).optional(),
+  country: z.string().trim().min(1).max(100).optional(),
+  education: z.string().trim().min(1).max(120).optional(),
+  college: z.string().trim().max(160).nullable().optional(),
+  profession: z.string().trim().min(1).max(120).optional(),
+  company: z.string().trim().max(160).nullable().optional(),
+  annualIncomeLakhs: z.number().int().min(0).max(100000).optional(),
+  familyType: z.enum(["Nuclear", "Joint"]).optional(),
+  familyValues: z.enum(["Traditional", "Moderate", "Liberal"]).optional(),
+  fatherOccupation: z.string().trim().max(120).nullable().optional(),
+  motherOccupation: z.string().trim().max(120).nullable().optional(),
+  siblingsCount: z.number().int().min(0).max(20).optional(),
+  diet: z.enum(["Vegetarian", "Non-Vegetarian", "Eggetarian", "Vegan", "Jain"]).optional(),
+  drinking: z.enum(["No", "Occasionally", "Yes"]).optional(),
+  smoking: z.enum(["No", "Occasionally", "Yes"]).optional(),
+  about: z.string().max(5000).optional(),
+  hobbies: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
+  contactPhone: z.string().trim().max(24).nullable().optional(),
+  contactEmail: z.string().email().max(254).nullable().optional(),
+  visibleToBureaus: z.boolean().optional(),
+  blurPhotos: z.boolean().optional(),
+  hideContactInfo: z.boolean().optional(),
   verificationStatus: z.enum(["PENDING", "VERIFIED", "FLAGGED"]).optional(),
   profileStatus: z.enum(["ACTIVE", "HIDDEN", "SUSPENDED"]).optional(),
-});
+}).refine((data) => Object.keys(data).length > 0, "Provide at least one profile field to update.");
+
+export async function GET(_req: Request, context: { params: { id: string } }) {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "ADMIN") {
+    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+  }
+
+  const candidate = await prisma.candidateProfile.findUnique({
+    where: { id: context.params.id },
+    select: {
+      id: true,
+      profileCode: true,
+      fullName: true,
+      gender: true,
+      dateOfBirth: true,
+      heightCm: true,
+      maritalStatus: true,
+      religion: true,
+      community: true,
+      motherTongue: true,
+      city: true,
+      state: true,
+      country: true,
+      education: true,
+      college: true,
+      profession: true,
+      company: true,
+      annualIncomeLakhs: true,
+      familyType: true,
+      familyValues: true,
+      fatherOccupation: true,
+      motherOccupation: true,
+      siblingsCount: true,
+      diet: true,
+      drinking: true,
+      smoking: true,
+      about: true,
+      hobbies: true,
+      contactPhone: true,
+      contactEmail: true,
+      visibleToBureaus: true,
+      blurPhotos: true,
+      hideContactInfo: true,
+      verificationStatus: true,
+      profileStatus: true,
+    },
+  });
+  if (!candidate) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
+
+  return NextResponse.json({ candidate: { ...candidate, hobbies: safeJsonArray(candidate.hobbies) } });
+}
 
 export async function PATCH(req: Request, context: { params: { id: string } }) {
   const user = await getCurrentUser();
@@ -20,19 +113,55 @@ export async function PATCH(req: Request, context: { params: { id: string } }) {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid update." }, { status: 400 });
 
-  const candidate = await prisma.candidateProfile.update({
+  const existing = await prisma.candidateProfile.findUnique({
     where: { id: context.params.id },
-    data: parsed.data,
+    select: { id: true, userId: true },
   });
+  if (!existing) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
 
-  await logAudit({
-    actorUserId: user.id,
-    actorRole: "ADMIN",
-    action: "CANDIDATE_MODERATED",
-    entityType: "CandidateProfile",
-    entityId: candidate.id,
-    summary: `Admin updated ${candidate.fullName} (${candidate.profileCode}): ${JSON.stringify(parsed.data)}`,
-  });
+  const { hobbies, ...profileData } = parsed.data;
+  const updateData = {
+    ...profileData,
+    ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
+  };
 
-  return NextResponse.json({ candidate });
+  try {
+    const candidate = await prisma.$transaction(async (tx) => {
+      const updated = await tx.candidateProfile.update({
+        where: { id: existing.id },
+        data: updateData,
+      });
+      const completionScore = computeCompletionScore(updated);
+      const completed = await tx.candidateProfile.update({
+        where: { id: updated.id },
+        data: { completionScore },
+      });
+      if (existing.userId && parsed.data.fullName !== undefined) {
+        await tx.user.update({
+          where: { id: existing.userId },
+          data: { fullName: parsed.data.fullName },
+        });
+      }
+      return completed;
+    });
+
+    await logAudit({
+      actorUserId: user.id,
+      actorRole: "ADMIN",
+      action: Object.keys(parsed.data).every((key) =>
+        key === "verificationStatus" || key === "profileStatus"
+      ) ? "CANDIDATE_MODERATED" : "CANDIDATE_PROFILE_UPDATED",
+      entityType: "CandidateProfile",
+      entityId: candidate.id,
+      summary: `Admin updated ${candidate.fullName} (${candidate.profileCode}): ${Object.keys(parsed.data).join(", ")}.`,
+    });
+
+    return NextResponse.json({ candidate });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return NextResponse.json({ error: "Profile or linked account no longer exists." }, { status: 404 });
+    }
+    console.error("Admin profile update failed:", error);
+    return NextResponse.json({ error: "Could not update the profile." }, { status: 500 });
+  }
 }

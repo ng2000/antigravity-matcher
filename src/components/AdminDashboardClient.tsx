@@ -142,6 +142,44 @@ interface AdminUserForm {
   licenseNumber: string;
 }
 
+interface AdminCandidateProfileForm {
+  id: string;
+  profileCode: string;
+  fullName: string;
+  gender: string;
+  dateOfBirth: string;
+  heightCm: number;
+  maritalStatus: string;
+  religion: string;
+  community: string;
+  motherTongue: string;
+  city: string;
+  state: string;
+  country: string;
+  education: string;
+  college: string | null;
+  profession: string;
+  company: string | null;
+  annualIncomeLakhs: number;
+  familyType: string;
+  familyValues: string;
+  fatherOccupation: string | null;
+  motherOccupation: string | null;
+  siblingsCount: number;
+  diet: string;
+  drinking: string;
+  smoking: string;
+  about: string;
+  hobbies: string[];
+  contactPhone: string | null;
+  contactEmail: string | null;
+  visibleToBureaus: boolean;
+  blurPhotos: boolean;
+  hideContactInfo: boolean;
+  verificationStatus: string;
+  profileStatus: string;
+}
+
 export function AdminDashboardClient({ currentAdminId }: { currentAdminId: string }) {
   const [data, setData] = useState<OverviewData | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -168,11 +206,16 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminManagedUser | null>(null);
   const [editUserForm, setEditUserForm] = useState<AdminUserForm | null>(null);
+  const [editingCandidateId, setEditingCandidateId] = useState<string | null>(null);
+  const [candidateProfileForm, setCandidateProfileForm] = useState<AdminCandidateProfileForm | null>(null);
+  const [loadingCandidateProfile, setLoadingCandidateProfile] = useState(false);
+  const [savingCandidateProfile, setSavingCandidateProfile] = useState(false);
   const [passwordUser, setPasswordUser] = useState<AdminManagedUser | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [busyUserAction, setBusyUserAction] = useState(false);
   const usersRequestId = useRef(0);
+  const candidateProfileRequestId = useRef(0);
   const [createUserForm, setCreateUserForm] = useState({
     fullName: "",
     email: "",
@@ -443,6 +486,65 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
     }
   }
 
+  async function openCandidateProfile(candidateId: string) {
+    const requestId = ++candidateProfileRequestId.current;
+    setEditingCandidateId(candidateId);
+    setCandidateProfileForm(null);
+    setLoadingCandidateProfile(true);
+    try {
+      const res = await fetch(`/api/admin/candidates/${candidateId}`, { cache: "no-store" });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not load profile.");
+      if (requestId === candidateProfileRequestId.current) {
+        setCandidateProfileForm(result.candidate);
+      }
+    } catch (error) {
+      if (requestId === candidateProfileRequestId.current) {
+        setEditingCandidateId(null);
+        showToast(error instanceof Error ? error.message : "Could not load profile.");
+      }
+    } finally {
+      if (requestId === candidateProfileRequestId.current) setLoadingCandidateProfile(false);
+    }
+  }
+
+  function closeCandidateProfile() {
+    candidateProfileRequestId.current++;
+    setEditingCandidateId(null);
+    setCandidateProfileForm(null);
+    setLoadingCandidateProfile(false);
+  }
+
+  function updateCandidateProfile<K extends keyof AdminCandidateProfileForm>(
+    key: K,
+    value: AdminCandidateProfileForm[K]
+  ) {
+    setCandidateProfileForm((current) => current ? { ...current, [key]: value } : current);
+  }
+
+  async function handleSaveCandidateProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!candidateProfileForm || savingCandidateProfile) return;
+    const { id, profileCode, ...profile } = candidateProfileForm;
+    setSavingCandidateProfile(true);
+    try {
+      const res = await fetch(`/api/admin/candidates/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profile),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || "Could not update profile.");
+      showToast(`Profile ${profileCode} updated.`);
+      closeCandidateProfile();
+      void loadOverview();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update profile.");
+    } finally {
+      setSavingCandidateProfile(false);
+    }
+  }
+
   if (!data) {
     return (
       <div className="card space-y-3 p-12 text-center text-sm text-stone-500">
@@ -687,6 +789,13 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        <button
+                          onClick={() => void openCandidateProfile(c.id)}
+                          className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-100"
+                          title="Edit full profile"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
                         <button
                           onClick={() => updateCandidate(c.id, { verificationStatus: "VERIFIED", profileStatus: "ACTIVE" })}
                           className="rounded-lg border border-stone-200 p-1.5 text-emerald-700 hover:bg-emerald-50"
@@ -1007,6 +1116,73 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
               <button type="submit" disabled={busyUserAction} aria-busy={busyUserAction} className="btn-primary py-2 text-xs">{busyUserAction && <Loader2 className="h-4 w-4 animate-spin" />}Reset password</button>
             </div>
           </form>
+        </div>
+      )}
+
+      {editingCandidateId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          {loadingCandidateProfile || !candidateProfileForm ? (
+            <div role="dialog" aria-modal="true" className="flex items-center gap-2 rounded-2xl bg-white p-8 text-sm text-stone-600 shadow-xl">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading profile...
+            </div>
+          ) : (
+            <form
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-profile-title"
+              onSubmit={handleSaveCandidateProfile}
+              className="max-h-[92vh] w-full max-w-5xl space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 id="edit-profile-title" className="font-serif text-xl font-bold text-stone-900">Edit full profile</h2>
+                  <p className="text-xs text-stone-500">{candidateProfileForm.profileCode}</p>
+                </div>
+                <button type="button" onClick={closeCandidateProfile} className="rounded-lg p-2 text-stone-500 hover:bg-stone-100" aria-label="Close"><X className="h-4 w-4" /></button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="text-xs font-medium text-stone-600">Full name<input required minLength={2} maxLength={100} value={candidateProfileForm.fullName} onChange={(e) => updateCandidateProfile("fullName", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Gender<select value={candidateProfileForm.gender} onChange={(e) => updateCandidateProfile("gender", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Female</option><option>Male</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Date of birth<input required type="date" value={candidateProfileForm.dateOfBirth} onChange={(e) => updateCandidateProfile("dateOfBirth", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Height (cm)<input required type="number" min={120} max={220} value={candidateProfileForm.heightCm} onChange={(e) => updateCandidateProfile("heightCm", Number(e.target.value))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Marital status<select value={candidateProfileForm.maritalStatus} onChange={(e) => updateCandidateProfile("maritalStatus", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Never Married</option><option>Divorced</option><option>Widowed</option><option>Awaiting Divorce</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Religion<input required value={candidateProfileForm.religion} onChange={(e) => updateCandidateProfile("religion", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Community<input required value={candidateProfileForm.community} onChange={(e) => updateCandidateProfile("community", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Mother tongue<input required value={candidateProfileForm.motherTongue} onChange={(e) => updateCandidateProfile("motherTongue", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">City<input required value={candidateProfileForm.city} onChange={(e) => updateCandidateProfile("city", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">State<input required value={candidateProfileForm.state} onChange={(e) => updateCandidateProfile("state", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Country<input required value={candidateProfileForm.country} onChange={(e) => updateCandidateProfile("country", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Education<input required value={candidateProfileForm.education} onChange={(e) => updateCandidateProfile("education", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">College<input value={candidateProfileForm.college || ""} onChange={(e) => updateCandidateProfile("college", e.target.value || null)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Profession<input required value={candidateProfileForm.profession} onChange={(e) => updateCandidateProfile("profession", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Company<input value={candidateProfileForm.company || ""} onChange={(e) => updateCandidateProfile("company", e.target.value || null)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Annual income (lakhs)<input required type="number" min={0} value={candidateProfileForm.annualIncomeLakhs} onChange={(e) => updateCandidateProfile("annualIncomeLakhs", Number(e.target.value))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Family type<select value={candidateProfileForm.familyType} onChange={(e) => updateCandidateProfile("familyType", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Nuclear</option><option>Joint</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Family values<select value={candidateProfileForm.familyValues} onChange={(e) => updateCandidateProfile("familyValues", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Traditional</option><option>Moderate</option><option>Liberal</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Father occupation<input value={candidateProfileForm.fatherOccupation || ""} onChange={(e) => updateCandidateProfile("fatherOccupation", e.target.value || null)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Mother occupation<input value={candidateProfileForm.motherOccupation || ""} onChange={(e) => updateCandidateProfile("motherOccupation", e.target.value || null)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Number of siblings<input required type="number" min={0} max={20} value={candidateProfileForm.siblingsCount} onChange={(e) => updateCandidateProfile("siblingsCount", Number(e.target.value))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Diet<select value={candidateProfileForm.diet} onChange={(e) => updateCandidateProfile("diet", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Vegetarian</option><option>Non-Vegetarian</option><option>Eggetarian</option><option>Vegan</option><option>Jain</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Drinking<select value={candidateProfileForm.drinking} onChange={(e) => updateCandidateProfile("drinking", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>No</option><option>Occasionally</option><option>Yes</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Smoking<select value={candidateProfileForm.smoking} onChange={(e) => updateCandidateProfile("smoking", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>No</option><option>Occasionally</option><option>Yes</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Contact phone<input value={candidateProfileForm.contactPhone || ""} onChange={(e) => updateCandidateProfile("contactPhone", e.target.value || null)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Contact email<input type="email" value={candidateProfileForm.contactEmail || ""} onChange={(e) => updateCandidateProfile("contactEmail", e.target.value || null)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600 sm:col-span-2 lg:col-span-3">Hobbies (comma-separated)<input value={candidateProfileForm.hobbies.join(", ")} onChange={(e) => updateCandidateProfile("hobbies", e.target.value.split(",").map((hobby) => hobby.trim()).filter(Boolean))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600 sm:col-span-2 lg:col-span-3">About<textarea rows={4} maxLength={5000} value={candidateProfileForm.about} onChange={(e) => updateCandidateProfile("about", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+              </div>
+              <div className="flex flex-wrap gap-4 text-xs text-stone-700">
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={candidateProfileForm.visibleToBureaus} onChange={(e) => updateCandidateProfile("visibleToBureaus", e.target.checked)} /> Visible to bureaus</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={candidateProfileForm.blurPhotos} onChange={(e) => updateCandidateProfile("blurPhotos", e.target.checked)} /> Blur photos</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={candidateProfileForm.hideContactInfo} onChange={(e) => updateCandidateProfile("hideContactInfo", e.target.checked)} /> Hide contact details</label>
+                <label className="text-xs font-medium text-stone-600">Verification<select value={candidateProfileForm.verificationStatus} onChange={(e) => updateCandidateProfile("verificationStatus", e.target.value)} className="ml-2 rounded-lg border border-stone-200 px-2 py-1"><option>PENDING</option><option>VERIFIED</option><option>FLAGGED</option></select></label>
+                <label className="text-xs font-medium text-stone-600">Profile status<select value={candidateProfileForm.profileStatus} onChange={(e) => updateCandidateProfile("profileStatus", e.target.value)} className="ml-2 rounded-lg border border-stone-200 px-2 py-1"><option>ACTIVE</option><option>HIDDEN</option><option>SUSPENDED</option></select></label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" className="btn-secondary py-2 text-xs" onClick={closeCandidateProfile}>Cancel</button>
+                <button type="submit" disabled={savingCandidateProfile} aria-busy={savingCandidateProfile} className="btn-primary py-2 text-xs">{savingCandidateProfile && <Loader2 className="h-4 w-4 animate-spin" />}Save profile</button>
+              </div>
+            </form>
+          )}
         </div>
       )}
     </div>
