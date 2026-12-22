@@ -119,18 +119,21 @@ export function UserDashboardClient({
   const [loadingMoreCandidates, setLoadingMoreCandidates] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const candidateRequestId = useRef(0);
+  const hasLoadedCandidates = useRef(false);
   const [interests, setInterests] = useState<InterestItem[]>([]);
   const [loadingInterests, setLoadingInterests] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [chatConnectionIssue, setChatConnectionIssue] = useState(false);
   const [draftMsg, setDraftMsg] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [biodataTarget, setBiodataTarget] = useState<BiodataCandidate | null>(null);
   const [reportTarget, setReportTarget] = useState<EnrichedCandidate | null>(null);
   const [reportReason, setReportReason] = useState("");
+  const messagesRequestId = useRef(0);
 
   // Search filters
   const [q, setQ] = useState("");
@@ -197,6 +200,7 @@ export function UserDashboardClient({
       const data = await res.json();
       if (requestId !== candidateRequestId.current) return;
       const loadedCandidates = data.candidates || [];
+      hasLoadedCandidates.current = true;
       setCandidates((current) =>
         append ? [...current, ...loadedCandidates] : loadedCandidates
       );
@@ -205,6 +209,8 @@ export function UserDashboardClient({
       if (requestId === candidateRequestId.current) {
         if (append) {
           setLoadMoreError("Couldn't load more matches. Please retry.");
+        } else if (hasLoadedCandidates.current) {
+          showToast("Couldn't refresh matches. Showing the previous results.");
         } else {
           setCandidates([]);
           setCandidateError("Couldn't load matches. Check your connection and retry.");
@@ -233,22 +239,29 @@ export function UserDashboardClient({
   }, []);
 
   const loadMessages = useCallback(async (peerId?: string | null) => {
+    const requestId = ++messagesRequestId.current;
     const target = peerId ?? activePeerId;
     const url = target ? `/api/messages?peerId=${encodeURIComponent(target)}` : "/api/messages";
+    if (target) setMessages([]);
     setLoadingMessages(true);
     try {
       const res = await fetch(url);
       if (!res.ok) throw new Error("Messages request failed.");
       const data = await res.json();
+      if (requestId !== messagesRequestId.current) return;
       setThreads(data.threads || []);
       setMessages(data.messages || []);
       if (!target && data.threads?.length > 0) {
         setActivePeerId(data.threads[0].candidateId);
       }
     } catch {
-      showToast("Couldn't load messages. Please retry.");
+      if (requestId === messagesRequestId.current) {
+        showToast("Couldn't load messages. Please retry.");
+      }
     } finally {
-      setLoadingMessages(false);
+      if (requestId === messagesRequestId.current) {
+        setLoadingMessages(false);
+      }
     }
   }, [activePeerId]);
 
@@ -261,6 +274,64 @@ export function UserDashboardClient({
   useEffect(() => {
     loadInterests();
   }, [loadInterests]);
+
+  useEffect(() => {
+    if (tab !== "messages" || !activePeerId || loadingMessages) {
+      setChatConnectionIssue(false);
+      return;
+    }
+
+    let cancelled = false;
+    let polling = false;
+    const lastMessageId = messages.length > 0 ? messages[messages.length - 1].id : null;
+    const pollMessages = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const params = new URLSearchParams({
+          peerId: activePeerId,
+          messagesOnly: "1",
+        });
+        if (lastMessageId) params.set("afterId", lastMessageId);
+        const res = await fetch(
+          `/api/messages?${params.toString()}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) throw new Error("Chat update failed.");
+        const data = await res.json();
+        if (cancelled) return;
+        setChatConnectionIssue(false);
+        const incoming: ChatMessage[] = data.messages || [];
+        setMessages((current) => {
+          const knownIds = new Set(current.map((message) => message.id));
+          const newMessages = incoming.filter((message) => !knownIds.has(message.id));
+          return newMessages.length > 0 ? [...current, ...newMessages] : current;
+        });
+        const latest = incoming[incoming.length - 1];
+        if (latest) {
+          setThreads((current) =>
+            current.map((thread) =>
+              thread.candidateId === activePeerId
+                ? { ...thread, lastMessage: latest.body }
+                : thread
+            )
+          );
+        }
+      } catch {
+        if (!cancelled) setChatConnectionIssue(true);
+      } finally {
+        polling = false;
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void pollMessages();
+    }, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [tab, activePeerId, loadingMessages, messages]);
 
   async function sendInterest(candidateId: string, name: string) {
     if (pendingAction) return;
@@ -356,7 +427,16 @@ export function UserDashboardClient({
       if (!res.ok) throw new Error("Shortlist request failed.");
       const data = await res.json();
       showToast(data.shortlisted ? "Added to shortlist" : "Removed from shortlist");
-      await loadCandidates();
+      setCandidates((current) =>
+        current.flatMap((candidate) => {
+          if (candidate.id !== candidateId) return [candidate];
+          if (tab === "shortlist" && !data.shortlisted) return [];
+          return [{ ...candidate, shortlisted: data.shortlisted }];
+        })
+      );
+      if (tab === "shortlist" && !data.shortlisted) {
+        void loadCandidates();
+      }
     } catch {
       showToast("Couldn't update your shortlist. Please try again.");
     } finally {
@@ -375,8 +455,16 @@ export function UserDashboardClient({
         body: JSON.stringify({ toCandidateId: activePeerId, body: draftMsg.trim() }),
       });
       if (!res.ok) throw new Error("Message request failed.");
+      const data = await res.json();
+      setMessages((current) => [...current, data.message]);
+      setThreads((current) =>
+        current.map((thread) =>
+          thread.candidateId === activePeerId
+            ? { ...thread, lastMessage: data.message.body }
+            : thread
+        )
+      );
       setDraftMsg("");
-      await loadMessages(activePeerId);
     } catch {
       showToast("Couldn't send your message. Please try again.");
     } finally {
@@ -589,7 +677,7 @@ export function UserDashboardClient({
             </select>
           </div>
 
-          {loadingCandidates ? (
+          {loadingCandidates && candidates.length === 0 ? (
             <div role="status" className="card flex items-center justify-center gap-2 p-12 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading matches...
@@ -615,7 +703,19 @@ export function UserDashboardClient({
                 : "No profiles match your current filters."}
             </div>
           ) : (
-            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <>
+            {loadingCandidates && (
+              <div role="status" className="flex items-center justify-center gap-2 text-xs text-stone-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Updating matches...
+              </div>
+            )}
+            <div
+              aria-busy={loadingCandidates}
+              className={`grid gap-5 md:grid-cols-2 lg:grid-cols-3 transition-opacity ${
+                loadingCandidates ? "opacity-60" : ""
+              }`}
+            >
               {candidates.map((c) => (
                 <article key={c.id} className="card flex flex-col justify-between overflow-hidden p-5 transition hover:shadow-md">
                   <div>
@@ -766,6 +866,7 @@ export function UserDashboardClient({
                 </article>
               ))}
             </div>
+            </>
           )}
           {nextCandidatePage && !loadingCandidates && (
             <div className="space-y-2 text-center">
@@ -958,6 +1059,12 @@ export function UserDashboardClient({
             {activePeerId ? (
               <>
                 <div className="flex-1 space-y-3 overflow-y-auto p-5">
+                  {chatConnectionIssue && (
+                    <p role="status" className="flex items-center justify-center gap-2 rounded-xl bg-amber-50 p-2 text-center text-xs text-amber-800">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Reconnecting to chat...
+                    </p>
+                  )}
                   {loadingMessages ? (
                     <div role="status" className="flex items-center justify-center gap-2 py-8 text-xs text-stone-500">
                       <Loader2 className="h-4 w-4 animate-spin" />

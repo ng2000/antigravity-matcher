@@ -14,6 +14,49 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const peerId = searchParams.get("peerId");
+  if (searchParams.get("messagesOnly") === "1") {
+    if (!peerId) {
+      return NextResponse.json({ error: "Select a conversation." }, { status: 400 });
+    }
+
+    const mutual = await prisma.interest.findFirst({
+      where: {
+        status: "ACCEPTED",
+        OR: [
+          { fromCandidateId: user.candidate.id, toCandidateId: peerId },
+          { fromCandidateId: peerId, toCandidateId: user.candidate.id },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!mutual) {
+      return NextResponse.json({ error: "Chat is only available for mutual matches." }, { status: 403 });
+    }
+
+    const conversationWhere = {
+      OR: [
+        { fromCandidateId: user.candidate.id, toCandidateId: peerId },
+        { fromCandidateId: peerId, toCandidateId: user.candidate.id },
+      ],
+    };
+    const afterId = searchParams.get("afterId");
+    if (afterId) {
+      const cursorMessage = await prisma.message.findFirst({
+        where: { id: afterId, ...conversationWhere },
+        select: { id: true },
+      });
+      if (!cursorMessage) {
+        return NextResponse.json({ error: "Invalid message cursor." }, { status: 400 });
+      }
+    }
+
+    const messages = await prisma.message.findMany({
+      where: conversationWhere,
+      ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return NextResponse.json({ messages });
+  }
 
   // All mutually accepted matches form available chat threads
   const mutualInterests = await prisma.interest.findMany({

@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   StickyNote,
   Building2,
+  Loader2,
 } from "lucide-react";
 import { AvatarBadge } from "./AvatarBadge";
 import { BiodataCandidate, BiodataModal } from "./BiodataModal";
@@ -120,6 +121,7 @@ export function BureauDashboardClient({
   const [loadingMoreDirectory, setLoadingMoreDirectory] = useState(false);
   const [loadMoreDirectoryError, setLoadMoreDirectoryError] = useState<string | null>(null);
   const directoryRequestId = useRef(0);
+  const hasLoadedDirectory = useRef(false);
 
   // Modals
   const [biodataTarget, setBiodataTarget] = useState<BiodataCandidate | null>(null);
@@ -210,6 +212,7 @@ export function BureauDashboardClient({
       const data = await res.json();
       if (requestId !== directoryRequestId.current) return;
       const loadedCandidates = data.candidates || [];
+      hasLoadedDirectory.current = true;
       setCandidates((current) =>
         append ? [...current, ...loadedCandidates] : loadedCandidates
       );
@@ -219,6 +222,8 @@ export function BureauDashboardClient({
       if (requestId === directoryRequestId.current) {
         if (append) {
           setLoadMoreDirectoryError("Couldn't load more profiles. Please retry.");
+        } else if (hasLoadedDirectory.current) {
+          showToast("Couldn't update the directory. Showing the previous results.");
         } else {
           setCandidates([]);
           setDirectoryError("Couldn't load the candidate directory. Check your connection and retry.");
@@ -285,13 +290,23 @@ export function BureauDashboardClient({
     if (res.ok) {
       const data = await res.json();
       showToast(data.shortlisted ? "Shortlisted for bureau" : "Removed from shortlist");
-      loadDirectory();
+      setCandidates((current) =>
+        current.flatMap((candidate) => {
+          if (candidate.id !== targetId) return [candidate];
+          if (onlyShortlist && !data.shortlisted) return [];
+          return [{ ...candidate, shortlisted: data.shortlisted }];
+        })
+      );
+      if (onlyShortlist && !data.shortlisted) {
+        void loadDirectory();
+      }
     }
   }
 
   async function handleSaveNote(e: React.FormEvent) {
     e.preventDefault();
     if (!noteTarget) return;
+    const noteCandidateId = noteTarget.id;
     const res = await fetch("/api/bureau/notes", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -303,8 +318,14 @@ export function BureauDashboardClient({
     });
     if (res.ok) {
       showToast("Pipeline stage & private note saved");
+      setCandidates((current) =>
+        current.map((candidate) =>
+          candidate.id === noteCandidateId
+            ? { ...candidate, bureauNote: { pipelineStage: noteStage, note: noteText } }
+            : candidate
+        )
+      );
       setNoteTarget(null);
-      loadDirectory();
       loadPipeline();
     }
   }
@@ -588,10 +609,13 @@ export function BureauDashboardClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {loadingDirectory ? (
+                  {loadingDirectory && candidates.length === 0 ? (
                     <tr>
                       <td colSpan={activePresetId ? 7 : 6} className="px-4 py-12 text-center text-sm text-stone-500">
-                        Loading directory...
+                        <span role="status" className="inline-flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Loading directory...
+                        </span>
                       </td>
                     </tr>
                   ) : directoryError ? (
@@ -610,7 +634,18 @@ export function BureauDashboardClient({
                       </td>
                     </tr>
                   ) : (
-                    candidates.map((c) => {
+                    <>
+                    {loadingDirectory && (
+                      <tr>
+                        <td colSpan={activePresetId ? 7 : 6} className="px-4 py-3 text-center text-xs text-stone-500">
+                          <span role="status" className="inline-flex items-center gap-2">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Updating directory...
+                          </span>
+                        </td>
+                      </tr>
+                    )}
+                    {candidates.map((c) => {
                       const stage = c.bureauNote ? stageBadge(c.bureauNote.pipelineStage) : null;
                       return (
                         <tr key={c.id} className="hover:bg-stone-50/70">
@@ -724,7 +759,8 @@ export function BureauDashboardClient({
                           </td>
                         </tr>
                       );
-                    })
+                    })}
+                    </>
                   )}
                 </tbody>
               </table>

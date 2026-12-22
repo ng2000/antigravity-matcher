@@ -76,8 +76,8 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Photo upload failed.");
+        setPhotos((current) => [...current, data.photo]);
       }
-      await loadPhotos();
       setNotice(`${files.length === 1 ? "Photo" : "Photos"} added to your profile.`);
     } catch (uploadError) {
       await loadPhotos();
