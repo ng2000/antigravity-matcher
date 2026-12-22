@@ -75,6 +75,8 @@ interface OverviewData {
 
 export function AdminDashboardClient() {
   const [data, setData] = useState<OverviewData | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const [tab, setTab] = useState<"bureaus" | "candidates" | "reports" | "audit">("bureaus");
   const [toast, setToast] = useState<string | null>(null);
 
@@ -84,9 +86,16 @@ export function AdminDashboardClient() {
   }
 
   const loadOverview = useCallback(async () => {
-    const res = await fetch("/api/admin/overview");
-    if (res.ok) {
+    setLoadingOverview(true);
+    setOverviewError(null);
+    try {
+      const res = await fetch("/api/admin/overview");
+      if (!res.ok) throw new Error("Admin overview request failed.");
       setData(await res.json());
+    } catch {
+      setOverviewError("Couldn't load the admin console. Check your connection and retry.");
+    } finally {
+      setLoadingOverview(false);
     }
   }, []);
 
@@ -134,7 +143,22 @@ export function AdminDashboardClient() {
   }
 
   if (!data) {
-    return <div className="card p-12 text-center text-sm text-stone-500">Loading admin console...</div>;
+    return (
+      <div className="card space-y-3 p-12 text-center text-sm text-stone-500">
+        {loadingOverview ? (
+          "Loading admin console..."
+        ) : (
+          <>
+            <p role="alert" className="text-rose-700">
+              {overviewError}
+            </p>
+            <button type="button" onClick={loadOverview} className="btn-secondary">
+              Retry
+            </button>
+          </>
+        )}
+      </div>
+    );
   }
 
   const kpiCards = [
@@ -154,8 +178,16 @@ export function AdminDashboardClient() {
   return (
     <div className="space-y-6">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-stone-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
+        <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-50 rounded-xl bg-stone-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
           {toast}
+        </div>
+      )}
+      {overviewError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <span>{overviewError}</span>
+          <button type="button" onClick={loadOverview} className="btn-secondary">
+            Retry
+          </button>
         </div>
       )}
 

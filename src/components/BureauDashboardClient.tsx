@@ -103,6 +103,7 @@ export function BureauDashboardClient({
 
   // Filters
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [gender, setGender] = useState("Any");
   const [city, setCity] = useState("Any");
   const [religion, setReligion] = useState("Any");
@@ -112,6 +113,8 @@ export function BureauDashboardClient({
   const [minIncome, setMinIncome] = useState("");
   const [activePresetId, setActivePresetId] = useState("");
   const [onlyShortlist, setOnlyShortlist] = useState(false);
+  const [loadingDirectory, setLoadingDirectory] = useState(true);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
 
   // Modals
   const [biodataTarget, setBiodataTarget] = useState<BiodataCandidate | null>(null);
@@ -167,9 +170,16 @@ export function BureauDashboardClient({
     setTimeout(() => setToast(null), 3200);
   }
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(q), 300);
+    return () => clearTimeout(timer);
+  }, [q]);
+
   const loadDirectory = useCallback(async () => {
+    setLoadingDirectory(true);
+    setDirectoryError(null);
     const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
+    if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
     if (gender !== "Any") params.set("gender", gender);
     if (city !== "Any") params.set("city", city);
     if (religion !== "Any") params.set("religion", religion);
@@ -180,13 +190,19 @@ export function BureauDashboardClient({
     if (activePresetId) params.set("presetId", activePresetId);
     if (onlyShortlist) params.set("scope", "shortlist");
 
-    const res = await fetch(`/api/candidates?${params.toString()}`);
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/candidates?${params.toString()}`);
+      if (!res.ok) throw new Error("Directory request failed.");
       const data = await res.json();
       setCandidates(data.candidates || []);
       setBureauPending(Boolean(data.bureauPending));
+    } catch {
+      setCandidates([]);
+      setDirectoryError("Couldn't load the candidate directory. Check your connection and retry.");
+    } finally {
+      setLoadingDirectory(false);
     }
-  }, [q, gender, city, religion, diet, minAge, maxAge, minIncome, activePresetId, onlyShortlist]);
+  }, [debouncedQ, gender, city, religion, diet, minAge, maxAge, minIncome, activePresetId, onlyShortlist]);
 
   const loadMyClients = useCallback(async () => {
     const res = await fetch("/api/candidates?scope=my-clients");
@@ -544,9 +560,24 @@ export function BureauDashboardClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {candidates.length === 0 ? (
+                  {loadingDirectory ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-sm text-stone-500">
+                      <td colSpan={activePresetId ? 7 : 6} className="px-4 py-12 text-center text-sm text-stone-500">
+                        Loading directory...
+                      </td>
+                    </tr>
+                  ) : directoryError ? (
+                    <tr>
+                      <td colSpan={activePresetId ? 7 : 6} className="px-4 py-8 text-center text-sm text-rose-700">
+                        <p role="alert">{directoryError}</p>
+                        <button type="button" onClick={loadDirectory} className="btn-secondary mt-3">
+                          Retry
+                        </button>
+                      </td>
+                    </tr>
+                  ) : candidates.length === 0 ? (
+                    <tr>
+                      <td colSpan={activePresetId ? 7 : 6} className="px-4 py-12 text-center text-sm text-stone-500">
                         No eligible opted-in profiles match these search criteria.
                       </td>
                     </tr>

@@ -110,6 +110,7 @@ export function UserDashboardClient({
   const [profile, setProfile] = useState(initialProfile);
   const [candidates, setCandidates] = useState<EnrichedCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(true);
+  const [candidateError, setCandidateError] = useState<string | null>(null);
   const [interests, setInterests] = useState<InterestItem[]>([]);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
@@ -122,6 +123,7 @@ export function UserDashboardClient({
 
   // Search filters
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [filterCity, setFilterCity] = useState("Any");
   const [filterReligion, setFilterReligion] = useState("Any");
   const [filterDiet, setFilterDiet] = useState("Any");
@@ -154,22 +156,33 @@ export function UserDashboardClient({
     setTimeout(() => setToast(null), 3200);
   }
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(q), 300);
+    return () => clearTimeout(timer);
+  }, [q]);
+
   const loadCandidates = useCallback(async () => {
     setLoadingCandidates(true);
+    setCandidateError(null);
     const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
+    if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
     if (filterCity !== "Any") params.set("city", filterCity);
     if (filterReligion !== "Any") params.set("religion", filterReligion);
     if (filterDiet !== "Any") params.set("diet", filterDiet);
     if (tab === "shortlist") params.set("scope", "shortlist");
 
-    const res = await fetch(`/api/candidates?${params.toString()}`);
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/candidates?${params.toString()}`);
+      if (!res.ok) throw new Error("Candidate request failed.");
       const data = await res.json();
       setCandidates(data.candidates || []);
+    } catch {
+      setCandidates([]);
+      setCandidateError("Couldn't load matches. Check your connection and retry.");
+    } finally {
+      setLoadingCandidates(false);
     }
-    setLoadingCandidates(false);
-  }, [q, filterCity, filterReligion, filterDiet, tab]);
+  }, [debouncedQ, filterCity, filterReligion, filterDiet, tab]);
 
   const loadInterests = useCallback(async () => {
     const res = await fetch("/api/interests");
@@ -443,6 +456,13 @@ export function UserDashboardClient({
 
           {loadingCandidates ? (
             <div className="card p-12 text-center text-sm text-stone-500">Loading matches...</div>
+          ) : candidateError ? (
+            <div role="alert" className="card space-y-3 p-8 text-center text-sm text-rose-700">
+              <p>{candidateError}</p>
+              <button type="button" onClick={loadCandidates} className="btn-secondary">
+                Retry
+              </button>
+            </div>
           ) : candidates.length === 0 ? (
             <div className="card p-12 text-center text-sm text-stone-500">
               {tab === "shortlist"

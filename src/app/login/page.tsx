@@ -1,16 +1,13 @@
 "use client";
 
-import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { HeartHandshake, ArrowLeft, User, Building2 } from "lucide-react";
 import { CITIES, RELIGIONS } from "@/lib/constants";
 
-function AuthFormInner() {
+function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
   const router = useRouter();
-  const params = useSearchParams();
-  const initialMode = params.get("mode") === "register" ? "register" : "login";
-
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [role, setRole] = useState<"USER" | "BUREAU">("USER");
   const [fullName, setFullName] = useState("");
@@ -86,6 +83,7 @@ function AuthFormInner() {
           <button
             type="button"
             onClick={() => setMode("login")}
+            aria-pressed={mode === "login"}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
               mode === "login" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
             }`}
@@ -95,6 +93,7 @@ function AuthFormInner() {
           <button
             type="button"
             onClick={() => setMode("register")}
+            aria-pressed={mode === "register"}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
               mode === "register" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
             }`}
@@ -113,7 +112,7 @@ function AuthFormInner() {
         </p>
 
         {error && (
-          <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+          <div role="alert" aria-live="assertive" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
             {error}
           </div>
         )}
@@ -125,6 +124,7 @@ function AuthFormInner() {
                 <button
                   type="button"
                   onClick={() => setRole("USER")}
+                  aria-pressed={role === "USER"}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
                     role === "USER"
                       ? "border-brand-600 bg-brand-50 text-brand-700"
@@ -136,6 +136,7 @@ function AuthFormInner() {
                 <button
                   type="button"
                   onClick={() => setRole("BUREAU")}
+                  aria-pressed={role === "BUREAU"}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
                     role === "BUREAU"
                       ? "border-amber-600 bg-amber-50 text-amber-800"
@@ -147,12 +148,14 @@ function AuthFormInner() {
               </div>
 
               <div>
-                <label className="label">Full Name</label>
+                <label className="label" htmlFor="fullName">Full Name</label>
                 <input
+                  id="fullName"
                   className="input"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
+                  autoComplete="name"
                   placeholder={role === "BUREAU" ? "Owner / Matchmaker name" : "Candidate name"}
                 />
               </div>
@@ -160,38 +163,45 @@ function AuthFormInner() {
           )}
 
           <div>
-            <label className="label">Email</label>
+            <label className="label" htmlFor="email">Email</label>
             <input
+              id="email"
               type="email"
               className="input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
+              autoComplete={mode === "login" ? "username" : "email"}
               placeholder="you@example.com"
             />
           </div>
 
           {mode === "register" && (
             <div>
-              <label className="label">Phone (optional)</label>
+              <label className="label" htmlFor="phone">Phone (optional)</label>
               <input
+                id="phone"
+                type="tel"
                 className="input"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
+                autoComplete="tel"
                 placeholder="+91 98XXX XXXXX"
               />
             </div>
           )}
 
           <div>
-            <label className="label">Password</label>
+            <label className="label" htmlFor="password">Password</label>
             <input
+              id="password"
               type="password"
               className="input"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               minLength={6}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
               placeholder="Minimum 6 characters"
             />
           </div>
@@ -199,23 +209,23 @@ function AuthFormInner() {
           {mode === "register" && role === "USER" && (
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="label">Gender</label>
-                <select className="input px-2.5" value={gender} onChange={(e) => setGender(e.target.value as "Male" | "Female")}>
+                <label className="label" htmlFor="gender">Gender</label>
+                <select id="gender" className="input px-2.5" value={gender} onChange={(e) => setGender(e.target.value as "Male" | "Female")}>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                 </select>
               </div>
               <div>
-                <label className="label">Religion</label>
-                <select className="input px-2.5" value={religion} onChange={(e) => setReligion(e.target.value)}>
+                <label className="label" htmlFor="religion">Religion</label>
+                <select id="religion" className="input px-2.5" value={religion} onChange={(e) => setReligion(e.target.value)}>
                   {RELIGIONS.map((r) => (
                     <option key={r} value={r}>{r}</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="label">City</label>
-                <select className="input px-2.5" value={city} onChange={(e) => setCity(e.target.value)}>
+                <label className="label" htmlFor="city">City</label>
+                <select id="city" className="input px-2.5" value={city} onChange={(e) => setCity(e.target.value)}>
                   {CITIES.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
@@ -227,27 +237,30 @@ function AuthFormInner() {
           {mode === "register" && role === "BUREAU" && (
             <div className="space-y-3 rounded-xl bg-amber-50/60 p-3.5">
               <div>
-                <label className="label">Bureau Business Name</label>
+                <label className="label" htmlFor="businessName">Bureau Business Name</label>
                 <input
+                  id="businessName"
                   className="input"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
                   required
+                  autoComplete="organization"
                   placeholder="e.g., Shagun Matchmakers"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="label">City</label>
-                  <select className="input px-2.5" value={city} onChange={(e) => setCity(e.target.value)}>
+                  <label className="label" htmlFor="bureauCity">City</label>
+                  <select id="bureauCity" className="input px-2.5" value={city} onChange={(e) => setCity(e.target.value)}>
                     {CITIES.map((c) => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="label">License / Reg #</label>
+                  <label className="label" htmlFor="licenseNumber">License / Reg #</label>
                   <input
+                    id="licenseNumber"
                     className="input"
                     value={licenseNumber}
                     onChange={(e) => setLicenseNumber(e.target.value)}
@@ -274,10 +287,11 @@ function AuthFormInner() {
   );
 }
 
-export default function LoginPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-[#faf7f5]" />}>
-      <AuthFormInner />
-    </Suspense>
-  );
+export default function LoginPage({
+  searchParams,
+}: {
+  searchParams: { mode?: string };
+}) {
+  const initialMode = searchParams.mode === "register" ? "register" : "login";
+  return <AuthFormInner initialMode={initialMode} />;
 }
