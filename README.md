@@ -35,3 +35,7 @@ npm run dev
 ```
 
 Open `http://localhost:3000` in your browser.
+
+## Deployment
+
+Git pushes are currently skipped by Vercel's build-ignore setting; production deployments must be started manually.
