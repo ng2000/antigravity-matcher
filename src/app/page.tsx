@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
 import {
   HeartHandshake,
   Sparkles,
@@ -9,7 +11,12 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const user = await getCurrentUser();
+  if (user) redirect(dashboardPathForRole(user.role));
+
   return (
     <div className="min-h-screen bg-[#faf7f5]">
       <header className="border-b border-stone-200/80 bg-white/90 backdrop-blur">
