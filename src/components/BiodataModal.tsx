@@ -2,7 +2,7 @@
 
 import { X, Printer, ShieldCheck, MapPin, Briefcase, GraduationCap, Users, Phone, Mail, Lock } from "lucide-react";
 import { calcAge, formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
-import { AvatarBadge } from "./AvatarBadge";
+import { PhotoGallery, PhotoReference } from "./PhotoGallery";
 
 export interface BiodataCandidate {
   id: string;
@@ -34,6 +34,7 @@ export interface BiodataCandidate {
   hobbies: string;
   avatarTone: string;
   blurPhotos: boolean;
+  photos?: PhotoReference[];
   verificationStatus: string;
   managedByLabel: string;
   managedByBureauId?: string | null;
@@ -97,11 +98,11 @@ export function BiodataModal({
         <div id="biodata-print-area" className="p-6 sm:p-8">
           <div className="flex items-start justify-between border-b-2 border-brand-600/20 pb-5">
             <div className="flex items-center gap-4">
-              <AvatarBadge
+              <PhotoGallery
+                photos={candidate.photos}
                 name={candidate.fullName}
                 tone={candidate.avatarTone}
-                blur={candidate.blurPhotos}
-                size="lg"
+                className="h-20 w-20 shrink-0 rounded-2xl"
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">

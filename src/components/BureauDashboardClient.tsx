@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AvatarBadge } from "./AvatarBadge";
 import { BiodataCandidate, BiodataModal } from "./BiodataModal";
+import { PhotoGallery } from "./PhotoGallery";
 import {
   CITIES,
   COMMUNITIES,
@@ -615,7 +616,12 @@ export function BureauDashboardClient({
                         <tr key={c.id} className="hover:bg-stone-50/70">
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-3">
-                              <AvatarBadge name={c.fullName} tone={c.avatarTone} blur={c.blurPhotos} size="sm" />
+                              <PhotoGallery
+                                photos={c.photos}
+                                name={c.fullName}
+                                tone={c.avatarTone}
+                                className="h-12 w-12 shrink-0 rounded-xl"
+                              />
                               <div>
                                 <div className="flex items-center gap-1 font-semibold text-stone-900">
                                   {c.fullName}

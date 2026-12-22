@@ -116,6 +116,10 @@ export async function GET(req: Request) {
       managedByBureau: {
         select: { id: true, businessName: true, city: true, approvalStatus: true },
       },
+      photos: {
+        select: { id: true, sortOrder: true, isPrimary: true },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      },
     },
     orderBy: { createdAt: "desc" },
   });

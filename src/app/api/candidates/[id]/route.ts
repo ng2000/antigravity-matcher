@@ -1,3 +1,4 @@
+import { del } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
@@ -16,6 +17,10 @@ export async function GET(
   const candidate = await prisma.candidateProfile.findUnique({
     where: { id: context.params.id },
     include: {
+      photos: {
+        select: { id: true, sortOrder: true, isPrimary: true },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      },
       managedByBureau: {
         select: { id: true, businessName: true, city: true, contactPhone: true, approvalStatus: true },
       },
@@ -107,6 +112,22 @@ export async function DELETE(
 
   if (!canDelete) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const photos = await prisma.candidatePhoto.findMany({
+    where: { candidateId: candidate.id },
+    select: { pathname: true, previewPath: true },
+  });
+  if (photos.length > 0) {
+    try {
+      await del(photos.flatMap((photo) => [photo.pathname, photo.previewPath]));
+    } catch (error) {
+      console.error("Could not remove candidate photos from private storage.", error);
+      return NextResponse.json(
+        { error: "Candidate photos could not be removed. Please try again." },
+        { status: 502 }
+      );
+    }
   }
 
   await prisma.candidateProfile.delete({ where: { id: candidate.id } });

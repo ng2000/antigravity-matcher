@@ -20,10 +20,22 @@ export async function GET() {
       },
       include: {
         fromCandidate: {
-          include: { managedByBureau: { select: { businessName: true } } },
+          include: {
+            managedByBureau: { select: { businessName: true } },
+            photos: {
+              select: { id: true, sortOrder: true, isPrimary: true },
+              orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            },
+          },
         },
         toCandidate: {
-          include: { managedByBureau: { select: { businessName: true } } },
+          include: {
+            managedByBureau: { select: { businessName: true } },
+            photos: {
+              select: { id: true, sortOrder: true, isPrimary: true },
+              orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            },
+          },
         },
         initiatedByBureau: { select: { businessName: true } },
       },
@@ -53,6 +65,7 @@ export async function GET() {
           profession: other.profession,
           avatarTone: other.avatarTone,
           blurPhotos: other.blurPhotos,
+          photos: other.photos,
           managedByLabel: other.managedByLabel,
           managedByBureau: other.managedByBureau?.businessName ?? null,
           contactPhone: i.status === "ACCEPTED" ? other.contactPhone : null,

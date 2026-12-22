@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { AvatarBadge } from "./AvatarBadge";
 import { BiodataCandidate, BiodataModal } from "./BiodataModal";
+import { PhotoGallery } from "./PhotoGallery";
+import { ProfilePhotosManager } from "./ProfilePhotosManager";
 import { CITIES, COMMUNITIES, DIETS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
 import { formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
 
@@ -51,6 +53,7 @@ interface InterestItem {
     profession: string;
     avatarTone: string;
     blurPhotos: boolean;
+    photos: { id: string; sortOrder: number; isPrimary: boolean }[];
     managedByLabel: string;
     managedByBureau: string | null;
     contactPhone: string | null;
@@ -499,11 +502,19 @@ export function UserDashboardClient({
           ) : (
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               {candidates.map((c) => (
-                <article key={c.id} className="card flex flex-col justify-between p-5 transition hover:shadow-md">
+                <article key={c.id} className="card flex flex-col justify-between overflow-hidden p-5 transition hover:shadow-md">
                   <div>
+                    <div className="-mx-5 -mt-5 mb-4">
+                      <PhotoGallery
+                        photos={c.photos}
+                        name={c.fullName}
+                        tone={c.avatarTone}
+                        locked={c.blurPhotos && c.interest?.status !== "ACCEPTED"}
+                        className="aspect-[4/3] rounded-t-2xl"
+                      />
+                    </div>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <AvatarBadge name={c.fullName} tone={c.avatarTone} blur={c.blurPhotos} size="md" />
                         <div>
                           <div className="flex items-center gap-1.5">
                             <h3 className="font-serif text-lg font-bold text-stone-900">{c.fullName}</h3>
@@ -648,11 +659,12 @@ export function UserDashboardClient({
               <div key={item.id} className="card flex flex-col justify-between gap-3 p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <AvatarBadge
+                    <PhotoGallery
+                      photos={item.otherCandidate.photos}
                       name={item.otherCandidate.fullName}
                       tone={item.otherCandidate.avatarTone}
-                      blur={item.otherCandidate.blurPhotos}
-                      size="md"
+                      locked={item.otherCandidate.blurPhotos && item.status !== "ACCEPTED"}
+                      className="h-20 w-20 shrink-0 rounded-2xl"
                     />
                     <div>
                       <h3 className="font-serif text-lg font-bold text-stone-900">
@@ -995,6 +1007,10 @@ export function UserDashboardClient({
             </div>
           </div>
 
+          <div className="lg:col-span-3">
+            <ProfilePhotosManager name={profile.fullName} tone={profile.avatarTone} />
+          </div>
+
           <div className="card space-y-4 p-6">
             <h2 className="font-serif text-xl font-bold text-stone-900">Privacy &amp; Consent</h2>
             <p className="text-xs text-stone-500">
@@ -1022,7 +1038,7 @@ export function UserDashboardClient({
               <div>
                 <div className="text-sm font-semibold text-stone-900">Blur Photos</div>
                 <div className="text-xs text-stone-500">
-                  Keep your portrait blurred until you accept an interest.
+                  Other members see a blurred preview until an interest is accepted.
                 </div>
               </div>
               <input

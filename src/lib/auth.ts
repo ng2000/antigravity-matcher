@@ -86,6 +86,33 @@ export async function getCurrentUser() {
   return session.user;
 }
 
+export async function getPhotoViewer() {
+  const rawToken = cookies().get(SESSION_COOKIE)?.value;
+  if (!rawToken) return null;
+
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: hashToken(rawToken) },
+    select: {
+      expiresAt: true,
+      user: {
+        select: {
+          id: true,
+          role: true,
+          status: true,
+          candidate: { select: { id: true } },
+          bureau: { select: { id: true, approvalStatus: true } },
+        },
+      },
+    },
+  });
+
+  if (!session || session.expiresAt < new Date() || session.user.status === "BANNED") {
+    return null;
+  }
+
+  return session.user;
+}
+
 export function dashboardPathForRole(role: string): string {
   if (role === "ADMIN") return "/admin";
   if (role === "BUREAU") return "/bureau";

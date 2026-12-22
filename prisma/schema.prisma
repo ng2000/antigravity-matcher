@@ -132,10 +132,25 @@ model CandidateProfile {
   messagesSent        Message[]           @relation("MsgFrom")
   messagesReceived    Message[]           @relation("MsgTo")
   reportsReceived     Report[]            @relation("ReportedCandidate")
+  photos              CandidatePhoto[]
 
   @@index([gender, city, religion, community])
   @@index([managedByBureauId])
   @@index([fullName])
+}
+
+model CandidatePhoto {
+  id          String   @id @default(cuid())
+  candidateId String
+  pathname    String   @unique
+  previewPath String   @unique
+  sortOrder   Int      @default(0)
+  isPrimary   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  candidate CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId, sortOrder])
 }
 
 model PartnerPreference {

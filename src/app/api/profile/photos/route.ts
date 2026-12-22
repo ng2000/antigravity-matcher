@@ -1,0 +1,169 @@
+import { randomUUID } from "crypto";
+import { del, put } from "@vercel/blob";
+import sharp from "sharp";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser, logAudit } from "@/lib/auth";
+
+export const runtime = "nodejs";
+
+const MAX_PHOTOS = 6;
+const MAX_FILE_SIZE = 4 * 1024 * 1024;
+const MIME_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+function detectImageMime(bytes: Buffer): string | null {
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  ) {
+    return "image/png";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes.toString("ascii", 0, 4) === "RIFF" &&
+    bytes.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+export async function GET() {
+  const user = await getCurrentUser();
+  if (!user?.candidate) {
+    return NextResponse.json({ error: "Candidate profile not found." }, { status: 403 });
+  }
+
+  const photos = await prisma.candidatePhoto.findMany({
+    where: { candidateId: user.candidate.id },
+    select: { id: true, sortOrder: true, isPrimary: true, createdAt: true },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+  });
+
+  return NextResponse.json({ photos, maxPhotos: MAX_PHOTOS });
+}
+
+export async function POST(request: Request) {
+  const user = await getCurrentUser();
+  if (!user?.candidate || user.role !== "USER") {
+    return NextResponse.json({ error: "Only profile owners can upload photos." }, { status: 403 });
+  }
+
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return NextResponse.json({ error: "Choose an image to upload." }, { status: 400 });
+  }
+
+  const entry = formData.get("file");
+  if (!(entry instanceof File)) {
+    return NextResponse.json({ error: "Choose an image to upload." }, { status: 400 });
+  }
+  if (entry.size === 0 || entry.size > MAX_FILE_SIZE) {
+    return NextResponse.json({ error: "Photos must be smaller than 4 MB." }, { status: 400 });
+  }
+
+  const bytes = Buffer.from(await entry.arrayBuffer());
+  const mimeType = detectImageMime(bytes);
+  if (!mimeType || entry.type !== mimeType) {
+    return NextResponse.json(
+      { error: "Use a valid JPEG, PNG, or WebP image." },
+      { status: 400 }
+    );
+  }
+
+  const existingCount = await prisma.candidatePhoto.count({
+    where: { candidateId: user.candidate.id },
+  });
+  if (existingCount >= MAX_PHOTOS) {
+    return NextResponse.json(
+      { error: `You can upload up to ${MAX_PHOTOS} photos.` },
+      { status: 409 }
+    );
+  }
+
+  let preview: Buffer;
+  try {
+    preview = await sharp(bytes, { limitInputPixels: 20_000_000 })
+      .rotate()
+      .resize(480, 640, { fit: "cover" })
+      .blur(28)
+      .webp({ quality: 45 })
+      .toBuffer();
+  } catch {
+    return NextResponse.json(
+      { error: "This image could not be processed. Try another photo." },
+      { status: 400 }
+    );
+  }
+
+  const photoId = randomUUID();
+  const basePath = `profiles/${user.candidate.id}/${photoId}`;
+  const pathname = `${basePath}.${MIME_EXTENSIONS[mimeType]}`;
+  const previewPath = `${basePath}-preview.webp`;
+  const storedPaths: string[] = [];
+
+  try {
+    await put(pathname, bytes, {
+      access: "private",
+      contentType: mimeType,
+      cacheControlMaxAge: 60,
+    });
+    storedPaths.push(pathname);
+
+    await put(previewPath, preview, {
+      access: "private",
+      contentType: "image/webp",
+      cacheControlMaxAge: 60,
+    });
+    storedPaths.push(previewPath);
+
+    const photo = await prisma.candidatePhoto.create({
+      data: {
+        candidateId: user.candidate.id,
+        pathname,
+        previewPath,
+        sortOrder: existingCount,
+        isPrimary: existingCount === 0,
+      },
+      select: { id: true, sortOrder: true, isPrimary: true, createdAt: true },
+    });
+
+    await logAudit({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: "PROFILE_PHOTO_UPLOADED",
+      entityType: "CandidatePhoto",
+      entityId: photo.id,
+      summary: `Uploaded a profile photo for ${user.candidate.fullName} (${user.candidate.profileCode}).`,
+    });
+
+    return NextResponse.json({ photo }, { status: 201 });
+  } catch (error) {
+    if (storedPaths.length > 0) {
+      try {
+        await del(storedPaths);
+      } catch (cleanupError) {
+        console.error("Could not clean up an incomplete profile photo upload.", cleanupError);
+      }
+    }
+    console.error("Profile photo upload failed.", error);
+    return NextResponse.json(
+      { error: "Photo upload failed. Please try again." },
+      { status: 500 }
+    );
+  }
+}
