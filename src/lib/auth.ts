@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { prisma } from "./prisma";
 
 export const SESSION_COOKIE = "sutra_session";
-const SESSION_TTL_DAYS = 7;
+const SESSION_TTL_DAYS = 180;
+const SESSION_TTL_MS = SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 export type AppRole = "USER" | "BUREAU" | "ADMIN";
 
@@ -14,7 +15,7 @@ function hashToken(raw: string): string {
 export async function createSession(userId: string) {
   const rawToken = crypto.randomBytes(32).toString("hex");
   const tokenHash = hashToken(rawToken);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
   await prisma.session.create({
     data: {
@@ -30,6 +31,7 @@ export async function createSession(userId: string) {
     sameSite: "lax",
     path: "/",
     expires: expiresAt,
+    maxAge: SESSION_TTL_DAYS * 24 * 60 * 60,
     secure: process.env.NODE_ENV === "production",
   });
 

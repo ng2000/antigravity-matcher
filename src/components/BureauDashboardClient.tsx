@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Search,
   SlidersHorizontal,
@@ -115,6 +115,10 @@ export function BureauDashboardClient({
   const [onlyShortlist, setOnlyShortlist] = useState(false);
   const [loadingDirectory, setLoadingDirectory] = useState(true);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [nextDirectoryPage, setNextDirectoryPage] = useState<number | null>(null);
+  const [loadingMoreDirectory, setLoadingMoreDirectory] = useState(false);
+  const [loadMoreDirectoryError, setLoadMoreDirectoryError] = useState<string | null>(null);
+  const directoryRequestId = useRef(0);
 
   // Modals
   const [biodataTarget, setBiodataTarget] = useState<BiodataCandidate | null>(null);
@@ -175,10 +179,19 @@ export function BureauDashboardClient({
     return () => clearTimeout(timer);
   }, [q]);
 
-  const loadDirectory = useCallback(async () => {
-    setLoadingDirectory(true);
+  const loadDirectory = useCallback(async (page = 1, append = false) => {
+    const requestId = ++directoryRequestId.current;
     setDirectoryError(null);
+    setLoadMoreDirectoryError(null);
+    if (append) {
+      setLoadingMoreDirectory(true);
+    } else {
+      setLoadingDirectory(true);
+      setLoadingMoreDirectory(false);
+      setNextDirectoryPage(null);
+    }
     const params = new URLSearchParams();
+    params.set("page", String(page));
     if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
     if (gender !== "Any") params.set("gender", gender);
     if (city !== "Any") params.set("city", city);
@@ -194,13 +207,27 @@ export function BureauDashboardClient({
       const res = await fetch(`/api/candidates?${params.toString()}`);
       if (!res.ok) throw new Error("Directory request failed.");
       const data = await res.json();
-      setCandidates(data.candidates || []);
+      if (requestId !== directoryRequestId.current) return;
+      const loadedCandidates = data.candidates || [];
+      setCandidates((current) =>
+        append ? [...current, ...loadedCandidates] : loadedCandidates
+      );
+      setNextDirectoryPage(data.nextPage ?? null);
       setBureauPending(Boolean(data.bureauPending));
     } catch {
-      setCandidates([]);
-      setDirectoryError("Couldn't load the candidate directory. Check your connection and retry.");
+      if (requestId === directoryRequestId.current) {
+        if (append) {
+          setLoadMoreDirectoryError("Couldn't load more profiles. Please retry.");
+        } else {
+          setCandidates([]);
+          setDirectoryError("Couldn't load the candidate directory. Check your connection and retry.");
+        }
+      }
     } finally {
-      setLoadingDirectory(false);
+      if (requestId === directoryRequestId.current) {
+        setLoadingDirectory(false);
+        setLoadingMoreDirectory(false);
+      }
     }
   }, [debouncedQ, gender, city, religion, diet, minAge, maxAge, minIncome, activePresetId, onlyShortlist]);
 
@@ -570,7 +597,7 @@ export function BureauDashboardClient({
                     <tr>
                       <td colSpan={activePresetId ? 7 : 6} className="px-4 py-8 text-center text-sm text-rose-700">
                         <p role="alert">{directoryError}</p>
-                        <button type="button" onClick={loadDirectory} className="btn-secondary mt-3">
+                        <button type="button" onClick={() => loadDirectory()} className="btn-secondary mt-3">
                           Retry
                         </button>
                       </td>
@@ -697,6 +724,21 @@ export function BureauDashboardClient({
               </table>
             </div>
           </div>
+          {nextDirectoryPage && !loadingDirectory && (
+            <div className="space-y-2 text-center">
+              {loadMoreDirectoryError && (
+                <p role="alert" className="text-sm text-rose-700">{loadMoreDirectoryError}</p>
+              )}
+              <button
+                type="button"
+                onClick={() => loadDirectory(nextDirectoryPage, true)}
+                disabled={loadingMoreDirectory}
+                className="btn-secondary"
+              >
+                {loadingMoreDirectory ? "Loading more..." : "Load more profiles"}
+              </button>
+            </div>
+          )}
           <p className="text-[11px] text-stone-500">
             Note: Candidates who opted out of bureau visibility (e.g., privacy-first self-managed accounts) are automatically excluded from bureau directory searches.
           </p>

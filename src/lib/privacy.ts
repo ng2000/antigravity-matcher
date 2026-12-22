@@ -1,8 +1,13 @@
 import { CandidateProfile } from "@prisma/client";
 
-export type SanitizedCandidate = Omit<
+type CandidatePrivacyFields = Pick<
   CandidateProfile,
-  "contactPhone" | "contactEmail"
+  "id" | "managedByBureauId" | "hideContactInfo" | "contactPhone" | "contactEmail"
+>;
+
+export type SanitizedCandidate<T extends CandidatePrivacyFields = CandidateProfile> = Omit<
+  T,
+  "hideContactInfo" | "contactPhone" | "contactEmail"
 > & {
   contactPhone: string | null;
   contactEmail: string | null;
@@ -16,29 +21,30 @@ export type SanitizedCandidate = Omit<
  *  - a platform admin, or
  *  - explicitly unlocked (e.g. mutual match / contact opt-in).
  */
-export function sanitizeCandidateForViewer(
-  candidate: CandidateProfile,
+export function sanitizeCandidateForViewer<T extends CandidatePrivacyFields>(
+  candidate: T,
   options: {
     viewerRole: string;
     viewerCandidateId?: string | null;
     viewerBureauId?: string | null;
     hasMutualMatch?: boolean;
   }
-): SanitizedCandidate {
+): SanitizedCandidate<T> {
+  const { hideContactInfo, contactPhone, contactEmail, ...publicCandidate } = candidate;
   const isOwner = Boolean(options.viewerCandidateId && candidate.id === options.viewerCandidateId);
   const isManagingBureau = Boolean(
     options.viewerBureauId && candidate.managedByBureauId === options.viewerBureauId
   );
   const isAdmin = options.viewerRole === "ADMIN";
-  const isPublicContact = !candidate.hideContactInfo;
+  const isPublicContact = !hideContactInfo;
 
   const contactUnlocked =
     isOwner || isManagingBureau || isAdmin || Boolean(options.hasMutualMatch) || isPublicContact;
 
   return {
-    ...candidate,
-    contactPhone: contactUnlocked ? candidate.contactPhone : null,
-    contactEmail: contactUnlocked ? candidate.contactEmail : null,
+    ...publicCandidate,
+    contactPhone: contactUnlocked ? contactPhone : null,
+    contactEmail: contactUnlocked ? contactEmail : null,
     contactUnlocked,
   };
 }

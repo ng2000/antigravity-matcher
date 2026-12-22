@@ -2,6 +2,7 @@ export interface MatchCandidate {
   id: string;
   gender: string;
   dateOfBirth: string;
+  age?: number;
   heightCm: number;
   maritalStatus: string;
   religion: string;
@@ -27,6 +28,15 @@ export interface MatchPreference {
   diets: string; // JSON string
   mustHaveReligion?: boolean;
   mustHaveLocation?: boolean;
+}
+
+interface MatchPreferenceLists {
+  religions: string[];
+  communities: string[];
+  cities: string[];
+  maritalStatuses: string[];
+  educations: string[];
+  diets: string[];
 }
 
 export function safeJsonArray(value: string | null | undefined): string[] {
@@ -67,18 +77,38 @@ export function computeMatchScore(
   candidate: MatchCandidate,
   pref: MatchPreference | null | undefined
 ): { score: number; reasons: string[]; passedMustHaves: boolean } {
-  if (!pref) {
+  return createMatchScorer(pref)(candidate);
+}
+
+export function createMatchScorer(
+  pref: MatchPreference | null | undefined
+): (candidate: MatchCandidate) => { score: number; reasons: string[]; passedMustHaves: boolean } {
+  const lists: MatchPreferenceLists | null = pref
+    ? {
+        religions: safeJsonArray(pref.religions),
+        communities: safeJsonArray(pref.communities),
+        cities: safeJsonArray(pref.cities),
+        maritalStatuses: safeJsonArray(pref.maritalStatuses),
+        educations: safeJsonArray(pref.educations),
+        diets: safeJsonArray(pref.diets),
+      }
+    : null;
+
+  return (candidate) => computeMatchScoreWithLists(candidate, pref, lists);
+}
+
+function computeMatchScoreWithLists(
+  candidate: MatchCandidate,
+  pref: MatchPreference | null | undefined,
+  lists: MatchPreferenceLists | null
+): { score: number; reasons: string[]; passedMustHaves: boolean } {
+  if (!pref || !lists) {
     return { score: 75, reasons: ["General compatibility"], passedMustHaves: true };
   }
 
-  const religions = safeJsonArray(pref.religions);
-  const communities = safeJsonArray(pref.communities);
-  const cities = safeJsonArray(pref.cities);
-  const maritalStatuses = safeJsonArray(pref.maritalStatuses);
-  const educations = safeJsonArray(pref.educations);
-  const diets = safeJsonArray(pref.diets);
+  const { religions, communities, cities, maritalStatuses, educations, diets } = lists;
 
-  const age = calcAge(candidate.dateOfBirth);
+  const age = candidate.age ?? calcAge(candidate.dateOfBirth);
   const reasons: string[] = [];
   let earned = 0;
   let total = 0;

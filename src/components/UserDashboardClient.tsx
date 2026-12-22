@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Sparkles,
   Search,
@@ -111,6 +111,10 @@ export function UserDashboardClient({
   const [candidates, setCandidates] = useState<EnrichedCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(true);
   const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [nextCandidatePage, setNextCandidatePage] = useState<number | null>(null);
+  const [loadingMoreCandidates, setLoadingMoreCandidates] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const candidateRequestId = useRef(0);
   const [interests, setInterests] = useState<InterestItem[]>([]);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
@@ -161,10 +165,19 @@ export function UserDashboardClient({
     return () => clearTimeout(timer);
   }, [q]);
 
-  const loadCandidates = useCallback(async () => {
-    setLoadingCandidates(true);
+  const loadCandidates = useCallback(async (page = 1, append = false) => {
+    const requestId = ++candidateRequestId.current;
     setCandidateError(null);
+    setLoadMoreError(null);
+    if (append) {
+      setLoadingMoreCandidates(true);
+    } else {
+      setLoadingCandidates(true);
+      setLoadingMoreCandidates(false);
+      setNextCandidatePage(null);
+    }
     const params = new URLSearchParams();
+    params.set("page", String(page));
     if (debouncedQ.trim()) params.set("q", debouncedQ.trim());
     if (filterCity !== "Any") params.set("city", filterCity);
     if (filterReligion !== "Any") params.set("religion", filterReligion);
@@ -175,12 +188,26 @@ export function UserDashboardClient({
       const res = await fetch(`/api/candidates?${params.toString()}`);
       if (!res.ok) throw new Error("Candidate request failed.");
       const data = await res.json();
-      setCandidates(data.candidates || []);
+      if (requestId !== candidateRequestId.current) return;
+      const loadedCandidates = data.candidates || [];
+      setCandidates((current) =>
+        append ? [...current, ...loadedCandidates] : loadedCandidates
+      );
+      setNextCandidatePage(data.nextPage ?? null);
     } catch {
-      setCandidates([]);
-      setCandidateError("Couldn't load matches. Check your connection and retry.");
+      if (requestId === candidateRequestId.current) {
+        if (append) {
+          setLoadMoreError("Couldn't load more matches. Please retry.");
+        } else {
+          setCandidates([]);
+          setCandidateError("Couldn't load matches. Check your connection and retry.");
+        }
+      }
     } finally {
-      setLoadingCandidates(false);
+      if (requestId === candidateRequestId.current) {
+        setLoadingCandidates(false);
+        setLoadingMoreCandidates(false);
+      }
     }
   }, [debouncedQ, filterCity, filterReligion, filterDiet, tab]);
 
@@ -459,7 +486,7 @@ export function UserDashboardClient({
           ) : candidateError ? (
             <div role="alert" className="card space-y-3 p-8 text-center text-sm text-rose-700">
               <p>{candidateError}</p>
-              <button type="button" onClick={loadCandidates} className="btn-secondary">
+              <button type="button" onClick={() => loadCandidates()} className="btn-secondary">
                 Retry
               </button>
             </div>
@@ -591,6 +618,19 @@ export function UserDashboardClient({
                   </div>
                 </article>
               ))}
+            </div>
+          )}
+          {nextCandidatePage && !loadingCandidates && (
+            <div className="space-y-2 text-center">
+              {loadMoreError && <p role="alert" className="text-sm text-rose-700">{loadMoreError}</p>}
+              <button
+                type="button"
+                onClick={() => loadCandidates(nextCandidatePage, true)}
+                disabled={loadingMoreCandidates}
+                className="btn-secondary"
+              >
+                {loadingMoreCandidates ? "Loading more..." : "Load more matches"}
+              </button>
             </div>
           )}
         </div>

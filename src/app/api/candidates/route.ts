@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
-import { calcAge, computeCompletionScore, computeMatchScore } from "@/lib/matching";
+import { calcAge, computeCompletionScore, createMatchScorer } from "@/lib/matching";
 import { sanitizeCandidateForViewer } from "@/lib/privacy";
 import { AVATAR_TONES } from "@/lib/constants";
 
 export const runtime = "nodejs";
+const CANDIDATE_PAGE_SIZE = 24;
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -23,6 +24,10 @@ export async function GET(req: Request) {
   const minAge = Number(searchParams.get("minAge") || 0);
   const maxAge = Number(searchParams.get("maxAge") || 0);
   const minIncome = Number(searchParams.get("minIncome") || 0);
+  const requestedPage = Number.parseInt(searchParams.get("page") || "1", 10);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0
+    ? Math.min(requestedPage, 10000)
+    : 1;
   const scope = searchParams.get("scope") || "all"; // all | my-clients | shortlist
   const presetId = searchParams.get("presetId") || "";
 
@@ -38,13 +43,6 @@ export async function GET(req: Request) {
     }
   }
 
-  let activePref = user.candidate?.preference ?? null;
-  if (user.role === "BUREAU" && user.bureau && presetId) {
-    activePref = await prisma.partnerPreference.findFirst({
-      where: { id: presetId, bureauId: user.bureau.id },
-    });
-  }
-
   // Query base candidates
   const where: Record<string, unknown> = {
     profileStatus: "ACTIVE",
@@ -52,6 +50,10 @@ export async function GET(req: Request) {
 
   if (user.role === "USER" && user.candidate) {
     where.id = { not: user.candidate.id };
+    const preferredGender = user.candidate.preference?.gender;
+    if (scope !== "shortlist" && preferredGender && preferredGender !== "Any") {
+      where.gender = preferredGender;
+    }
   }
 
   if (user.role === "BUREAU" && user.bureau) {
@@ -73,9 +75,44 @@ export async function GET(req: Request) {
   if (diet && diet !== "Any") where.diet = diet;
   if (minIncome > 0) where.annualIncomeLakhs = { gte: minIncome };
 
-  const candidates = await prisma.candidateProfile.findMany({
+  const candidatesPromise = prisma.candidateProfile.findMany({
     where,
-    include: {
+    select: {
+      id: true,
+      profileCode: true,
+      fullName: true,
+      gender: true,
+      dateOfBirth: true,
+      heightCm: true,
+      maritalStatus: true,
+      religion: true,
+      community: true,
+      motherTongue: true,
+      city: true,
+      state: true,
+      education: true,
+      college: true,
+      profession: true,
+      company: true,
+      annualIncomeLakhs: true,
+      familyType: true,
+      familyValues: true,
+      fatherOccupation: true,
+      motherOccupation: true,
+      siblingsCount: true,
+      diet: true,
+      drinking: true,
+      smoking: true,
+      about: true,
+      hobbies: true,
+      avatarTone: true,
+      blurPhotos: true,
+      verificationStatus: true,
+      managedByLabel: true,
+      managedByBureauId: true,
+      hideContactInfo: true,
+      contactPhone: true,
+      contactEmail: true,
       managedByBureau: {
         select: { id: true, businessName: true, city: true, approvalStatus: true },
       },
@@ -83,90 +120,132 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
   });
 
-  // Load viewer's relationships for enrichment
-  let mutualIds = new Set<string>();
-  let interestMap = new Map<string, { id: string; status: string; direction: "sent" | "received" }>();
-  let shortlistIds = new Set<string>();
-  let bureauNoteMap = new Map<string, { pipelineStage: string; note: string }>();
+  const interestsPromise =
+    user.role === "USER" && user.candidate
+      ? prisma.interest.findMany({
+          where: {
+            OR: [
+              { fromCandidateId: user.candidate.id },
+              { toCandidateId: user.candidate.id },
+            ],
+          },
+          select: {
+            id: true,
+            status: true,
+            fromCandidateId: true,
+            toCandidateId: true,
+          },
+        })
+      : Promise.resolve([]);
+  const shortlistsPromise =
+    user.role === "USER" && user.candidate
+      ? prisma.shortlist.findMany({
+          where: { ownerCandidateId: user.candidate.id },
+          select: { targetCandidateId: true },
+        })
+      : user.role === "BUREAU" && user.bureau
+        ? prisma.shortlist.findMany({
+            where: { bureauId: user.bureau.id },
+            select: { targetCandidateId: true },
+          })
+        : Promise.resolve([]);
+  const bureauNotesPromise =
+    user.role === "BUREAU" && user.bureau
+      ? prisma.bureauNote.findMany({
+          where: { bureauId: user.bureau.id },
+          select: { candidateId: true, pipelineStage: true, note: true },
+        })
+      : Promise.resolve([]);
+  const preferencePromise =
+    user.role === "BUREAU" && user.bureau && presetId
+      ? prisma.partnerPreference.findFirst({
+          where: { id: presetId, bureauId: user.bureau.id },
+        })
+      : Promise.resolve(null);
+
+  const [candidates, interests, shortlists, bureauNotes, activePref] = await Promise.all([
+    candidatesPromise,
+    interestsPromise,
+    shortlistsPromise,
+    bureauNotesPromise,
+    preferencePromise,
+  ]);
+
+  const mutualIds = new Set<string>();
+  const interestMap = new Map<string, { id: string; status: string; direction: "sent" | "received" }>();
+  const shortlistIds = new Set(shortlists.map((s) => s.targetCandidateId));
+  const bureauNoteMap = new Map<string, { pipelineStage: string; note: string }>();
 
   if (user.role === "USER" && user.candidate) {
-    const [interests, shortlists] = await Promise.all([
-      prisma.interest.findMany({
-        where: {
-          OR: [
-            { fromCandidateId: user.candidate.id },
-            { toCandidateId: user.candidate.id },
-          ],
-        },
-      }),
-      prisma.shortlist.findMany({
-        where: { ownerCandidateId: user.candidate.id },
-      }),
-    ]);
-
-    for (const i of interests) {
-      const isSent = i.fromCandidateId === user.candidate.id;
-      const otherId = isSent ? i.toCandidateId : i.fromCandidateId;
+    for (const interest of interests) {
+      const isSent = interest.fromCandidateId === user.candidate.id;
+      const otherId = isSent ? interest.toCandidateId : interest.fromCandidateId;
       interestMap.set(otherId, {
-        id: i.id,
-        status: i.status,
+        id: interest.id,
+        status: interest.status,
         direction: isSent ? "sent" : "received",
       });
-      if (i.status === "ACCEPTED") mutualIds.add(otherId);
-    }
-    shortlistIds = new Set(shortlists.map((s) => s.targetCandidateId));
-  }
-
-  if (user.role === "BUREAU" && user.bureau) {
-    const [shortlists, notes] = await Promise.all([
-      prisma.shortlist.findMany({ where: { bureauId: user.bureau.id } }),
-      prisma.bureauNote.findMany({ where: { bureauId: user.bureau.id } }),
-    ]);
-    shortlistIds = new Set(shortlists.map((s) => s.targetCandidateId));
-    for (const n of notes) {
-      bureauNoteMap.set(n.candidateId, { pipelineStage: n.pipelineStage, note: n.note });
+      if (interest.status === "ACCEPTED") mutualIds.add(otherId);
     }
   }
 
-  let results = candidates
-    .filter((c) => {
-      if (scope === "shortlist" && !shortlistIds.has(c.id)) return false;
-      const age = calcAge(c.dateOfBirth);
-      if (minAge > 0 && age < minAge) return false;
-      if (maxAge > 0 && age > maxAge) return false;
-      if (q) {
-        const hay = `${c.fullName} ${c.profileCode} ${c.city} ${c.community} ${c.religion} ${c.profession} ${c.education} ${c.company || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
-    .map((c) => {
-      const safe = sanitizeCandidateForViewer(c, {
-        viewerRole: user.role,
-        viewerCandidateId: user.candidate?.id,
-        viewerBureauId: user.bureau?.id,
-        hasMutualMatch: mutualIds.has(c.id),
-      });
+  if (user.role === "BUREAU") {
+    for (const note of bureauNotes) {
+      bureauNoteMap.set(note.candidateId, { pipelineStage: note.pipelineStage, note: note.note });
+    }
+  }
 
-      const match = computeMatchScore(c, activePref);
-      return {
+  const scoreMatch = createMatchScorer(activePref);
+  const results = candidates.flatMap((c) => {
+    const age = calcAge(c.dateOfBirth);
+    if (scope === "shortlist" && !shortlistIds.has(c.id)) return [];
+    if (minAge > 0 && age < minAge) return [];
+    if (maxAge > 0 && age > maxAge) return [];
+    if (q) {
+      const hay = `${c.fullName} ${c.profileCode} ${c.city} ${c.community} ${c.religion} ${c.profession} ${c.education} ${c.company || ""}`.toLowerCase();
+      if (!hay.includes(q)) return [];
+    }
+    const safe = sanitizeCandidateForViewer(c, {
+      viewerRole: user.role,
+      viewerCandidateId: user.candidate?.id,
+      viewerBureauId: user.bureau?.id,
+      hasMutualMatch: mutualIds.has(c.id),
+    });
+
+    const match = scoreMatch({ ...c, age });
+    return [
+    {
         ...safe,
         managedByBureau: c.managedByBureau,
-        age: calcAge(c.dateOfBirth),
+        age,
         matchScore: match.score,
         matchReasons: match.reasons,
         shortlisted: shortlistIds.has(c.id),
         interest: interestMap.get(c.id) ?? null,
         bureauNote: bureauNoteMap.get(c.id) ?? null,
-      };
-    });
+      },
+    ];
+  });
 
   // Sort by matchScore when scoring preference exists (for users or bureau preset matching)
   if (user.role === "USER" || presetId) {
-    results = results.sort((a, b) => b.matchScore - a.matchScore);
+    results.sort((a, b) => b.matchScore - a.matchScore);
   }
 
-  return NextResponse.json({ candidates: results, bureauPending: false });
+  const paginated = scope !== "my-clients";
+  const start = (page - 1) * CANDIDATE_PAGE_SIZE;
+  const pageCandidates = paginated
+    ? results.slice(start, start + CANDIDATE_PAGE_SIZE)
+    : results;
+  const hasMore = paginated && start + CANDIDATE_PAGE_SIZE < results.length;
+
+  return NextResponse.json({
+    candidates: pageCandidates,
+    hasMore,
+    nextPage: hasMore ? page + 1 : null,
+    totalCandidates: results.length,
+    bureauPending: false,
+  });
 }
 
 const createClientSchema = z.object({
