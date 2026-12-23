@@ -1188,7 +1188,7 @@ export function UserDashboardClient({
           <div>
             <h2 className="font-serif text-xl font-bold text-stone-900">Partner Preferences</h2>
             <p className="text-sm text-stone-500">
-              Our matching engine uses these criteria to compute your compatibility score across all candidates.
+              Matches outside your selected age range are excluded. Other criteria help rank the remaining candidates by compatibility.
             </p>
           </div>
 

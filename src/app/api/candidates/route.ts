@@ -237,6 +237,15 @@ export async function GET(req: Request) {
   const scoreMatch = createMatchScorer(activePref);
   const results = candidates.flatMap((c) => {
     const age = calcAge(c.dateOfBirth);
+    const userAgePreference = user.role === "USER" && scope !== "shortlist"
+      ? user.candidate?.preference
+      : null;
+    if (
+      userAgePreference &&
+      (age < userAgePreference.minAge || age > userAgePreference.maxAge)
+    ) {
+      return [];
+    }
     if (scope === "shortlist" && !shortlistIds.has(c.id)) return [];
     if (minAge > 0 && age < minAge) return [];
     if (maxAge > 0 && age > maxAge) return [];
