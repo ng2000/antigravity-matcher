@@ -11,11 +11,11 @@ import type { Candidate } from "./types";
 
 export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-5 gap-y-2.5 text-[15px]">
+    <dl className="grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-4 sm:gap-x-5 gap-y-2.5 text-[15px]">
       {rows.filter(([, value]) => value).map(([label, value]) => (
         <div key={label} className="contents">
           <dt className="text-stone-500">{label}</dt>
-          <dd className="font-medium text-stone-900">{value}</dd>
+          <dd className="break-words font-medium text-stone-900">{value}</dd>
         </div>
       ))}
     </dl>

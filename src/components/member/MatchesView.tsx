@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, Layers, LayoutGrid, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, COMMUNITIES, DIETS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
@@ -9,6 +9,7 @@ import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { Button, EmptyState, ErrorState, SelectField, Sheet, Switch, useToast } from "../ui";
 import { InterestButton, ProfileSheet, type ProfileActions } from "./ProfileSheet";
+import { SwipeDeck } from "./SwipeDeck";
 import type { Candidate, InterestLink } from "./types";
 
 const EMPTY = { city: "", religion: "", community: "", motherTongue: "", maritalStatus: "", diet: "", verified: "", withPhoto: "" };
@@ -89,6 +90,16 @@ export function MatchesView({
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const requestId = useRef(0);
+  const [view, setView] = useState<"list" | "deck">("list");
+  useEffect(() => {
+    // Phones start one profile at a time; larger screens start with the list. A choice, once made, sticks.
+    const stored = window.localStorage.getItem("sutra:matchView");
+    if (stored ? stored === "deck" : window.matchMedia("(max-width: 639px)").matches) setView("deck");
+  }, []);
+  const chooseView = (next: "list" | "deck") => {
+    setView(next);
+    window.localStorage.setItem("sutra:matchView", next);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setQ(query.trim()), 350);
@@ -202,6 +213,14 @@ export function MatchesView({
   const active = (Object.entries(filters) as [keyof Filters, string][]).filter(([, value]) => value);
   const open = items.find((c) => c.id === openId);
   const filtered = active.length > 0 || Boolean(q);
+  // One at a time shows only people still waiting for an answer from this member.
+  // A name search is a lookup, so its results always come as a list.
+  const deck = !saved && view === "deck" && !q;
+  const undecided = items.filter((c) => !c.interest || (c.interest.direction === "received" && c.interest.status === "PENDING"));
+  const deckNeedsMore = deck && state === "ready" && nextPage !== null && undecided.length < 3;
+  useEffect(() => {
+    if (deckNeedsMore && nextPage) void load(nextPage);
+  }, [deckNeedsMore, nextPage, load]);
 
   return (
     <>
@@ -231,7 +250,14 @@ export function MatchesView({
               </button>
             ))}
             <p className="text-sm text-stone-600" aria-live="polite">{state === "ready" && `${total} ${total === 1 ? "profile" : "profiles"}`}</p>
-            <label className="ml-auto flex items-center gap-2 text-sm text-stone-600">
+            <div role="group" aria-label="How to show profiles" className="ml-auto flex rounded-lg border border-stone-300 p-0.5">
+              {([["list", "List", LayoutGrid], ["deck", "One at a time", Layers]] as const).map(([key, label, Icon]) => (
+                <button key={key} type="button" onClick={() => chooseView(key)} aria-pressed={view === key} aria-label={label} title={label} className={`flex h-8 w-9 items-center justify-center rounded-md ${view === key ? "bg-brand-100 text-brand-700" : "text-stone-600"}`}>
+                  <Icon className="h-4 w-4" />
+                </button>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-sm text-stone-600">
               Sort by
               <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-lg border border-stone-300 bg-surface px-2 py-1.5 text-stone-900">
                 <option value="best">Best fit</option>
@@ -255,6 +281,14 @@ export function MatchesView({
           <EmptyState title="No one fits this search" action={<Button onClick={() => { setQuery(""); setFilters(EMPTY); }}>Clear search and filters</Button>}>Try fewer filters, or a different spelling.</EmptyState>
         ) : (
           <EmptyState title="You've seen everyone for now" action={<><Button onClick={onEditPreferences}>Widen my preferences</Button><Button variant="secondary" busy={busy === "restore"} onClick={restorePassed}>Bring back passed profiles</Button></>}>New profiles appear here as people join. A wider age range or more cities will show more people today.</EmptyState>
+        )
+      ) : deck ? (
+        undecided.length > 0 ? (
+          <SwipeDeck items={undecided} actions={actions} onOpen={setOpenId} />
+        ) : deckNeedsMore || state !== "ready" ? (
+          <div role="status" aria-label="Loading profiles" className="card mx-auto aspect-[4/5] max-h-[58vh] w-full max-w-md animate-pulse bg-stone-200/60" />
+        ) : (
+          <EmptyState title="You&rsquo;ve answered everyone here" action={<Button onClick={() => chooseView("list")}>See them as a list</Button>}>The list still shows people you&rsquo;ve sent an interest to, so you can follow up or withdraw.</EmptyState>
         )
       ) : (
         <>
