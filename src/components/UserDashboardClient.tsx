@@ -128,6 +128,11 @@ export function UserDashboardClient({
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const candidateRequestId = useRef(0);
   const hasLoadedCandidates = useRef(false);
+  const passedCandidateIds = useRef(new Set<string>());
+  const [passedProfilesLoaded, setPassedProfilesLoaded] = useState(false);
+  const swipeStartX = useRef<number | null>(null);
+  const swipeTriggered = useRef(false);
+  const [swipeOffset, setSwipeOffset] = useState(0);
   const [interests, setInterests] = useState<InterestItem[]>([]);
   const [loadingInterests, setLoadingInterests] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -142,6 +147,24 @@ export function UserDashboardClient({
   const [reportTarget, setReportTarget] = useState<EnrichedCandidate | null>(null);
   const [reportReason, setReportReason] = useState("");
   const messagesRequestId = useRef(0);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(`sutra:passed-profiles:${profile.id}`);
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.every((id) => typeof id === "string")) {
+          passedCandidateIds.current = new Set(parsed);
+        } else {
+          throw new Error("Invalid saved profile list.");
+        }
+      }
+    } catch {
+      showToast("Skipped profiles couldn't be restored on this device.");
+    } finally {
+      setPassedProfilesLoaded(true);
+    }
+  }, [profile.id]);
 
   // Search filters
   const [q, setQ] = useState("");
@@ -244,7 +267,10 @@ export function UserDashboardClient({
       if (!res.ok) throw new Error("Candidate request failed.");
       const data = await res.json();
       if (requestId !== candidateRequestId.current) return;
-      const loadedCandidates = data.candidates || [];
+      const loadedCandidates = (data.candidates || []).filter(
+        (candidate: EnrichedCandidate) =>
+          tab !== "matches" || !passedCandidateIds.current.has(candidate.id)
+      );
       hasLoadedCandidates.current = true;
       setCandidates((current) =>
         append ? [...current, ...loadedCandidates] : loadedCandidates
@@ -311,10 +337,11 @@ export function UserDashboardClient({
   }, [activePeerId]);
 
   useEffect(() => {
+    if (!passedProfilesLoaded) return;
     if (tab === "matches" || tab === "shortlist") loadCandidates();
     if (tab === "interests") loadInterests();
     if (tab === "messages") loadMessages(activePeerId);
-  }, [tab, loadCandidates, loadInterests, loadMessages, activePeerId]);
+  }, [tab, loadCandidates, loadInterests, loadMessages, activePeerId, passedProfilesLoaded]);
 
   useEffect(() => {
     loadInterests();
@@ -378,8 +405,8 @@ export function UserDashboardClient({
     };
   }, [tab, activePeerId, loadingMessages, messages]);
 
-  async function sendInterest(candidateId: string, name: string) {
-    if (pendingAction) return;
+  async function sendInterest(candidateId: string, name: string): Promise<boolean> {
+    if (pendingAction) return false;
     setPendingAction(`interest:${candidateId}`);
     try {
       const res = await fetch("/api/interests", {
@@ -405,15 +432,17 @@ export function UserDashboardClient({
       );
       showToast(`Interest sent to ${name}`);
       void loadInterests();
+      return true;
     } catch {
       showToast("Couldn't send interest. Please try again.");
+      return false;
     } finally {
       setPendingAction(null);
     }
   }
 
-  async function respondInterest(id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN") {
-    if (pendingAction) return;
+  async function respondInterest(id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN"): Promise<boolean> {
+    if (pendingAction) return false;
     setPendingAction(`interest:${id}`);
     try {
       const res = await fetch("/api/interests", {
@@ -453,12 +482,68 @@ export function UserDashboardClient({
       );
       showToast(`Interest ${status.toLowerCase()}`);
       void loadInterests();
+      return true;
     } catch {
       showToast("Couldn't update this interest. Please try again.");
+      return false;
     } finally {
       setPendingAction(null);
     }
   }
+
+  function advanceSwipe(candidateId: string, passed = false) {
+    if (passed) {
+      passedCandidateIds.current.add(candidateId);
+      try {
+        window.localStorage.setItem(
+          `sutra:passed-profiles:${profile.id}`,
+          JSON.stringify(Array.from(passedCandidateIds.current))
+        );
+      } catch {
+        showToast("This profile was skipped, but the skip couldn't be saved on this device.");
+      }
+    }
+    setCandidates((current) => current.filter((candidate) => candidate.id !== candidateId));
+    if (candidates.length <= 1 && nextCandidatePage) {
+      void loadCandidates(nextCandidatePage, true);
+    }
+  }
+
+  async function decideSwipe(direction: "left" | "right") {
+    const candidate = candidates[0];
+    if (!candidate || pendingAction) return;
+    if (direction === "left") {
+      advanceSwipe(candidate.id, true);
+      return;
+    }
+
+    if (candidate.interest?.status === "PENDING" && candidate.interest.direction === "received") {
+      if (await respondInterest(candidate.interest.id, "ACCEPTED")) advanceSwipe(candidate.id);
+    } else if (!candidate.interest) {
+      if (await sendInterest(candidate.id, candidate.fullName)) advanceSwipe(candidate.id);
+    } else {
+      advanceSwipe(candidate.id);
+    }
+  }
+
+  useEffect(() => {
+    if (tab !== "matches") return;
+    function handleSwipeKeys(event: KeyboardEvent) {
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest("input, textarea, select, [contenteditable='true']")
+      ) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        void decideSwipe("left");
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        void decideSwipe("right");
+      }
+    }
+    window.addEventListener("keydown", handleSwipeKeys);
+    return () => window.removeEventListener("keydown", handleSwipeKeys);
+  }, [tab, candidates, pendingAction]);
 
   async function toggleShortlist(candidateId: string) {
     if (pendingAction) return;
@@ -755,7 +840,176 @@ export function UserDashboardClient({
             <div className="card p-12 text-center text-sm text-stone-500">
               {tab === "shortlist"
                 ? "You haven't shortlisted any profiles yet."
-                : "No profiles match your current filters."}
+                : nextCandidatePage
+                  ? "You've seen this page of profiles. Load more to keep discovering."
+                  : "No profiles match your current filters."}
+            </div>
+          ) : tab === "matches" ? (
+            <div className="mx-auto w-full max-w-xl">
+              <article
+                className="card overflow-hidden shadow-lg"
+                style={{
+                  transform: `translateX(${swipeOffset}px) rotate(${swipeOffset / 24}deg)`,
+                  touchAction: "pan-y",
+                }}
+                onPointerDown={(event) => {
+                  if (event.button !== 0 || pendingAction) return;
+                  swipeStartX.current = event.clientX;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerMove={(event) => {
+                  if (swipeStartX.current !== null) {
+                    setSwipeOffset(event.clientX - swipeStartX.current);
+                  }
+                }}
+                onPointerUp={(event) => {
+                  if (swipeStartX.current === null) return;
+                  const distance = event.clientX - swipeStartX.current;
+                  swipeStartX.current = null;
+                  setSwipeOffset(0);
+                  if (Math.abs(distance) < 100) return;
+                  swipeTriggered.current = true;
+                  void decideSwipe(distance < 0 ? "left" : "right");
+                  window.setTimeout(() => {
+                    swipeTriggered.current = false;
+                  }, 0);
+                }}
+                onPointerCancel={() => {
+                  swipeStartX.current = null;
+                  setSwipeOffset(0);
+                }}
+                onClickCapture={(event) => {
+                  if (swipeTriggered.current) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    swipeTriggered.current = false;
+                  }
+                }}
+              >
+                <PhotoGallery
+                  photos={candidates[0].photos}
+                  name={candidates[0].fullName}
+                  tone={candidates[0].avatarTone}
+                  locked={candidates[0].blurPhotos && candidates[0].interest?.status !== "ACCEPTED"}
+                  className="aspect-[4/3] sm:aspect-[5/4]"
+                />
+                <div className="space-y-4 p-5 sm:p-6">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="font-serif text-2xl font-bold text-stone-900">
+                          {candidates[0].fullName}, {candidates[0].age}
+                        </h2>
+                        {candidates[0].verificationStatus === "VERIFIED" && (
+                          <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                        )}
+                      </div>
+                      <p className="mt-1 text-sm text-stone-500">
+                        {candidates[0].city} • {candidates[0].profileCode}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-brand-50 px-3 py-1.5 text-sm font-bold text-brand-700">
+                      {candidates[0].matchScore}% match
+                    </span>
+                  </div>
+
+                  <div className="grid gap-2 text-sm text-stone-600 sm:grid-cols-2">
+                    <p className="flex items-center gap-2">
+                      <Briefcase className="h-4 w-4 shrink-0 text-stone-400" />
+                      {candidates[0].profession}{candidates[0].company ? ` at ${candidates[0].company}` : ""}
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <GraduationCap className="h-4 w-4 shrink-0 text-stone-400" />
+                      {candidates[0].education}
+                    </p>
+                    <p className="flex items-center gap-2 sm:col-span-2">
+                      <MapPin className="h-4 w-4 shrink-0 text-stone-400" />
+                      {formatHeight(candidates[0].heightCm).split(" (")[0]} • {candidates[0].religion}, {candidates[0].community}
+                    </p>
+                  </div>
+
+                  {candidates[0].matchReasons.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {candidates[0].matchReasons.map((reason) => (
+                        <span key={reason} className="rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-600">
+                          {reason}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {candidates[0].about && (
+                    <p className="line-clamp-3 text-sm leading-relaxed text-stone-600">
+                      {candidates[0].about}
+                    </p>
+                  )}
+                  {candidates[0].interest && (
+                    <p className="text-xs font-medium text-stone-500">
+                      {candidates[0].interest.status === "ACCEPTED"
+                        ? "You are already a mutual match."
+                        : candidates[0].interest.direction === "sent"
+                          ? "You've already sent interest."
+                          : "This person has already sent you interest."}
+                    </p>
+                  )}
+                </div>
+              </article>
+
+              <div className="mt-5 flex items-center justify-center gap-5">
+                <button
+                  type="button"
+                  onClick={() => void decideSwipe("left")}
+                  disabled={pendingAction !== null}
+                  aria-label="Pass on profile"
+                  className="flex h-14 w-14 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                  title="Pass"
+                >
+                  <X className="h-7 w-7" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBiodataTarget(candidates[0])}
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm hover:bg-stone-50"
+                  aria-label="View profile details"
+                  title="View details"
+                >
+                  <FileText className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void decideSwipe("right")}
+                  disabled={pendingAction !== null}
+                  aria-label="Like profile and send interest"
+                  className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-600 text-white shadow-md transition hover:bg-brand-700 disabled:opacity-50"
+                  title="Like and send interest"
+                >
+                  {pendingAction?.startsWith("interest:") ? (
+                    <Loader2 className="h-7 w-7 animate-spin" />
+                  ) : (
+                    <Heart className="h-7 w-7" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleShortlist(candidates[0].id)}
+                  disabled={pendingAction !== null}
+                  aria-label={candidates[0].shortlisted ? "Remove from shortlist" : "Add to shortlist"}
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border shadow-sm ${
+                    candidates[0].shortlisted
+                      ? "border-brand-300 bg-brand-50 text-brand-700"
+                      : "border-stone-200 bg-white text-stone-500 hover:bg-stone-50"
+                  }`}
+                  title="Shortlist"
+                >
+                  {pendingAction === `shortlist:${candidates[0].id}` ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Bookmark className="h-5 w-5" fill={candidates[0].shortlisted ? "currentColor" : "none"} />
+                  )}
+                </button>
+              </div>
+              <p className="mt-3 text-center text-xs text-stone-400">
+                Swipe left to pass • Swipe right to like • Use ← and → keys
+              </p>
             </div>
           ) : (
             <>
