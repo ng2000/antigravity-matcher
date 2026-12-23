@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next";
+import { APP_NAME } from "@/lib/branding";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Sutra — Matchmaking & Marriage Bureau Platform",
-    short_name: "Sutra",
+    name: `${APP_NAME} — Dating & Connections`,
+    short_name: APP_NAME,
     description:
-      "Unified matchmaking platform for individuals, families, verified marriage bureaus, and administrators.",
+      "Discover people, connect through mutual interest, and build meaningful relationships.",
     start_url: "/",
     scope: "/",
     display: "standalone",
@@ -35,14 +36,14 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       {
-        name: "Member Matches",
-        short_name: "Matches",
+        name: "Discover profiles",
+        short_name: "Discover",
         url: "/dashboard",
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
       },
       {
-        name: "Bureau Dashboard",
-        short_name: "Bureau",
+        name: "Matchmaker Portal",
+        short_name: "Matchmaker",
         url: "/bureau",
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
       },

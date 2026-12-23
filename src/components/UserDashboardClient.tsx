@@ -279,12 +279,12 @@ export function UserDashboardClient({
     } catch {
       if (requestId === candidateRequestId.current) {
         if (append) {
-          setLoadMoreError("Couldn't load more matches. Please retry.");
+          setLoadMoreError("Couldn't load more profiles. Please retry.");
         } else if (hasLoadedCandidates.current) {
-          showToast("Couldn't refresh matches. Showing the previous results.");
+          showToast("Couldn't refresh profiles. Showing the previous results.");
         } else {
           setCandidates([]);
-          setCandidateError("Couldn't load matches. Check your connection and retry.");
+          setCandidateError("Couldn't load profiles. Check your connection and retry.");
         }
       }
     } finally {
@@ -303,7 +303,7 @@ export function UserDashboardClient({
       const data = await res.json();
       setInterests(data.interests || []);
     } catch {
-      showToast("Couldn't load interests. Please retry.");
+      showToast("Couldn't load likes. Please retry.");
     } finally {
       setLoadingInterests(false);
     }
@@ -430,11 +430,11 @@ export function UserDashboardClient({
             : candidate
         )
       );
-      showToast(`Interest sent to ${name}`);
+      showToast(`Like sent to ${name}`);
       void loadInterests();
       return true;
     } catch {
-      showToast("Couldn't send interest. Please try again.");
+      showToast("Couldn't send your like. Please try again.");
       return false;
     } finally {
       setPendingAction(null);
@@ -480,11 +480,11 @@ export function UserDashboardClient({
           interest.id === id ? { ...interest, status: data.interest.status } : interest
         )
       );
-      showToast(`Interest ${status.toLowerCase()}`);
+      showToast(status === "ACCEPTED" ? "Like accepted" : `Like ${status.toLowerCase()}`);
       void loadInterests();
       return true;
     } catch {
-      showToast("Couldn't update this interest. Please try again.");
+      showToast("Couldn't update this like. Please try again.");
       return false;
     } finally {
       setPendingAction(null);
@@ -556,7 +556,7 @@ export function UserDashboardClient({
       });
       if (!res.ok) throw new Error("Shortlist request failed.");
       const data = await res.json();
-      showToast(data.shortlisted ? "Added to shortlist" : "Removed from shortlist");
+      showToast(data.shortlisted ? "Profile saved" : "Profile removed from saved");
       setCandidates((current) =>
         current.flatMap((candidate) => {
           if (candidate.id !== candidateId) return [candidate];
@@ -568,7 +568,7 @@ export function UserDashboardClient({
         void loadCandidates();
       }
     } catch {
-      showToast("Couldn't update your shortlist. Please try again.");
+      showToast("Couldn't update saved profiles. Please try again.");
     } finally {
       setPendingAction(null);
     }
@@ -628,7 +628,7 @@ export function UserDashboardClient({
         }),
       });
       if (!res.ok) throw new Error("Preference update failed.");
-      showToast("Partner preferences saved — matches re-ranked!");
+      showToast("Discovery preferences saved — profiles updated!");
       setTab("matches");
     } catch {
       showToast("Couldn't save your preferences. Please try again.");
@@ -708,10 +708,10 @@ export function UserDashboardClient({
   const mutualCount = interests.filter((i) => i.status === "ACCEPTED").length;
 
   const navItems = [
-    { key: "matches", label: "Matches", icon: Sparkles },
-    { key: "shortlist", label: "Shortlist", icon: Bookmark },
-    { key: "interests", label: "Interests", icon: Heart, badge: pendingReceivedCount },
-    { key: "messages", label: "Messages", icon: MessageSquare, badge: mutualCount },
+    { key: "matches", label: "Discover", icon: Sparkles },
+    { key: "shortlist", label: "Saved", icon: Bookmark },
+    { key: "interests", label: "Likes", icon: Heart, badge: pendingReceivedCount },
+    { key: "messages", label: "Chats", icon: MessageSquare, badge: mutualCount },
     { key: "preferences", label: "Preferences", icon: SlidersHorizontal },
     { key: "profile", label: "Profile & Privacy", icon: UserCog },
   ] as const;
@@ -745,7 +745,7 @@ export function UserDashboardClient({
                 : "bg-stone-100 text-stone-600"
             }`}
           >
-            {visibleToBureaus ? "Visible to verified bureaus" : "Hidden from bureaus"}
+            {visibleToBureaus ? "Visible to verified matchmakers" : "Hidden from matchmakers"}
           </span>
           <span className="rounded-full bg-brand-50 px-3 py-1 font-semibold text-brand-700">
             {mutualCount} mutual match{mutualCount === 1 ? "" : "es"}
@@ -820,7 +820,7 @@ export function UserDashboardClient({
           {loadingCandidates && candidates.length === 0 ? (
             <div role="status" className="card flex items-center justify-center gap-2 p-12 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading matches...
+              Loading profiles...
             </div>
           ) : candidateError ? (
             <div role="alert" className="card space-y-3 p-8 text-center text-sm text-rose-700">
@@ -839,7 +839,7 @@ export function UserDashboardClient({
           ) : candidates.length === 0 ? (
             <div className="card p-12 text-center text-sm text-stone-500">
               {tab === "shortlist"
-                ? "You haven't shortlisted any profiles yet."
+                ? "You haven't saved any profiles yet."
                 : nextCandidatePage
                   ? "You've seen this page of profiles. Load more to keep discovering."
                   : "No profiles match your current filters."}
@@ -980,7 +980,7 @@ export function UserDashboardClient({
                   disabled={pendingAction !== null}
                   aria-label="Like profile and send interest"
                   className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-600 text-white shadow-md transition hover:bg-brand-700 disabled:opacity-50"
-                  title="Like and send interest"
+                  title="Like"
                 >
                   {pendingAction?.startsWith("interest:") ? (
                     <Loader2 className="h-7 w-7 animate-spin" />
@@ -992,13 +992,13 @@ export function UserDashboardClient({
                   type="button"
                   onClick={() => toggleShortlist(candidates[0].id)}
                   disabled={pendingAction !== null}
-                  aria-label={candidates[0].shortlisted ? "Remove from shortlist" : "Add to shortlist"}
+                  aria-label={candidates[0].shortlisted ? "Remove saved profile" : "Save profile"}
                   className={`flex h-11 w-11 items-center justify-center rounded-full border shadow-sm ${
                     candidates[0].shortlisted
                       ? "border-brand-300 bg-brand-50 text-brand-700"
                       : "border-stone-200 bg-white text-stone-500 hover:bg-stone-50"
                   }`}
-                  title="Shortlist"
+                  title="Save profile"
                 >
                   {pendingAction === `shortlist:${candidates[0].id}` ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -1016,7 +1016,7 @@ export function UserDashboardClient({
             {loadingCandidates && (
               <div role="status" className="flex items-center justify-center gap-2 text-xs text-stone-500">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Updating matches...
+                Updating profiles...
               </div>
             )}
             <div
@@ -1071,7 +1071,7 @@ export function UserDashboardClient({
                       </p>
                       {c.managedByBureau && (
                         <p className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                          <Building2 className="h-3 w-3" /> Managed by {c.managedByBureau.businessName}
+                          <Building2 className="h-3 w-3" /> Matchmaker: {c.managedByBureau.businessName}
                         </p>
                       )}
                     </div>
@@ -1107,7 +1107,7 @@ export function UserDashboardClient({
                       </button>
                     ) : c.interest?.status === "PENDING" && c.interest.direction === "sent" ? (
                       <span className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                        Interest Sent
+                        Like sent
                       </span>
                     ) : c.interest?.status === "PENDING" && c.interest.direction === "received" ? (
                       <button
@@ -1121,7 +1121,7 @@ export function UserDashboardClient({
                         ) : (
                           <Check className="h-3.5 w-3.5" />
                         )}
-                        {pendingAction === `interest:${c.interest!.id}` ? "Accepting..." : "Accept Interest"}
+                        {pendingAction === `interest:${c.interest!.id}` ? "Liking back..." : "Like Back"}
                       </button>
                     ) : (
                       <button
@@ -1135,7 +1135,7 @@ export function UserDashboardClient({
                         ) : (
                           <Heart className="h-3.5 w-3.5" />
                         )}
-                        {pendingAction === `interest:${c.id}` ? "Sending..." : "Send Interest"}
+                        {pendingAction === `interest:${c.id}` ? "Sending..." : "Like"}
                       </button>
                     )}
 
@@ -1143,13 +1143,13 @@ export function UserDashboardClient({
                       onClick={() => toggleShortlist(c.id)}
                       disabled={pendingAction !== null}
                       aria-busy={pendingAction === `shortlist:${c.id}`}
-                      aria-label={pendingAction === `shortlist:${c.id}` ? "Updating shortlist" : "Shortlist"}
+                      aria-label={pendingAction === `shortlist:${c.id}` ? "Updating saved profiles" : "Save profile"}
                       className={`rounded-xl border p-2 transition ${
                         c.shortlisted
                           ? "border-brand-300 bg-brand-50 text-brand-700"
                           : "border-stone-200 text-stone-500 hover:bg-stone-50"
                       }`}
-                      title={pendingAction === `shortlist:${c.id}` ? "Updating shortlist..." : "Shortlist"}
+                      title={pendingAction === `shortlist:${c.id}` ? "Updating saved profiles..." : "Save profile"}
                     >
                       {pendingAction === `shortlist:${c.id}` ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -1160,7 +1160,7 @@ export function UserDashboardClient({
                     <button
                       onClick={() => setBiodataTarget(c)}
                       className="rounded-xl border border-stone-200 p-2 text-stone-500 hover:bg-stone-50"
-                      title="View Biodata"
+                      title="View Profile"
                     >
                       <FileText className="h-4 w-4" />
                     </button>
@@ -1188,7 +1188,7 @@ export function UserDashboardClient({
                 className="btn-secondary"
               >
                 {loadingMoreCandidates && <Loader2 className="h-4 w-4 animate-spin" />}
-                {loadingMoreCandidates ? "Loading more..." : "Load more matches"}
+                {loadingMoreCandidates ? "Loading more..." : "Load more profiles"}
               </button>
             </div>
           )}
@@ -1201,17 +1201,17 @@ export function UserDashboardClient({
           {loadingInterests && interests.length > 0 && (
             <div role="status" className="card col-span-2 flex items-center justify-center gap-2 p-3 text-xs text-stone-500">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Updating interests...
+              Updating likes...
             </div>
           )}
           {loadingInterests && interests.length === 0 ? (
             <div role="status" className="card col-span-2 flex items-center justify-center gap-2 p-12 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading your interests...
+              Loading your likes...
             </div>
           ) : interests.length === 0 ? (
             <div className="card col-span-2 p-12 text-center text-sm text-stone-500">
-              No interests yet. Explore Matches to connect with people.
+              No likes yet. Discover profiles to start making connections.
             </div>
           ) : (
             interests.map((item) => (
@@ -1246,13 +1246,13 @@ export function UserDashboardClient({
                         : "bg-amber-50 text-amber-800"
                     }`}
                   >
-                    {item.direction === "received" ? "Received" : "Sent"} • {item.status}
+                    {item.direction === "received" ? "Received like" : "Sent like"} • {item.status}
                   </span>
                 </div>
 
                 {item.initiatedByBureau && (
                   <p className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
-                    <Building2 className="h-3.5 w-3.5" /> Introduced by {item.initiatedByBureau}
+                    <Building2 className="h-3.5 w-3.5" /> Introduced by matchmaker {item.initiatedByBureau}
                   </p>
                 )}
 
@@ -1442,7 +1442,7 @@ export function UserDashboardClient({
           <div>
             <h2 className="font-serif text-xl font-bold text-stone-900">Partner Preferences</h2>
             <p className="text-sm text-stone-500">
-              Matches outside your selected age range are excluded. Other criteria help rank the remaining candidates by compatibility.
+              Profiles outside your selected age range are excluded. Other criteria help rank the remaining people by compatibility.
             </p>
           </div>
 
@@ -1615,7 +1615,7 @@ export function UserDashboardClient({
             className="btn-primary"
           >
             {pendingAction === "preferences" && <Loader2 className="h-4 w-4 animate-spin" />}
-            {pendingAction === "preferences" ? "Saving preferences..." : "Save Preferences & Re-rank Matches"}
+            {pendingAction === "preferences" ? "Saving preferences..." : "Save Discovery Preferences"}
           </button>
         </form>
       )}
@@ -1626,7 +1626,7 @@ export function UserDashboardClient({
           <div className="card space-y-5 p-6 lg:col-span-2">
             <div>
               <h2 className="font-serif text-xl font-bold text-stone-900">Edit My Profile</h2>
-              <p className="text-xs text-stone-500">Update the details shown to potential matches.</p>
+              <p className="text-xs text-stone-500">Update the details shown to people you discover.</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="label">Full Name
@@ -1761,7 +1761,7 @@ export function UserDashboardClient({
                 onClick={() => setBiodataTarget({ ...profile, contactUnlocked: true })}
                 className="btn-secondary"
               >
-                <FileText className="h-4 w-4" /> Preview My Biodata PDF
+                <FileText className="h-4 w-4" /> Preview My Profile
               </button>
             </div>
           </div>
@@ -1779,10 +1779,10 @@ export function UserDashboardClient({
             <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-stone-200 p-3.5">
               <div>
                 <div className="text-sm font-semibold text-stone-900">
-                  Visible to Marriage Bureaus
+                  Visible to Matchmakers
                 </div>
                 <div className="text-xs text-stone-500">
-                  Let admin-verified bureaus include you in family searches &amp; introductions.
+                  Let approved matchmakers include you in curated introductions.
                 </div>
               </div>
               <input

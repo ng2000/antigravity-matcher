@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PwaManager } from "@/components/PwaManager";
+import { APP_NAME } from "@/lib/branding";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -11,13 +12,13 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Sutra — Unified Matchmaking & Marriage Bureau Platform",
+  title: `${APP_NAME} — Dating & Connections`,
   description:
-    "Connect individuals, families, verified marriage bureaus, and platform administrators on one modern matrimonial platform.",
+    "Discover people who share your values, connect through mutual interest, and build meaningful relationships.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Sutra",
+    title: APP_NAME,
   },
   icons: {
     icon: [

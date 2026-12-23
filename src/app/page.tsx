@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
 import { AuthNavigation } from "@/components/AuthNavigation";
+import { APP_NAME } from "@/lib/branding";
 import {
   HeartHandshake,
   Sparkles,
@@ -26,9 +27,9 @@ export default async function HomePage() {
               <HeartHandshake className="h-5 w-5" />
             </div>
             <div>
-              <span className="font-serif text-xl font-bold text-stone-900">Sutra</span>
+              <span className="font-serif text-xl font-bold text-stone-900">{APP_NAME}</span>
               <p className="text-[11px] font-medium text-stone-500">
-                Matchmaking &amp; Bureau Network
+                Dating, at your pace
               </p>
             </div>
           </div>
@@ -39,15 +40,13 @@ export default async function HomePage() {
       <main className="mx-auto max-w-6xl px-6 pb-20 pt-14">
         <section className="mx-auto max-w-3xl text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-            <Sparkles className="h-3.5 w-3.5" /> One Unified Platform • Three Purpose-Built Portals
+            <Sparkles className="h-3.5 w-3.5" /> Real people • Meaningful connections
           </span>
           <h1 className="mt-5 font-serif text-4xl font-bold tracking-tight text-stone-900 sm:text-5xl">
-            Modern matchmaking built for <span className="text-brand-700">individuals</span>,{" "}
-            <span className="text-amber-700">marriage bureaus</span>, and{" "}
-            <span className="text-slate-700">trust teams</span>.
+            Meet someone who feels <span className="text-brand-700">right for you</span>.
           </h1>
           <p className="mt-4 text-base leading-relaxed text-stone-600 sm:text-lg">
-            Like Jeevansathi and Shaadi.com for candidates—paired with an upper-level workspace where verified marriage bureaus search directories, save preference presets, manage offline clients, and send introductions safely.
+            Explore profiles, swipe when you feel a spark, and start a conversation when the interest is mutual. You choose what to share and when.
           </p>
         </section>
 
@@ -55,23 +54,23 @@ export default async function HomePage() {
           {[
             {
               icon: Search,
-              title: "Smart Matching Engine",
-              desc: "Weighted preference scoring ranks candidates by age, height, community, city, income, and diet.",
+              title: "Discover your way",
+              desc: "Swipe through profiles selected around your preferences and the details that matter to you.",
             },
             {
               icon: FileText,
-              title: "Bureau Directory & PDF",
-              desc: "Search by name or ID, save client presets, track follow-up pipelines, and export clean biodata PDFs.",
+              title: "A mutual spark",
+              desc: "Show interest in someone. When they feel the same, your private chat is ready.",
             },
             {
               icon: Lock,
-              title: "Privacy & Consent First",
-              desc: "Phone/email stay hidden until mutual match; users control photo blur and bureau discoverability.",
+              title: "Privacy comes first",
+              desc: "Keep your contact details private, control profile visibility, and connect only when you choose.",
             },
             {
               icon: MessageSquareHeart,
-              title: "Verified Connections",
-              desc: "Admin KYC approvals for bureaus, profile moderation, mutual-match chat, and full audit logging.",
+              title: "People, not pressure",
+              desc: "Pass or like at your own pace. Your choices stay in your hands.",
             },
           ].map((f) => {
             const Icon = f.icon;
@@ -89,13 +88,10 @@ export default async function HomePage() {
 
         <section className="mt-10 flex flex-wrap items-center justify-center gap-6 text-xs font-medium text-stone-500">
           <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" /> PostgreSQL-backed profile management
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Verified profiles and privacy controls
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Role-based access control across 3 portals
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Print-ready Biodata PDF exports
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Private chat after mutual interest
           </span>
         </section>
       </main>

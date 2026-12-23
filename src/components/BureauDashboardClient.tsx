@@ -329,7 +329,7 @@ export function BureauDashboardClient({
     });
     if (res.ok) {
       const data = await res.json();
-      showToast(data.shortlisted ? "Shortlisted for bureau" : "Removed from shortlist");
+      showToast(data.shortlisted ? "Profile saved" : "Removed from saved profiles");
       setCandidates((current) =>
         current.flatMap((candidate) => {
           if (candidate.id !== targetId) return [candidate];
@@ -497,10 +497,10 @@ export function BureauDashboardClient({
         contactPhone: data.profile.contactPhone,
         contactEmail: data.profile.contactEmail,
       });
-      showToast("Bureau profile saved.");
+      showToast("Matchmaker profile saved.");
       setShowBureauProfile(false);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not save bureau profile.");
+      showToast(error instanceof Error ? error.message : "Could not save matchmaker profile.");
     } finally {
       setSavingBureauProfile(false);
     }
@@ -638,7 +638,7 @@ export function BureauDashboardClient({
         </div>
       )}
 
-      {/* Bureau Summary Header */}
+      {/* Matchmaker Summary Header */}
       <div className="card grid gap-4 p-5 sm:grid-cols-4">
         <div className="sm:col-span-2 flex items-center gap-4">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-orange-700 text-white shadow-sm">
@@ -651,8 +651,8 @@ export function BureauDashboardClient({
                 type="button"
                 onClick={() => setShowBureauProfile((current) => !current)}
                 className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-50"
-                aria-label="Edit bureau profile"
-                title="Edit bureau profile"
+                aria-label="Edit matchmaker profile"
+                title="Edit matchmaker profile"
               >
                 <Pencil className="h-4 w-4" />
               </button>
@@ -689,7 +689,7 @@ export function BureauDashboardClient({
       {showBureauProfile && (
         <form onSubmit={handleSaveBureauProfile} className="card space-y-4 p-5">
           <div className="flex items-center justify-between">
-            <h2 className="font-serif text-lg font-bold text-stone-900">Bureau Business Profile</h2>
+            <h2 className="font-serif text-lg font-bold text-stone-900">Matchmaker Profile</h2>
             <button type="button" className="text-xs font-semibold text-stone-500" onClick={() => setShowBureauProfile(false)}>Close</button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -703,7 +703,7 @@ export function BureauDashboardClient({
           <label className="label">Business Description<textarea maxLength={2000} rows={3} className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.description} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, description: e.target.value })} /></label>
           <button type="submit" disabled={savingBureauProfile} aria-busy={savingBureauProfile} className="btn-primary">
             {savingBureauProfile && <Loader2 className="h-4 w-4 animate-spin" />}
-            {savingBureauProfile ? "Saving..." : "Save Bureau Profile"}
+            {savingBureauProfile ? "Saving..." : "Save Matchmaker Profile"}
           </button>
         </form>
       )}
@@ -712,7 +712,7 @@ export function BureauDashboardClient({
         <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
           <div>
-            <strong>Pending Admin Approval:</strong> You can add offline client profiles now, and full platform directory access unlocks once an Admin approves your bureau.
+            <strong>Pending Admin Approval:</strong> You can add client profiles now. Directory access unlocks once an Admin approves your matchmaker account.
           </div>
         </div>
       )}
@@ -955,7 +955,7 @@ export function BureauDashboardClient({
                               <button
                                 onClick={() => setBiodataTarget(c)}
                                 className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-100"
-                                title="View / Print Biodata PDF"
+                                title="View / Print Profile PDF"
                               >
                                 <FileText className="h-4 w-4" />
                               </button>
@@ -1111,7 +1111,7 @@ export function BureauDashboardClient({
                     <Pencil className="h-3.5 w-3.5" /> Edit
                   </button>
                   <button onClick={() => setBiodataTarget(c)} className="btn-secondary flex-1 py-2 text-xs">
-                    <FileText className="h-3.5 w-3.5" /> Biodata PDF
+                    <FileText className="h-3.5 w-3.5" /> Profile PDF
                   </button>
                   <button
                     onClick={() => {

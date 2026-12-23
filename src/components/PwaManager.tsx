@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { Download, Share, X } from "lucide-react";
+import { APP_NAME } from "@/lib/branding";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const DISMISS_KEY = "sutra_pwa_install_dismissed";
+const DISMISS_KEY = "sway_pwa_install_dismissed";
 
 export function PwaManager() {
   const [deferredPrompt, setDeferredPrompt] =
@@ -88,14 +89,14 @@ export function PwaManager() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/icons/icon-192.png"
-            alt="Sutra app icon"
+            alt={`${APP_NAME} app icon`}
             className="h-10 w-10 shrink-0 rounded-xl shadow-sm"
           />
           <div className="min-w-0">
-            <div className="text-sm font-bold text-stone-900">Install Sutra App</div>
+            <div className="text-sm font-bold text-stone-900">Install {APP_NAME}</div>
             {deferredPrompt ? (
               <p className="truncate text-xs text-stone-500">
-                Add Sutra to your home screen for quick app access.
+                Add {APP_NAME} to your home screen for quick access.
               </p>
             ) : (
               <p className="flex items-center gap-1 text-xs text-stone-500">

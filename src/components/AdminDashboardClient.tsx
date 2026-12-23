@@ -580,13 +580,13 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
 
   const kpiCards = [
     { label: "Total Profiles", value: data.kpis.totalCandidates, sub: `${data.kpis.totalUsers} direct accounts` },
-    { label: "Marriage Bureaus", value: data.kpis.totalBureaus, sub: `${data.kpis.pendingBureaus} pending approval` },
+    { label: "Matchmakers", value: data.kpis.totalBureaus, sub: `${data.kpis.pendingBureaus} pending approval` },
     { label: "Mutual Matches", value: data.kpis.mutualMatches, sub: `${data.kpis.totalInterests} total interests` },
     { label: "Open Reports", value: data.kpis.openReports, sub: `${data.pagination.audit.total} audit logs` },
   ];
 
   const tabs = [
-    { key: "bureaus", label: `Marriage Bureaus (${data.pagination.bureaus.total})`, icon: Building2 },
+    { key: "bureaus", label: `Matchmakers (${data.pagination.bureaus.total})`, icon: Building2 },
     { key: "candidates", label: `Profiles (${data.pagination.candidates.total})`, icon: Users },
     { key: "reports", label: `Reports (${data.kpis.openReports} open)`, icon: Flag },
     { key: "audit", label: "Audit Logs", icon: ScrollText },
@@ -679,7 +679,7 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
             <table className="w-full text-left text-sm">
               <thead className="border-b border-stone-200 bg-stone-50 text-[11px] font-bold uppercase tracking-wider text-stone-500">
                 <tr>
-                  <th className="px-4 py-3">Bureau</th>
+                  <th className="px-4 py-3">Matchmaker</th>
                   <th className="px-4 py-3">Owner</th>
                   <th className="px-4 py-3">Activity</th>
                   <th className="px-4 py-3">Status</th>
@@ -752,7 +752,7 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
                 <tr>
                   <th className="px-4 py-3">Profile</th>
                   <th className="px-4 py-3">Managed By</th>
-                  <th className="px-4 py-3">Bureau Visibility</th>
+                  <th className="px-4 py-3">Matchmaker Visibility</th>
                   <th className="px-4 py-3">Verification / Status</th>
                   <th className="px-4 py-3 text-right">Moderation</th>
                 </tr>
@@ -915,7 +915,7 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
                   <label className="text-xs font-medium text-stone-600">Role
                     <select value={createUserForm.role} onChange={(e) => setCreateUserForm((current) => ({ ...current, role: e.target.value as typeof current.role }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
                       <option value="USER">Member</option>
-                      <option value="BUREAU">Marriage bureau</option>
+                      <option value="BUREAU">Matchmaker</option>
                       <option value="ADMIN">Administrator</option>
                     </select>
                   </label>
@@ -996,7 +996,7 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
               <select aria-label="Filter by role" value={userRoleFilter} onChange={(e) => { setUsersPage(1); setUserRoleFilter(e.target.value as typeof userRoleFilter); }} className="rounded-lg border border-stone-200 px-3 py-2 text-sm">
                 <option value="ALL">All roles</option>
                 <option value="USER">Members</option>
-                <option value="BUREAU">Bureaus</option>
+                <option value="BUREAU">Matchmakers</option>
                 <option value="ADMIN">Admins</option>
               </select>
               <button type="submit" className="btn-secondary py-2 text-xs"><Search className="h-4 w-4" /> Search</button>
@@ -1199,7 +1199,7 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
                 <label className="text-xs font-medium text-stone-600 sm:col-span-2 lg:col-span-3">About<textarea rows={4} maxLength={5000} value={candidateProfileForm.about} onChange={(e) => updateCandidateProfile("about", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
               </div>
               <div className="flex flex-wrap gap-4 text-xs text-stone-700">
-                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={candidateProfileForm.visibleToBureaus} onChange={(e) => updateCandidateProfile("visibleToBureaus", e.target.checked)} /> Visible to bureaus</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={candidateProfileForm.visibleToBureaus} onChange={(e) => updateCandidateProfile("visibleToBureaus", e.target.checked)} /> Visible to matchmakers</label>
                 <label className="inline-flex items-center gap-2"><input type="checkbox" checked={candidateProfileForm.blurPhotos} onChange={(e) => updateCandidateProfile("blurPhotos", e.target.checked)} /> Blur photos</label>
                 <label className="inline-flex items-center gap-2"><input type="checkbox" checked={candidateProfileForm.hideContactInfo} onChange={(e) => updateCandidateProfile("hideContactInfo", e.target.checked)} /> Hide contact details</label>
                 <label className="text-xs font-medium text-stone-600">Verification<select value={candidateProfileForm.verificationStatus} onChange={(e) => updateCandidateProfile("verificationStatus", e.target.value)} className="ml-2 rounded-lg border border-stone-200 px-2 py-1"><option>PENDING</option><option>VERIFIED</option><option>FLAGGED</option></select></label>

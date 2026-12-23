@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { HeartHandshake, LogOut, ShieldCheck, Building2, User } from "lucide-react";
+import { APP_NAME } from "@/lib/branding";
 
 export function PortalHeader({
   userName,
@@ -24,8 +25,8 @@ export function PortalHeader({
   }
 
   const roleMeta = {
-    USER: { label: "Member Portal", icon: User, badge: "bg-brand-50 text-brand-700 border-brand-200" },
-    BUREAU: { label: "Bureau Dashboard", icon: Building2, badge: "bg-amber-50 text-amber-800 border-amber-200" },
+    USER: { label: "Dating Profile", icon: User, badge: "bg-brand-50 text-brand-700 border-brand-200" },
+    BUREAU: { label: "Matchmaker Portal", icon: Building2, badge: "bg-amber-50 text-amber-800 border-amber-200" },
     ADMIN: { label: "Admin Console", icon: ShieldCheck, badge: "bg-slate-100 text-slate-800 border-slate-300" },
   }[role];
 
@@ -40,9 +41,9 @@ export function PortalHeader({
               <HeartHandshake className="h-5 w-5" />
             </div>
             <div>
-              <div className="font-serif text-lg font-bold leading-none text-stone-900">Sutra</div>
+              <div className="font-serif text-lg font-bold leading-none text-stone-900">{APP_NAME}</div>
               <div className="text-[11px] font-medium text-stone-500">
-                {subtitle || activeTab || "Matchmaking Platform"}
+                {subtitle || activeTab || "Dating & Connections"}
               </div>
             </div>
           </Link>

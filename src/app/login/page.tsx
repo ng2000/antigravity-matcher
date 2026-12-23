@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { HeartHandshake, ArrowLeft, User, Building2, Loader2 } from "lucide-react";
 import { CITIES, RELIGIONS } from "@/lib/constants";
+import { APP_NAME } from "@/lib/branding";
 
 function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
   const router = useRouter();
@@ -78,7 +79,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-white">
             <HeartHandshake className="h-4 w-4" />
           </div>
-          <span className="font-serif text-lg font-bold text-stone-900">Sutra</span>
+          <span className="font-serif text-lg font-bold text-stone-900">{APP_NAME}</span>
         </div>
       </div>
 
@@ -109,12 +110,12 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
         </div>
 
         <h1 className="mt-5 font-serif text-2xl font-bold text-stone-900">
-          {mode === "login" ? "Welcome back" : "Join Sutra"}
+          {mode === "login" ? "Welcome back" : `Join ${APP_NAME}`}
         </h1>
         <p className="mt-1 text-sm text-stone-500">
           {mode === "login"
             ? "Sign in to access your personalized portal."
-            : "Register as a candidate/family or as a marriage bureau partner."}
+            : "Create your profile to discover people and build meaningful connections."}
         </p>
 
         {error && (
@@ -138,7 +139,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
                       : "border-stone-200 text-stone-600 hover:bg-stone-50"
                   }`}
                 >
-                  <User className="h-4 w-4" /> Candidate / Family
+                  <User className="h-4 w-4" /> Dating Profile
                 </button>
                 <button
                   type="button"
@@ -151,7 +152,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
                       : "border-stone-200 text-stone-600 hover:bg-stone-50"
                   }`}
                 >
-                  <Building2 className="h-4 w-4" /> Marriage Bureau
+                  <Building2 className="h-4 w-4" /> Matchmaker Partner
                 </button>
               </div>
 
@@ -164,7 +165,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
                   onChange={(e) => setFullName(e.target.value)}
                   required
                   autoComplete="name"
-                  placeholder={role === "BUREAU" ? "Owner / Matchmaker name" : "Candidate name"}
+                  placeholder={role === "BUREAU" ? "Matchmaker name" : "Your name"}
                 />
               </div>
             </>
@@ -245,7 +246,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
           {mode === "register" && role === "BUREAU" && (
             <div className="space-y-3 rounded-xl bg-amber-50/60 p-3.5">
               <div>
-                <label className="label" htmlFor="businessName">Bureau Business Name</label>
+                <label className="label" htmlFor="businessName">Matchmaking Service Name</label>
                 <input
                   id="businessName"
                   className="input"
@@ -253,7 +254,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
                   onChange={(e) => setBusinessName(e.target.value)}
                   required
                   autoComplete="organization"
-                  placeholder="e.g., Shagun Matchmakers"
+                  placeholder="Your service name"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -277,7 +278,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
                 </div>
               </div>
               <p className="text-[11px] text-amber-800">
-                New marriage bureaus are reviewed by a Platform Admin before full directory browsing unlocks.
+                Matchmaker partner accounts are reviewed before directory features are enabled.
               </p>
             </div>
           )}

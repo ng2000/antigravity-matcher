@@ -1,10 +1,10 @@
-# Sutra — Unified Matchmaking & Marriage Bureau Platform
+# Sway — Dating & Connections
 
-One unified Next.js + Prisma + PostgreSQL platform serving three distinct portals:
+Swipe-led dating app built with Next.js, Prisma, and PostgreSQL:
 
-1. **End-User Portal (`/dashboard`)** — Smart match feed with weighted compatibility scoring, search/filters, shortlist, send/accept/decline interests, mutual-match chat, partner preference editor, printable Biodata PDF, and privacy toggles (including opt-out from bureau discovery and photo blur).
-2. **Marriage Bureau Dashboard (`/bureau`)** — High-speed searchable directory (by name, profile ID, city, religion, age, income), saved client preference presets with 1-click directory ranking, offline bureau-managed client profiles, introduction requests, private notes & match pipeline tracker, and bureau-branded Biodata PDF export.
-3. **Admin Console (`/admin`)** — Platform KPIs, marriage bureau KYC approval queue, candidate verification & suspension moderation, report resolution queue, and full audit log history.
+1. **Dating Profile (`/dashboard`)** — Swipe left to pass or right to like, discover compatible profiles, save profiles, manage preferences, and chat after mutual interest.
+2. **Matchmaker Portal (`/bureau`)** — Optional verified matchmaker tools for curated introductions and managed profiles.
+3. **Admin Console (`/admin`)** — Profile verification, user support, report resolution, and audit history.
 
 ## Local Demo Accounts (Development Only)
 
@@ -22,8 +22,8 @@ Use a local PostgreSQL database for `npm run db:setup`; never point it at the pr
 | Role | Email | Portal |
 | :--- | :--- | :--- |
 | End User | `user@sutra.app` | `/dashboard` |
-| Marriage Bureau (Approved) | `bureau@sutra.app` | `/bureau` |
-| Marriage Bureau (Pending) | `sharma.matrimony@sutra.app` | `/bureau` |
+| Matchmaker (Approved) | `bureau@sutra.app` | `/bureau` |
+| Matchmaker (Pending) | `sharma.matrimony@sutra.app` | `/bureau` |
 | Platform Admin | `admin@sutra.app` | `/admin` |
 
 ## Local Setup

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { WifiOff, RefreshCw } from "lucide-react";
+import { APP_NAME } from "@/lib/branding";
 
 export default function OfflinePage() {
   return (
@@ -13,7 +14,7 @@ export default function OfflinePage() {
         You&apos;re offline
       </h1>
       <p className="mt-2 max-w-sm text-sm text-stone-600">
-        Sutra needs an active internet connection to load live profiles, interests, and messages.
+        {APP_NAME} needs an active internet connection to load live profiles, likes, and messages.
       </p>
       <div className="mt-6 flex gap-3">
         <button

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { X, Printer, ShieldCheck, MapPin, Briefcase, GraduationCap, Users, Phone, Mail, Lock, Loader2 } from "lucide-react";
 import { calcAge, formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
 import { PhotoGallery, PhotoReference } from "./PhotoGallery";
+import { APP_NAME } from "@/lib/branding";
 
 export interface BiodataCandidate {
   id: string;
@@ -86,7 +87,7 @@ export function BiodataModal({
       <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-stone-200 bg-white/95 px-6 py-4 backdrop-blur no-print">
           <div>
-            <h3 className="font-serif text-lg font-bold text-stone-900">Candidate Biodata</h3>
+            <h3 className="font-serif text-lg font-bold text-stone-900">Profile Details</h3>
             <p className="text-xs text-stone-500">
               {candidate.profileCode} • Privacy-aware summary
             </p>
@@ -293,7 +294,7 @@ export function BiodataModal({
 
           <div className="mt-6 flex items-center justify-between border-t border-stone-200 pt-3 text-[11px] text-stone-400">
             <span>Profile managed by: {candidate.managedByLabel}{candidate.managedByBureau ? ` (${candidate.managedByBureau.businessName})` : ""}</span>
-            <span>Generated via Sutra Matchmaking Platform</span>
+            <span>Generated via {APP_NAME}</span>
           </div>
         </div>
       </div>
