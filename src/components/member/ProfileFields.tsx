@@ -10,15 +10,12 @@ import {
   FAMILY_TYPES,
   FAMILY_VALUES,
   MANAGED_BY,
-  MANGLIK_OPTIONS,
   MARITAL_STATUSES,
   MOTHER_TONGUES,
-  NAKSHATRAS,
-  RASHIS,
   RELIGIONS,
 } from "@/lib/constants";
 import { formatHeight, safeJsonArray } from "@/lib/matching";
-import { Field, SelectField, TextField } from "../ui";
+import { Field, SelectField, Switch, TextField } from "../ui";
 import type { BiodataCandidate } from "../BiodataModal";
 
 // 4'6" to 7'2", inside the API's 120 to 220 cm limits.
@@ -68,6 +65,7 @@ export function profileDraft(p: BiodataCandidate) {
     gotra: p.gotra || "",
     rashi: p.rashi || "",
     nakshatra: p.nakshatra || "",
+    shareHoroscope: p.shareHoroscope ? "1" : "",
   };
 }
 
@@ -78,7 +76,7 @@ export const BLANK_DRAFT: Draft = {
   religion: "", community: "", city: "", state: "", country: "India", education: "", college: "", profession: "", company: "",
   annualIncomeLakhs: "", familyType: "", familyValues: "", fatherOccupation: "", motherOccupation: "", siblingsCount: "",
   diet: "", drinking: "", smoking: "", about: "", hobbies: "", contactPhone: "", contactEmail: "",
-  birthTime: "", birthPlace: "", manglik: "", gotra: "", rashi: "", nakshatra: "",
+  birthTime: "", birthPlace: "", manglik: "", gotra: "", rashi: "", nakshatra: "", shareHoroscope: "",
 };
 export type SectionKey = "basics" | "roots" | "career" | "family" | "about" | "horoscope" | "contact";
 
@@ -110,8 +108,8 @@ export const SECTIONS: Record<SectionKey, { title: string; intro: string; keys: 
   },
   horoscope: {
     title: "Horoscope",
-    intro: "All optional. Birth time and place are shared only after you both say yes.",
-    keys: ["rashi", "nakshatra", "manglik", "gotra", "birthTime", "birthPlace"],
+    intro: "Optional. Add the birth time and place and we work out the rest.",
+    keys: ["birthTime", "birthPlace", "gotra", "shareHoroscope"],
   },
   contact: {
     title: "Contact details",
@@ -128,6 +126,7 @@ export function sectionPayload(section: SectionKey, draft: Draft): Record<string
     SECTIONS[section].keys.map((key) => {
       const value = draft[key];
       if (key === "heightCm" || key === "siblingsCount" || key === "annualIncomeLakhs") return [key, Math.round(Number(value) || 0)];
+      if (key === "shareHoroscope") return [key, value === "1"];
       if (key === "hobbies") return [key, value.split(",").map((h) => h.trim()).filter(Boolean)];
       if (NULLABLE.includes(key)) return [key, value.trim() || null];
       return [key, value];
@@ -204,12 +203,20 @@ export function SectionFields({
   if (section === "horoscope") {
     return (
       <div className={grid}>
-        <SelectField label="Rashi (moon sign)" placeholder="Not added" value={draft.rashi} options={RASHIS} onChange={(rashi) => set({ rashi })} />
-        <SelectField label="Nakshatra" placeholder="Not added" value={draft.nakshatra} options={NAKSHATRAS} onChange={(nakshatra) => set({ nakshatra })} />
-        <SelectField label="Manglik" placeholder="Not added" value={draft.manglik} options={MANGLIK_OPTIONS} onChange={(manglik) => set({ manglik })} />
-        <TextField label="Gotra (optional)" value={draft.gotra} onChange={(gotra) => set({ gotra })} maxLength={60} />
-        <TextField label="Birth time (optional)" type="time" value={draft.birthTime} onChange={(birthTime) => set({ birthTime })} hint="Shared only after a match." />
-        <TextField label="Birth place (optional)" value={draft.birthPlace} onChange={(birthPlace) => set({ birthPlace })} maxLength={100} hint="Shared only after a match." />
+        <TextField label="Birth time" type="time" value={draft.birthTime} onChange={(birthTime) => set({ birthTime })} hint="As exact as you can. An approximate time can change the manglik result." />
+        <Field label="Birth place" hint="City or town.">
+          {(id) => (
+            <>
+              <input id={id} className="input" list={`${id}-places`} maxLength={100} value={draft.birthPlace} onChange={(e) => set({ birthPlace: e.target.value })} />
+              <datalist id={`${id}-places`}>{CITIES.map((c) => <option key={c} value={c} />)}</datalist>
+            </>
+          )}
+        </Field>
+        <TextField label="Gotra (optional)" value={draft.gotra} onChange={(gotra) => set({ gotra })} maxLength={60} className="sm:col-span-2" />
+        <p className="text-sm text-stone-600 sm:col-span-2">Rashi, nakshatra and manglik are worked out from the date, time and place of birth when you save.</p>
+        <div className="sm:col-span-2">
+          <Switch label="Show my horoscope to others" description="Off: nobody sees it. On: others see rashi, nakshatra, manglik and gotra, and a guna milan score with people who also share theirs. Birth time and place still wait for a match." checked={draft.shareHoroscope === "1"} onChange={(on) => set({ shareHoroscope: on ? "1" : "" })} />
+        </div>
       </div>
     );
   }

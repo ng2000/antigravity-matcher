@@ -3,6 +3,7 @@ import { readJson } from "@/lib/api";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { gunaBetween, horoscopeChanges } from "@/lib/horoscope-fill";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { calcAge, computeCompletionScore, createMatchScorer } from "@/lib/matching";
 import { sanitizeCandidateForViewer } from "@/lib/privacy";
@@ -45,6 +46,7 @@ const CARD_SELECT = {
   gotra: true,
   rashi: true,
   nakshatra: true,
+  shareHoroscope: true,
   siblingsCount: true,
   diet: true,
   drinking: true,
@@ -274,6 +276,7 @@ export async function GET(req: Request) {
         matchReasons: match.reasons,
         criteria: match.criteria,
         shortlisted: saved.has(id),
+        guna: me ? gunaBetween(me, card) : null,
         interest: interest
           ? { id: interest.id, status: interest.status, direction: interest.fromCandidateId === me?.id ? "sent" : "received" }
           : null,
@@ -318,6 +321,7 @@ const createClientSchema = z.object({
   gotra: z.string().trim().max(60).nullable().optional(),
   rashi: z.string().trim().max(40).nullable().optional(),
   nakshatra: z.string().trim().max(40).nullable().optional(),
+  shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(20),
   diet: z.string().trim().min(1, "Choose a diet.").max(40),
   drinking: z.enum(["No", "Occasionally", "Yes"], { error: "Choose a drinking habit." }),
@@ -358,6 +362,7 @@ const updateManagedClientSchema = z.object({
   gotra: z.string().trim().max(60).nullable().optional(),
   rashi: z.string().trim().max(40).nullable().optional(),
   nakshatra: z.string().trim().max(40).nullable().optional(),
+  shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(20).optional(),
   diet: z.string().max(40).optional(),
   drinking: z.enum(["No", "Occasionally", "Yes"]).optional(),
@@ -401,6 +406,7 @@ export async function POST(req: Request) {
     contactPhone: d.contactPhone ?? null,
   });
 
+  const stars = await horoscopeChanges(null, d);
   const candidate = await prisma.candidateProfile.create({
     data: {
       profileCode,
@@ -432,6 +438,8 @@ export async function POST(req: Request) {
       gotra: d.gotra || null,
       rashi: d.rashi || null,
       nakshatra: d.nakshatra || null,
+      shareHoroscope: d.shareHoroscope ?? false,
+      ...stars,
       siblingsCount: d.siblingsCount,
       diet: d.diet,
       drinking: d.drinking,
@@ -498,6 +506,7 @@ export async function PATCH(req: Request) {
   const updateData = {
     ...profileData,
     ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
+    ...(await horoscopeChanges(existing.id, profileData)),
   };
 
   const candidate = await prisma.$transaction(async (tx) => {

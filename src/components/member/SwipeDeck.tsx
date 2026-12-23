@@ -21,7 +21,7 @@ function Face({ c }: { c: Candidate }) {
           {c.verificationStatus === "VERIFIED" && <ShieldCheck className="h-5 w-5 shrink-0 text-marigold-soft" aria-label="Reviewed by Sutra" />}
         </span>
         <span className="mt-1 block text-base text-white/90">{c.profession}</span>
-        <span className="block text-sm text-white/80">{[formatHeight(c.heightCm).split(" (")[0], c.city, c.community].filter(Boolean).join(" · ")}</span>
+        <span className="block text-sm text-white/80">{[formatHeight(c.heightCm).split(" (")[0], c.city, c.community, c.guna ? `Guna ${c.guna.total}/${c.guna.max}` : ""].filter(Boolean).join(" · ")}</span>
         {c.criteria.length > 0 && (
           <span className="mt-3 block">
             <span className="flex gap-1" aria-hidden="true">

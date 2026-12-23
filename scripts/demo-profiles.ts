@@ -12,7 +12,8 @@ import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import sharp from "sharp";
 import { PrismaClient } from "@prisma/client";
-import { CITY_STATE, COMMUNITIES, EDUCATIONS, MOTHER_TONGUES, NAKSHATRAS, RASHIS, RELIGIONS } from "../src/lib/constants";
+import { CITY_STATE, COMMUNITIES, EDUCATIONS, MOTHER_TONGUES, RELIGIONS } from "../src/lib/constants";
+import { calculateHoroscope } from "../src/lib/horoscope-fill";
 import { computeCompletionScore } from "../src/lib/matching";
 import { deletePhotos, storePhoto } from "../src/lib/storage";
 
@@ -248,12 +249,10 @@ async function add() {
       about,
       hobbies: JSON.stringify(hobbies),
       managedByLabel: byParent ? "Parent" : chance(0.1) ? "Sibling" : "Self",
-      rashi: horoscope ? pick(RASHIS) : null,
-      nakshatra: horoscope ? pick(NAKSHATRAS) : null,
-      manglik: horoscope ? pick(["No", "No", "No", "Yes", "Partial", "Don't know"]) : null,
       gotra: horoscope && pack.gotras ? pick(pack.gotras) : null,
-      birthTime: horoscope && chance(0.6) ? `${String(between(0, 23)).padStart(2, "0")}:${String(between(0, 59)).padStart(2, "0")}` : null,
-      birthPlace: horoscope && chance(0.6) ? pick(pack.cities) : null,
+      birthTime: horoscope ? `${String(between(0, 23)).padStart(2, "0")}:${String(between(0, 59)).padStart(2, "0")}` : null,
+      birthPlace: horoscope ? pick(pack.cities) : null,
+      shareHoroscope: horoscope && chance(0.85),
       contactPhone: `+91 90000 ${String(10000 + n).slice(-5)}`,
       blurPhotos: female && chance(0.25),
       avatarTone: pick(TONES),
@@ -266,6 +265,7 @@ async function add() {
     if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) continue;
 
     const created = new Date(Date.now() - joined * 86_400_000);
+    const stars = await calculateHoroscope(data);
     const user = await prisma.user.create({
       data: {
         email,
@@ -276,6 +276,7 @@ async function add() {
         candidate: {
           create: {
             ...data,
+            ...stars,
             profileCode: `SUT-D${String(n).padStart(4, "0")}`,
             completionScore: computeCompletionScore({ ...data, hobbies: data.hobbies }),
             onboardedAt: created,

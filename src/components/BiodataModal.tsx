@@ -33,6 +33,7 @@ export interface BiodataCandidate {
   fatherOccupation?: string | null;
   motherOccupation?: string | null;
   lastActiveAt?: string | Date | null;
+  shareHoroscope?: boolean;
   birthTime?: string | null;
   birthPlace?: string | null;
   manglik?: string | null;

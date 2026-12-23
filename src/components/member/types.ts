@@ -7,6 +7,8 @@ export interface Candidate extends BiodataCandidate {
   age: number;
   matchScore: number;
   criteria: { key: string; label: string; value: string; met: boolean }[];
+  /** Guna milan with the viewer; present only when both people share their horoscope. */
+  guna?: { total: number; max: number; kootas: { key: string; label: string; score: number; max: number }[] } | null;
   shortlisted: boolean;
   interest: InterestLink | null;
 }

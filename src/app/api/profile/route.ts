@@ -4,6 +4,7 @@ import { fail, readJson } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
 import { prisma } from "@/lib/prisma";
+import { horoscopeChanges } from "@/lib/horoscope-fill";
 import { ageProblem, dateSchema } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
@@ -40,6 +41,7 @@ const schema = z.object({
   gotra: z.string().trim().max(60).nullable().optional(),
   rashi: z.string().trim().max(40).nullable().optional(),
   nakshatra: z.string().trim().max(40).nullable().optional(),
+  shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(15).optional(),
   diet: z.enum(["Vegetarian", "Eggetarian", "Non-Vegetarian", "Vegan", "Jain"]).optional(),
   drinking: frequency,
@@ -103,11 +105,13 @@ export async function PATCH(req: Request) {
   const identityChanged = (["fullName", "gender", "dateOfBirth"] as const).some(
     (key) => fields[key] !== undefined && fields[key] !== current[key]
   );
+  const stars = await horoscopeChanges(current.id, fields);
   const { id: _id, ...result } = await prisma.$transaction(async (tx) => {
     const updated = await tx.candidateProfile.update({
       where: { id: current.id },
       data: {
         ...fields,
+        ...stars,
         hobbies: merged.hobbies,
         completionScore: computeCompletionScore(merged),
         ...(identityChanged && current.verificationStatus === "VERIFIED" ? { verificationStatus: "PENDING" } : {}),

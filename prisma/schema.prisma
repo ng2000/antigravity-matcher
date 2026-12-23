@@ -131,6 +131,8 @@ model CandidateProfile {
   gotra      String?
   rashi      String?
   nakshatra  String?
+  // Others see horoscope details, and a guna milan score, only when this is on.
+  shareHoroscope Boolean @default(false)
   diet             String  @default("Vegetarian") // Vegetarian | Non-Vegetarian | Eggetarian | Vegan | Jain
   drinking         String  @default("No") // No | Occasionally | Yes
   smoking          String  @default("No") // No | Occasionally | Yes

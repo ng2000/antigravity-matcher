@@ -1,6 +1,7 @@
 import { deletePhotos } from "@/lib/storage";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { gunaBetween } from "@/lib/horoscope-fill";
 import { getCurrentUser } from "@/lib/auth";
 import { calcAge, computeMatchScore } from "@/lib/matching";
 import { sanitizeCandidateForViewer } from "@/lib/privacy";
@@ -110,6 +111,7 @@ export async function GET(
       matchReasons: match.reasons,
       criteria: match.criteria,
       interest,
+      guna: user.candidate ? gunaBetween(user.candidate, candidate) : null,
       bureauNote,
     },
   });

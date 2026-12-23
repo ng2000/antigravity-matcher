@@ -3,6 +3,7 @@ import { readJson } from "@/lib/api";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { horoscopeChanges } from "@/lib/horoscope-fill";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
 import { ageProblem, dateSchema } from "@/lib/profile-rules";
@@ -37,6 +38,7 @@ const schema = z.object({
   gotra: z.string().trim().max(60).nullable().optional(),
   rashi: z.string().trim().max(40).nullable().optional(),
   nakshatra: z.string().trim().max(40).nullable().optional(),
+  shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(20).optional(),
   diet: z.enum(["Vegetarian", "Non-Vegetarian", "Eggetarian", "Vegan", "Jain"]).optional(),
   drinking: z.enum(["No", "Occasionally", "Yes"]).optional(),
@@ -90,6 +92,7 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       gotra: true,
       rashi: true,
       nakshatra: true,
+      shareHoroscope: true,
       siblingsCount: true,
       diet: true,
       drinking: true,
@@ -134,6 +137,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   const updateData = {
     ...profileData,
     ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
+    ...(await horoscopeChanges(existing.id, profileData)),
   };
 
   try {

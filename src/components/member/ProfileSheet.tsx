@@ -238,6 +238,38 @@ export function ProfileSheet({
               {!c.birthTime && !c.birthPlace && c.interest?.status !== "ACCEPTED" && !preview && <p className="mt-2 text-sm text-stone-500">Birth time and place, if added, are shared after you both say yes.</p>}
             </section>
           )}
+          {c.guna && (
+            <section>
+              <h4 className={heading}>Guna milan</h4>
+              <table className="w-full text-[15px]">
+                <caption className="sr-only">Ashtakoot guna milan between you and {c.fullName}</caption>
+                <thead>
+                  <tr className="text-left text-sm text-stone-500">
+                    <th scope="col" className="pb-2 font-medium">Koota</th>
+                    <th scope="col" className="pb-2 text-right font-medium">Score</th>
+                    <th scope="col" className="pb-2 text-right font-medium">Out of</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-200">
+                  {c.guna.kootas.map((k) => (
+                    <tr key={k.key}>
+                      <th scope="row" className="py-2 text-left font-normal text-stone-700">{k.label}</th>
+                      <td className="py-2 text-right font-medium tabular-nums text-stone-900">{k.score}</td>
+                      <td className="py-2 text-right tabular-nums text-stone-500">{k.max}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-stone-300">
+                    <th scope="row" className="pt-3 text-left font-semibold text-stone-900">Total</th>
+                    <td className="pt-3 text-right text-lg font-semibold tabular-nums text-brand-700">{c.guna.total}</td>
+                    <td className="pt-3 text-right font-medium tabular-nums text-stone-500">{c.guna.max}</td>
+                  </tr>
+                </tfoot>
+              </table>
+              <p className="mt-2 text-sm text-stone-500">Worked out from both birth details with the Ashtakoot method. 18 or more is traditionally considered a match. Astrologers and traditions differ on some rules, so treat it as a guide.</p>
+            </section>
+          )}
 
           <div className="flex flex-wrap gap-1 border-t border-stone-200 pt-4">
             <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata PDF</Button>

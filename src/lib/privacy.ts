@@ -41,10 +41,18 @@ export function sanitizeCandidateForViewer<T extends CandidatePrivacyFields>(
   const contactUnlocked =
     isOwner || isManagingBureau || isAdmin || Boolean(options.hasMutualMatch) || isPublicContact;
 
-  // Exact birth details are as private as the birth date: they need a match.
-  const seesBirth = isOwner || isManagingBureau || isAdmin || Boolean(options.hasMutualMatch);
-  const birth = publicCandidate as { birthTime?: string | null; birthPlace?: string | null };
-  const hiddenBirth = seesBirth ? {} : { ...("birthTime" in birth ? { birthTime: null } : {}), ...("birthPlace" in birth ? { birthPlace: null } : {}) };
+  // Horoscope details are shown to others only if the member shares them, and the exact birth
+  // time and place additionally need a match, like the birth date.
+  const privileged = isOwner || isManagingBureau || isAdmin;
+  const stars = publicCandidate as { shareHoroscope?: boolean } & Record<string, unknown>;
+  const blank = (keys: string[]) => Object.fromEntries(keys.filter((key) => key in stars).map((key) => [key, null]));
+  const hiddenBirth = privileged
+    ? {}
+    : !stars.shareHoroscope
+      ? blank(["rashi", "nakshatra", "manglik", "gotra", "birthTime", "birthPlace"])
+      : options.hasMutualMatch
+        ? {}
+        : blank(["birthTime", "birthPlace"]);
 
   return {
     ...publicCandidate,
