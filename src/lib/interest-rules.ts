@@ -16,6 +16,14 @@ export function strongestInterest<T extends { status: string }>(rows: T[]): T | 
   );
 }
 
+/**
+ * The interest to show on a profile. A withdrawn one leaves nothing between the pair, so the
+ * profile looks as if no interest was ever sent. (The Interests list still shows the history.)
+ */
+export function activeInterest<T extends { status: string }>(rows: T[]): T | null {
+  return strongestInterest(rows.filter((row) => row.status !== "WITHDRAWN"));
+}
+
 export type SendDecision =
   | { kind: "create" }
   | { kind: "reopen"; id: string }

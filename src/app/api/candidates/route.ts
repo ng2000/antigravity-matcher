@@ -7,7 +7,7 @@ import { getCurrentUser, logAudit } from "@/lib/auth";
 import { calcAge, computeCompletionScore, createMatchScorer } from "@/lib/matching";
 import { sanitizeCandidateForViewer } from "@/lib/privacy";
 import { AVATAR_TONES } from "@/lib/constants";
-import { strongestInterest } from "@/lib/interest-rules";
+import { activeInterest } from "@/lib/interest-rules";
 import { ageProblem, dateSchema, newProfileCode } from "@/lib/profile-rules";
 import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
@@ -244,7 +244,7 @@ export async function GET(req: Request) {
   const candidates = visible.flatMap(({ id, match }) => {
     const card = cardById.get(id);
     if (!card) return [];
-    const interest = strongestInterest(
+    const interest = activeInterest(
       interests.filter((i) => i.fromCandidateId === id || i.toCandidateId === id)
     );
     const safe = sanitizeCandidateForViewer(card, {

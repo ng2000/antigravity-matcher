@@ -40,34 +40,46 @@ export function SwipeDeck({ items, actions, onOpen }: { items: Candidate[]; acti
   const next = items[1];
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const [leaving, setLeaving] = useState<"left" | "right" | null>(null);
+  const [gone, setGone] = useState<{ id: string; direction: "left" | "right" } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const swiped = useRef(false);
   const topId = top?.id;
   const busy = actions.busy;
 
-  // A new card, or a finished (possibly failed) action, puts the card back in the middle.
+  // The swiped card stays out of sight while its request runs. It only comes back to the
+  // middle if the request fails; on success the next card takes its place.
   useEffect(() => {
     setDx(0);
-    setLeaving(null);
-  }, [topId, busy]);
+    setGone(null);
+  }, [topId]);
+  useEffect(() => {
+    if (busy === null) {
+      setDx(0);
+      setGone(null);
+    }
+  }, [busy]);
 
   if (!top) return null;
   const received = top.interest?.direction === "received" && top.interest.status === "PENDING";
 
   function commit(direction: "left" | "right") {
-    if (busy || leaving) return;
+    if (busy || gone) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setLeaving(direction);
+    setGone({ id: top.id, direction });
+    setDx(0);
     window.setTimeout(() => (direction === "right" ? actions.onInterest(top) : actions.onPass(top)), still ? 0 : 180);
   }
 
+  // Tied to the card it was set for, so the next card never inherits a swipe.
+  const leaving = gone?.id === top.id ? gone.direction : null;
   const pull = Math.max(-1, Math.min(1, dx / THRESHOLD));
   const style = leaving
     ? { transform: `translateX(${leaving === "right" ? 130 : -130}%) rotate(${leaving === "right" ? 18 : -18}deg)`, opacity: 0, transition: "transform 200ms ease-in, opacity 200ms ease-in" }
     : { transform: `translateX(${dx}px) rotate(${dx / 22}deg)`, transition: dragging ? "none" : "transform 180ms ease-out" };
 
   return (
+    // Clipped sideways so a card flying off never widens the page, which makes phones jump to the top.
+    <div className="-mx-4 overflow-x-clip px-4">
     <div className="mx-auto w-full max-w-md">
       <div className="relative aspect-[4/5] max-h-[58vh] w-full">
         {next && (
@@ -76,10 +88,11 @@ export function SwipeDeck({ items, actions, onOpen }: { items: Candidate[]; acti
           </div>
         )}
         <article
+          key={top.id}
           className="card absolute inset-0 select-none overflow-hidden shadow-lift"
           style={{ ...style, touchAction: "pan-y" }}
           onPointerDown={(e) => {
-            if (e.button !== 0 || busy || leaving) return;
+            if (e.button !== 0 || busy || gone) return;
             drag.current = { x: e.clientX, y: e.clientY, moved: false };
             swiped.current = false;
           }}
@@ -139,6 +152,7 @@ export function SwipeDeck({ items, actions, onOpen }: { items: Candidate[]; acti
         </button>
       </div>
       <p className="mt-3 text-center text-sm text-stone-600">Swipe right if you&rsquo;re interested, left to pass. Tap the photo for the full profile.<span className="hidden lg:inline"> The arrow keys work too.</span></p>
+    </div>
     </div>
   );
 }

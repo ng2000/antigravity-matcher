@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canTransition, decideSend, strongestInterest } from "../src/lib/interest-rules";
+import { activeInterest, canTransition, decideSend, strongestInterest } from "../src/lib/interest-rules";
 import { calcAge, createMatchScorer } from "../src/lib/matching";
 import { sanitizeCandidateForViewer } from "../src/lib/privacy";
 import { ageProblem, dateSchema, newProfileCode } from "../src/lib/profile-rules";
@@ -42,6 +42,8 @@ test("only the right side can change an interest", () => {
   assert.equal(canTransition("ACCEPTED", "WITHDRAWN", "sender"), true);
   assert.equal(canTransition("ACCEPTED", "DECLINED", "recipient"), true);
   assert.equal(strongestInterest([{ status: "DECLINED" }, { status: "ACCEPTED" }])?.status, "ACCEPTED");
+  assert.equal(activeInterest([{ status: "WITHDRAWN" }]), null);
+  assert.equal(activeInterest([{ status: "WITHDRAWN" }, { status: "PENDING" }])?.status, "PENDING");
 });
 
 const person = { id: "p1", gender: "Female", dateOfBirth: bornYearsAgo(27, -1), heightCm: 163, maritalStatus: "Never Married", religion: "Jain", community: "Marwari", city: "Pune", education: "MBA / PGDM", diet: "Jain", annualIncomeLakhs: 12 };

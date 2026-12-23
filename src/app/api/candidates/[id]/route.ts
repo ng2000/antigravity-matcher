@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { calcAge, computeMatchScore } from "@/lib/matching";
 import { sanitizeCandidateForViewer } from "@/lib/privacy";
-import { strongestInterest } from "@/lib/interest-rules";
+import { activeInterest } from "@/lib/interest-rules";
 import { isBlockedPair } from "@/lib/visibility";
 
 export const runtime = "nodejs";
@@ -52,7 +52,7 @@ export async function GET(
   let hasMutualMatch = false;
   let interest = null;
   if (user.role === "USER" && user.candidate) {
-    const found = strongestInterest(await prisma.interest.findMany({
+    const found = activeInterest(await prisma.interest.findMany({
       where: {
         OR: [
           { fromCandidateId: user.candidate.id, toCandidateId: candidate.id },
