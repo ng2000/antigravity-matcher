@@ -102,16 +102,19 @@ export function Sheet({
   );
 }
 
-const ToastContext = createContext<(message: string) => void>(() => {});
+type ToastAction = { label: string; run: () => void };
+const ToastContext = createContext<(message: string, action?: ToastAction) => void>(() => {});
 export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [message, setMessage] = useState("");
+  const [action, setAction] = useState<ToastAction | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const show = useCallback((text: string) => {
+  const show = useCallback((text: string, next?: ToastAction) => {
     setMessage(text);
+    setAction(next ?? null);
     const el = ref.current;
     // Re-opening the popover lifts it above any dialog opened since.
     if (el && typeof el.showPopover === "function") {
@@ -121,8 +124,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       setMessage("");
+      setAction(null);
       if (el?.matches(":popover-open")) el.hidePopover();
-    }, 4500);
+    }, next ? 7000 : 4500);
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -135,7 +139,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         role="status"
         className="fixed inset-x-4 bottom-24 top-auto m-0 mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-xl border-0 bg-plum px-4 py-3 text-sm font-medium text-white shadow-lift lg:bottom-8"
       >
-        {message}
+        <span className="flex items-center gap-4">
+          {message}
+          {action && (
+            <button type="button" className="-my-1 min-h-[36px] shrink-0 rounded-lg px-2 font-semibold text-marigold-soft underline underline-offset-4" onClick={() => { const run = action.run; clearTimeout(timer.current); setMessage(""); setAction(null); if (ref.current?.matches(":popover-open")) ref.current.hidePopover(); run(); }}>
+              {action.label}
+            </button>
+          )}
+        </span>
       </div>
     </ToastContext.Provider>
   );

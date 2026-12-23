@@ -185,8 +185,19 @@ export function MatchesView({
     onPass: (c) =>
       act(`pass:${c.id}`, async () => {
         await request("/api/passes", { method: "POST", json: { candidateId: c.id } });
+        const at = items.findIndex((x) => x.id === c.id);
         remove(c.id);
-        toast(`${c.fullName} won't be shown again.`);
+        toast(`${c.fullName} won't be shown again.`, {
+          label: "Undo",
+          run: () => {
+            request(`/api/passes?candidateId=${encodeURIComponent(c.id)}`, { method: "DELETE" })
+              .then(() => {
+                setItems((list) => (list.some((x) => x.id === c.id) ? list : [...list.slice(0, Math.max(0, at)), c, ...list.slice(Math.max(0, at))]));
+                setTotal((n) => n + 1);
+              })
+              .catch((err) => toast(messageOf(err)));
+          },
+        });
       }),
     onSave: (c) =>
       act(`save:${c.id}`, async () => {

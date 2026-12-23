@@ -113,6 +113,10 @@ export function SwipeDeck({ items, actions, onOpen }: { items: Candidate[]; acti
             className="relative block h-full w-full"
             aria-label={`Open ${top.fullName}'s profile`}
             onClick={() => { if (swiped.current) { swiped.current = false; return; } onOpen(top.id); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") commit("right");
+              else if (e.key === "ArrowLeft") commit("left");
+            }}
             draggable={false}
           >
             <Face c={top} />
@@ -134,7 +138,7 @@ export function SwipeDeck({ items, actions, onOpen }: { items: Candidate[]; acti
           <Heart className="h-6 w-6" />
         </button>
       </div>
-      <p className="mt-3 text-center text-sm text-stone-600">Swipe right if you&rsquo;re interested, left to pass. Tap the photo for the full profile.</p>
+      <p className="mt-3 text-center text-sm text-stone-600">Swipe right if you&rsquo;re interested, left to pass. Tap the photo for the full profile.<span className="hidden lg:inline"> The arrow keys work too.</span></p>
     </div>
   );
 }
