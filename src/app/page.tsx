@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
+import { AuthNavigation } from "@/components/AuthNavigation";
 import {
   HeartHandshake,
   Sparkles,
@@ -32,14 +32,7 @@ export default async function HomePage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <Link href="/login" className="btn-secondary py-2 text-xs">
-              Sign In
-            </Link>
-            <Link href="/login?mode=register" className="btn-primary py-2 text-xs">
-              Get Started
-            </Link>
-          </div>
+          <AuthNavigation />
         </div>
       </header>
 

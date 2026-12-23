@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser, logAudit } from "@/lib/auth";
+
+export const runtime = "nodejs";
+
+const profileSchema = z.object({
+  businessName: z.string().trim().min(2).max(120),
+  licenseNumber: z.string().trim().max(100).nullable(),
+  city: z.string().trim().min(1).max(100),
+  state: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(2000).nullable(),
+  contactPhone: z.string().trim().min(6).max(24),
+  contactEmail: z.string().trim().email().max(254),
+});
+
+export async function PATCH(req: Request) {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "BUREAU" || !user.bureau) {
+    return NextResponse.json({ error: "Only marriage bureaus can edit their business profile." }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const parsed = profileSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid bureau profile details." },
+      { status: 400 }
+    );
+  }
+
+  const profile = await prisma.bureauProfile.update({
+    where: { id: user.bureau.id },
+    data: parsed.data,
+  });
+
+  await logAudit({
+    actorUserId: user.id,
+    actorRole: "BUREAU",
+    action: "BUREAU_PROFILE_UPDATED",
+    entityType: "BureauProfile",
+    entityId: profile.id,
+    summary: `${profile.businessName} updated business profile details.`,
+  });
+
+  return NextResponse.json({ profile });
+}

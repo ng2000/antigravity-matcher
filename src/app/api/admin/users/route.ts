@@ -33,6 +33,9 @@ const createUserSchema = z.object({
   profession: z.string().trim().max(120).optional(),
   education: z.string().trim().max(120).optional(),
   businessName: z.string().trim().max(120).optional(),
+  licenseNumber: z.string().trim().max(100).optional(),
+  description: z.string().trim().max(2000).optional(),
+  planTier: z.enum(["STARTER", "AGENCY_PRO"]).optional(),
 }).superRefine((data, ctx) => {
   if (data.role === "USER" && (!data.gender || !data.dateOfBirth || !data.city || !data.religion || !data.community)) {
     ctx.addIssue({ code: "custom", message: "Complete the member profile details." });
@@ -105,7 +108,10 @@ export async function GET(req: Request) {
           city: true,
           state: true,
           contactPhone: true,
+          contactEmail: true,
+          description: true,
           approvalStatus: true,
+          planTier: true,
         },
       },
     },
@@ -206,12 +212,14 @@ export async function POST(req: Request) {
           data: {
             userId: created.id,
             businessName: data.businessName || `${data.fullName} Matchmakers`,
+            licenseNumber: data.licenseNumber || null,
             city: data.city!,
             state: data.state!,
+            description: data.description || null,
             contactPhone: data.phone!,
             contactEmail: email,
             approvalStatus: "PENDING",
-            planTier: "STARTER",
+            planTier: data.planTier || "STARTER",
           },
         });
       }
@@ -262,7 +270,10 @@ export async function POST(req: Request) {
             city: true,
             state: true,
             contactPhone: true,
+            contactEmail: true,
+            description: true,
             approvalStatus: true,
+            planTier: true,
           },
         },
       },

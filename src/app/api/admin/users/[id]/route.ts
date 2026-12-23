@@ -40,6 +40,8 @@ const schema = z.object({
     city: z.string().trim().min(1).max(100).optional(),
     state: z.string().trim().min(1).max(100).optional(),
     contactPhone: z.string().trim().min(6).max(24).optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    planTier: z.enum(["STARTER", "AGENCY_PRO"]).optional(),
   }).partial().optional(),
 }).refine((data) => Object.keys(data).length > 0, "Provide at least one field to update.");
 
@@ -151,7 +153,10 @@ export async function PATCH(req: Request, context: { params: { id: string } }) {
               city: true,
               state: true,
               contactPhone: true,
+              contactEmail: true,
+              description: true,
               approvalStatus: true,
+              planTier: true,
             },
           },
         },

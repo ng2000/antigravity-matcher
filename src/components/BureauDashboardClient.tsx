@@ -16,10 +16,12 @@ import {
   StickyNote,
   Building2,
   Loader2,
+  Pencil,
 } from "lucide-react";
 import { AvatarBadge } from "./AvatarBadge";
 import { BiodataCandidate, BiodataModal } from "./BiodataModal";
 import { PhotoGallery } from "./PhotoGallery";
+import { ProfilePhotosManager } from "./ProfilePhotosManager";
 import {
   CITIES,
   COMMUNITIES,
@@ -46,12 +48,17 @@ interface Preset {
   gender: string | null;
   minAge: number;
   maxAge: number;
+  minHeightCm: number;
+  maxHeightCm: number;
   minIncomeLakhs: number;
   religions: string;
   communities: string;
   cities: string;
+  maritalStatuses: string;
+  educations: string;
   diets: string;
   mustHaveReligion: boolean;
+  mustHaveLocation: boolean;
 }
 
 interface PipelineNote {
@@ -92,6 +99,9 @@ export function BureauDashboardClient({
     licenseNumber: string | null;
     approvalStatus: string;
     planTier: string;
+    description: string | null;
+    contactPhone: string;
+    contactEmail: string;
   };
 }) {
   const [tab, setTab] = useState<"directory" | "clients" | "presets" | "pipeline">("directory");
@@ -132,7 +142,20 @@ export function BureauDashboardClient({
   const [noteStage, setNoteStage] = useState("SHORTLISTED");
   const [noteText, setNoteText] = useState("");
   const [showAddClient, setShowAddClient] = useState(false);
+  const [editingClientId, setEditingClientId] = useState<string | null>(null);
   const [showAddPreset, setShowAddPreset] = useState(false);
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+  const [showBureauProfile, setShowBureauProfile] = useState(false);
+  const [bureauProfileDraft, setBureauProfileDraft] = useState({
+    businessName: bureau.businessName,
+    licenseNumber: bureau.licenseNumber || "",
+    city: bureau.city,
+    state: bureau.state,
+    description: bureau.description || "",
+    contactPhone: bureau.contactPhone || "",
+    contactEmail: bureau.contactEmail || "",
+  });
+  const [savingBureauProfile, setSavingBureauProfile] = useState(false);
 
   // New Client Form
   const [clientForm, setClientForm] = useState({
@@ -146,16 +169,27 @@ export function BureauDashboardClient({
     motherTongue: "Hindi",
     city: "Delhi NCR",
     state: "Delhi",
+    country: "India",
     education: "MBA / PGDM",
     college: "",
     profession: "",
     company: "",
     annualIncomeLakhs: 20,
+    familyType: "Nuclear",
+    familyValues: "Moderate",
     diet: "Vegetarian",
     fatherOccupation: "",
     motherOccupation: "",
+    siblingsCount: 1,
+    drinking: "No",
+    smoking: "No",
+    hobbies: "",
     contactPhone: "",
+    contactEmail: "",
     about: "",
+    visibleToBureaus: true,
+    blurPhotos: false,
+    hideContactInfo: true,
   });
 
   // New Preset Form
@@ -165,11 +199,17 @@ export function BureauDashboardClient({
     gender: "Female" as "Male" | "Female" | "Any",
     minAge: 24,
     maxAge: 31,
+    minHeightCm: 150,
+    maxHeightCm: 195,
     minIncomeLakhs: 15,
     religions: ["Hindu"] as string[],
+    communities: [] as string[],
     cities: ["Delhi NCR"] as string[],
+    maritalStatuses: ["Never Married"] as string[],
+    educations: [] as string[],
     diets: ["Vegetarian"] as string[],
     mustHaveReligion: false,
+    mustHaveLocation: false,
   });
 
   function showToast(msg: string) {
@@ -339,7 +379,7 @@ export function BureauDashboardClient({
       body: JSON.stringify({
         fromCandidateId: introFromId,
         toCandidateId: introTarget.id,
-        note: introNote.trim() || `Introduced by ${bureau.businessName}.`,
+        note: introNote.trim() || `Introduced by ${bureauProfileDraft.businessName}.`,
       }),
     });
     const data = await res.json();
@@ -356,20 +396,35 @@ export function BureauDashboardClient({
   async function handleCreateClient(e: React.FormEvent) {
     e.preventDefault();
     const res = await fetch("/api/candidates", {
-      method: "POST",
+      method: editingClientId ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...clientForm,
         heightCm: Number(clientForm.heightCm),
         annualIncomeLakhs: Number(clientForm.annualIncomeLakhs),
+        siblingsCount: Number(clientForm.siblingsCount),
+        hobbies: clientForm.hobbies.split(",").map((hobby) => hobby.trim()).filter(Boolean),
+        ...(editingClientId
+          ? {
+              id: editingClientId,
+              college: clientForm.college || null,
+              company: clientForm.company || null,
+              fatherOccupation: clientForm.fatherOccupation || null,
+              motherOccupation: clientForm.motherOccupation || null,
+              contactPhone: clientForm.contactPhone || null,
+              contactEmail: clientForm.contactEmail || null,
+            }
+          : {}),
       }),
     });
     const data = await res.json();
     if (res.ok) {
-      showToast(`Added client ${data.candidate.fullName}`);
+      showToast(`${editingClientId ? "Updated" : "Added"} client ${data.candidate.fullName}`);
       setShowAddClient(false);
-      loadMyClients();
-      loadDirectory();
+      if (!editingClientId) resetClientForm();
+      setEditingClientId(null);
+      void loadMyClients();
+      void loadDirectory();
     } else {
       showToast(data.error || "Could not create client.");
     }
@@ -384,25 +439,70 @@ export function BureauDashboardClient({
         ...presetForm,
         minAge: Number(presetForm.minAge),
         maxAge: Number(presetForm.maxAge),
+        minHeightCm: Number(presetForm.minHeightCm),
+        maxHeightCm: Number(presetForm.maxHeightCm),
         minIncomeLakhs: Number(presetForm.minIncomeLakhs),
+        ...(editingPresetId ? { id: editingPresetId } : {}),
       }),
     });
     if (res.ok) {
-      showToast("Saved preference preset");
+      showToast(`Preference preset ${editingPresetId ? "updated" : "saved"}`);
       setShowAddPreset(false);
+      setEditingPresetId(null);
       setPresetForm({
         label: "",
         forClientName: "",
         gender: "Female",
         minAge: 24,
         maxAge: 31,
+        minHeightCm: 150,
+        maxHeightCm: 195,
         minIncomeLakhs: 15,
         religions: ["Hindu"],
+        communities: [],
         cities: ["Delhi NCR"],
+        maritalStatuses: ["Never Married"],
+        educations: [],
         diets: ["Vegetarian"],
         mustHaveReligion: false,
+        mustHaveLocation: false,
       });
       loadPresets();
+    }
+  }
+
+  async function handleSaveBureauProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (savingBureauProfile) return;
+    setSavingBureauProfile(true);
+    try {
+      const res = await fetch("/api/bureau/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...bureauProfileDraft,
+          licenseNumber: bureauProfileDraft.licenseNumber || null,
+          description: bureauProfileDraft.description || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save bureau profile.");
+      setBureauProfileDraft({
+        ...bureauProfileDraft,
+        businessName: data.profile.businessName,
+        licenseNumber: data.profile.licenseNumber || "",
+        city: data.profile.city,
+        state: data.profile.state,
+        description: data.profile.description || "",
+        contactPhone: data.profile.contactPhone,
+        contactEmail: data.profile.contactEmail,
+      });
+      showToast("Bureau profile saved.");
+      setShowBureauProfile(false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not save bureau profile.");
+    } finally {
+      setSavingBureauProfile(false);
     }
   }
 
@@ -416,9 +516,111 @@ export function BureauDashboardClient({
     return PIPELINE_STAGES.find((s) => s.key === stageKey) ?? PIPELINE_STAGES[0];
   }
 
-  function toggleChip(list: string[], value: string, key: "religions" | "cities" | "diets") {
+  function toggleChip(
+    list: string[],
+    value: string,
+    key: "religions" | "communities" | "cities" | "maritalStatuses" | "educations" | "diets"
+  ) {
     const next = list.includes(value) ? list.filter((i) => i !== value) : [...list, value];
     setPresetForm((prev) => ({ ...prev, [key]: next }));
+  }
+
+  function openClientEditor(client: BureauCandidate) {
+    setEditingClientId(client.id);
+    setClientForm({
+      fullName: client.fullName,
+      gender: client.gender as "Male" | "Female",
+      dateOfBirth: client.dateOfBirth,
+      heightCm: client.heightCm,
+      maritalStatus: client.maritalStatus,
+      religion: client.religion,
+      community: client.community,
+      motherTongue: client.motherTongue,
+      city: client.city,
+      state: client.state,
+      country: client.country || "India",
+      education: client.education,
+      college: client.college || "",
+      profession: client.profession,
+      company: client.company || "",
+      annualIncomeLakhs: client.annualIncomeLakhs,
+      familyType: client.familyType,
+      familyValues: client.familyValues,
+      diet: client.diet,
+      fatherOccupation: client.fatherOccupation || "",
+      motherOccupation: client.motherOccupation || "",
+      siblingsCount: client.siblingsCount,
+      drinking: client.drinking,
+      smoking: client.smoking,
+      hobbies: safeJsonArray(client.hobbies).join(", "),
+      contactPhone: client.contactPhone || "",
+      contactEmail: client.contactEmail || "",
+      about: client.about,
+      visibleToBureaus: client.visibleToBureaus ?? true,
+      blurPhotos: client.blurPhotos,
+      hideContactInfo: client.hideContactInfo ?? true,
+    });
+    setShowAddClient(true);
+    setTab("clients");
+  }
+
+  function resetClientForm() {
+    setClientForm({
+      fullName: "",
+      gender: "Female",
+      dateOfBirth: "1998-06-15",
+      heightCm: 163,
+      maritalStatus: "Never Married",
+      religion: "Hindu",
+      community: "Punjabi",
+      motherTongue: "Hindi",
+      city: "Delhi NCR",
+      state: "Delhi",
+      country: "India",
+      education: "MBA / PGDM",
+      college: "",
+      profession: "",
+      company: "",
+      annualIncomeLakhs: 20,
+      familyType: "Nuclear",
+      familyValues: "Moderate",
+      diet: "Vegetarian",
+      fatherOccupation: "",
+      motherOccupation: "",
+      siblingsCount: 1,
+      drinking: "No",
+      smoking: "No",
+      hobbies: "",
+      contactPhone: "",
+      contactEmail: "",
+      about: "",
+      visibleToBureaus: true,
+      blurPhotos: false,
+      hideContactInfo: true,
+    });
+  }
+
+  function openPresetEditor(preset: Preset) {
+    setEditingPresetId(preset.id);
+    setPresetForm({
+      label: preset.label,
+      forClientName: preset.forClientName || "",
+      gender: (preset.gender || "Any") as "Male" | "Female" | "Any",
+      minAge: preset.minAge,
+      maxAge: preset.maxAge,
+      minHeightCm: preset.minHeightCm,
+      maxHeightCm: preset.maxHeightCm,
+      minIncomeLakhs: preset.minIncomeLakhs,
+      religions: safeJsonArray(preset.religions),
+      communities: safeJsonArray(preset.communities),
+      cities: safeJsonArray(preset.cities),
+      maritalStatuses: safeJsonArray(preset.maritalStatuses),
+      educations: safeJsonArray(preset.educations),
+      diets: safeJsonArray(preset.diets),
+      mustHaveReligion: preset.mustHaveReligion,
+      mustHaveLocation: preset.mustHaveLocation,
+    });
+    setShowAddPreset(true);
   }
 
   const tabs = [
@@ -444,7 +646,16 @@ export function BureauDashboardClient({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-serif text-xl font-bold text-stone-900">{bureau.businessName}</h1>
+              <h1 className="font-serif text-xl font-bold text-stone-900">{bureauProfileDraft.businessName}</h1>
+              <button
+                type="button"
+                onClick={() => setShowBureauProfile((current) => !current)}
+                className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-50"
+                aria-label="Edit bureau profile"
+                title="Edit bureau profile"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                   bureau.approvalStatus === "APPROVED"
@@ -456,7 +667,7 @@ export function BureauDashboardClient({
               </span>
             </div>
             <p className="text-xs text-stone-500">
-              {bureau.city}, {bureau.state} • License: {bureau.licenseNumber || "Pending"} • Plan:{" "}
+              {bureauProfileDraft.city}, {bureauProfileDraft.state} • License: {bureauProfileDraft.licenseNumber || "Pending"} • Plan:{" "}
               {bureau.planTier.replace("_", " ")}
             </p>
           </div>
@@ -474,6 +685,28 @@ export function BureauDashboardClient({
           <div className="text-2xl font-bold text-amber-900">{intros.length}</div>
         </div>
       </div>
+
+      {showBureauProfile && (
+        <form onSubmit={handleSaveBureauProfile} className="card space-y-4 p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-lg font-bold text-stone-900">Bureau Business Profile</h2>
+            <button type="button" className="text-xs font-semibold text-stone-500" onClick={() => setShowBureauProfile(false)}>Close</button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="label">Business Name<input required minLength={2} maxLength={120} className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.businessName} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, businessName: e.target.value })} /></label>
+            <label className="label">License / Registration Number<input maxLength={100} className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.licenseNumber} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, licenseNumber: e.target.value })} /></label>
+            <label className="label">City<input required className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.city} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, city: e.target.value })} /></label>
+            <label className="label">State<input required className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.state} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, state: e.target.value })} /></label>
+            <label className="label">Contact Phone<input required type="tel" className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.contactPhone} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, contactPhone: e.target.value })} /></label>
+            <label className="label">Contact Email<input required type="email" className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.contactEmail} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, contactEmail: e.target.value })} /></label>
+          </div>
+          <label className="label">Business Description<textarea maxLength={2000} rows={3} className="input mt-1 normal-case tracking-normal" value={bureauProfileDraft.description} onChange={(e) => setBureauProfileDraft({ ...bureauProfileDraft, description: e.target.value })} /></label>
+          <button type="submit" disabled={savingBureauProfile} aria-busy={savingBureauProfile} className="btn-primary">
+            {savingBureauProfile && <Loader2 className="h-4 w-4 animate-spin" />}
+            {savingBureauProfile ? "Saving..." : "Save Bureau Profile"}
+          </button>
+        </form>
+      )}
 
       {bureauPending && (
         <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
@@ -508,6 +741,8 @@ export function BureauDashboardClient({
         </div>
         <button
           onClick={() => {
+            setEditingClientId(null);
+            resetClientForm();
             setShowAddClient(true);
             setTab("clients");
           }}
@@ -794,71 +1029,61 @@ export function BureauDashboardClient({
             <form onSubmit={handleCreateClient} className="card space-y-4 border-amber-200 p-6">
               <div className="flex items-center justify-between">
                 <h2 className="font-serif text-lg font-bold text-stone-900">
-                  Add Offline / Bureau-Managed Client
+                  {editingClientId ? "Edit Client Profile" : "Add Offline / Bureau-Managed Client"}
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setShowAddClient(false)}
+                  onClick={() => { setShowAddClient(false); setEditingClientId(null); resetClientForm(); }}
                   className="text-xs font-semibold text-stone-500 hover:text-stone-900"
                 >
                   Close
                 </button>
               </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="label">Full Name</label>
-                  <input className="input" required value={clientForm.fullName} onChange={(e) => setClientForm({ ...clientForm, fullName: e.target.value })} />
-                </div>
-                <div>
-                  <label className="label">Gender</label>
-                  <select className="input" value={clientForm.gender} onChange={(e) => setClientForm({ ...clientForm, gender: e.target.value as "Male" | "Female" })}>
-                    <option value="Female">Female</option>
-                    <option value="Male">Male</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Date of Birth</label>
-                  <input type="date" className="input" required value={clientForm.dateOfBirth} onChange={(e) => setClientForm({ ...clientForm, dateOfBirth: e.target.value })} />
-                </div>
-                <div>
-                  <label className="label">Religion</label>
-                  <select className="input" value={clientForm.religion} onChange={(e) => setClientForm({ ...clientForm, religion: e.target.value })}>
-                    {RELIGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Community</label>
-                  <select className="input" value={clientForm.community} onChange={(e) => setClientForm({ ...clientForm, community: e.target.value })}>
-                    {COMMUNITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="label">City</label>
-                  <select className="input" value={clientForm.city} onChange={(e) => setClientForm({ ...clientForm, city: e.target.value })}>
-                    {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Education</label>
-                  <select className="input" value={clientForm.education} onChange={(e) => setClientForm({ ...clientForm, education: e.target.value })}>
-                    {EDUCATIONS.map((ed) => <option key={ed} value={ed}>{ed}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Profession</label>
-                  <input className="input" required value={clientForm.profession} onChange={(e) => setClientForm({ ...clientForm, profession: e.target.value })} placeholder="e.g., Architect" />
-                </div>
-                <div>
-                  <label className="label">Annual Income (LPA)</label>
-                  <input type="number" className="input" value={clientForm.annualIncomeLakhs} onChange={(e) => setClientForm({ ...clientForm, annualIncomeLakhs: Number(e.target.value) })} />
-                </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="label">Full Name<input className="input mt-1 normal-case tracking-normal" required value={clientForm.fullName} onChange={(e) => setClientForm({ ...clientForm, fullName: e.target.value })} /></label>
+                <label className="label">Gender<select className="input mt-1 normal-case tracking-normal" value={clientForm.gender} onChange={(e) => setClientForm({ ...clientForm, gender: e.target.value as "Male" | "Female" })}><option>Female</option><option>Male</option></select></label>
+                <label className="label">Date of Birth<input type="date" className="input mt-1 normal-case tracking-normal" required value={clientForm.dateOfBirth} onChange={(e) => setClientForm({ ...clientForm, dateOfBirth: e.target.value })} /></label>
+                <label className="label">Height (cm)<input type="number" min={120} max={220} className="input mt-1 normal-case tracking-normal" value={clientForm.heightCm} onChange={(e) => setClientForm({ ...clientForm, heightCm: Number(e.target.value) })} /></label>
+                <label className="label">Marital Status<select className="input mt-1 normal-case tracking-normal" value={clientForm.maritalStatus} onChange={(e) => setClientForm({ ...clientForm, maritalStatus: e.target.value })}>{MARITAL_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>
+                <label className="label">Religion<input className="input mt-1 normal-case tracking-normal" required value={clientForm.religion} onChange={(e) => setClientForm({ ...clientForm, religion: e.target.value })} /></label>
+                <label className="label">Community<input className="input mt-1 normal-case tracking-normal" required value={clientForm.community} onChange={(e) => setClientForm({ ...clientForm, community: e.target.value })} /></label>
+                <label className="label">Mother Tongue<input className="input mt-1 normal-case tracking-normal" value={clientForm.motherTongue} onChange={(e) => setClientForm({ ...clientForm, motherTongue: e.target.value })} /></label>
+                <label className="label">City<input className="input mt-1 normal-case tracking-normal" required value={clientForm.city} onChange={(e) => setClientForm({ ...clientForm, city: e.target.value })} /></label>
+                <label className="label">State<input className="input mt-1 normal-case tracking-normal" value={clientForm.state} onChange={(e) => setClientForm({ ...clientForm, state: e.target.value })} /></label>
+                <label className="label">Country<input className="input mt-1 normal-case tracking-normal" value={clientForm.country} onChange={(e) => setClientForm({ ...clientForm, country: e.target.value })} /></label>
+                <label className="label">Education<input className="input mt-1 normal-case tracking-normal" required value={clientForm.education} onChange={(e) => setClientForm({ ...clientForm, education: e.target.value })} /></label>
+                <label className="label">College / Institution<input className="input mt-1 normal-case tracking-normal" value={clientForm.college} onChange={(e) => setClientForm({ ...clientForm, college: e.target.value })} /></label>
+                <label className="label">Profession<input className="input mt-1 normal-case tracking-normal" required value={clientForm.profession} onChange={(e) => setClientForm({ ...clientForm, profession: e.target.value })} /></label>
+                <label className="label">Company<input className="input mt-1 normal-case tracking-normal" value={clientForm.company} onChange={(e) => setClientForm({ ...clientForm, company: e.target.value })} /></label>
+                <label className="label">Annual Income (LPA)<input type="number" min={0} className="input mt-1 normal-case tracking-normal" value={clientForm.annualIncomeLakhs} onChange={(e) => setClientForm({ ...clientForm, annualIncomeLakhs: Number(e.target.value) })} /></label>
+                <label className="label">Family Type<select className="input mt-1 normal-case tracking-normal" value={clientForm.familyType} onChange={(e) => setClientForm({ ...clientForm, familyType: e.target.value })}><option>Nuclear</option><option>Joint</option></select></label>
+                <label className="label">Family Values<select className="input mt-1 normal-case tracking-normal" value={clientForm.familyValues} onChange={(e) => setClientForm({ ...clientForm, familyValues: e.target.value })}><option>Traditional</option><option>Moderate</option><option>Liberal</option></select></label>
+                <label className="label">Father&apos;s Occupation<input className="input mt-1 normal-case tracking-normal" value={clientForm.fatherOccupation} onChange={(e) => setClientForm({ ...clientForm, fatherOccupation: e.target.value })} /></label>
+                <label className="label">Mother&apos;s Occupation<input className="input mt-1 normal-case tracking-normal" value={clientForm.motherOccupation} onChange={(e) => setClientForm({ ...clientForm, motherOccupation: e.target.value })} /></label>
+                <label className="label">Number of Siblings<input type="number" min={0} max={20} className="input mt-1 normal-case tracking-normal" value={clientForm.siblingsCount} onChange={(e) => setClientForm({ ...clientForm, siblingsCount: Number(e.target.value) })} /></label>
+                <label className="label">Diet<select className="input mt-1 normal-case tracking-normal" value={clientForm.diet} onChange={(e) => setClientForm({ ...clientForm, diet: e.target.value })}>{DIETS.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <label className="label">Drinking<select className="input mt-1 normal-case tracking-normal" value={clientForm.drinking} onChange={(e) => setClientForm({ ...clientForm, drinking: e.target.value })}><option>No</option><option>Occasionally</option><option>Yes</option></select></label>
+                <label className="label">Smoking<select className="input mt-1 normal-case tracking-normal" value={clientForm.smoking} onChange={(e) => setClientForm({ ...clientForm, smoking: e.target.value })}><option>No</option><option>Occasionally</option><option>Yes</option></select></label>
+                <label className="label">Contact Phone<input className="input mt-1 normal-case tracking-normal" type="tel" value={clientForm.contactPhone} onChange={(e) => setClientForm({ ...clientForm, contactPhone: e.target.value })} /></label>
+                <label className="label">Contact Email<input className="input mt-1 normal-case tracking-normal" type="email" value={clientForm.contactEmail} onChange={(e) => setClientForm({ ...clientForm, contactEmail: e.target.value })} /></label>
+                <label className="label sm:col-span-2 lg:col-span-3">Hobbies (comma-separated)<input className="input mt-1 normal-case tracking-normal" value={clientForm.hobbies} onChange={(e) => setClientForm({ ...clientForm, hobbies: e.target.value })} /></label>
               </div>
-              <div>
-                <label className="label">About Candidate &amp; Family Summary</label>
-                <textarea rows={3} required className="input" value={clientForm.about} onChange={(e) => setClientForm({ ...clientForm, about: e.target.value })} placeholder="Brief profile summary for prospective families..." />
+              <label className="label">About Candidate &amp; Family Summary
+                <textarea rows={3} required maxLength={5000} className="input mt-1 normal-case tracking-normal" value={clientForm.about} onChange={(e) => setClientForm({ ...clientForm, about: e.target.value })} placeholder="Brief profile summary for prospective families..." />
+              </label>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={clientForm.visibleToBureaus} onChange={(e) => setClientForm({ ...clientForm, visibleToBureaus: e.target.checked })} /> Visible to other bureaus</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={clientForm.blurPhotos} onChange={(e) => setClientForm({ ...clientForm, blurPhotos: e.target.checked })} /> Blur photos</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={clientForm.hideContactInfo} onChange={(e) => setClientForm({ ...clientForm, hideContactInfo: e.target.checked })} /> Hide contact details</label>
               </div>
+              {editingClientId && (
+                <ProfilePhotosManager
+                  name={clientForm.fullName}
+                  candidateId={editingClientId}
+                />
+              )}
               <button type="submit" className="btn-primary">
-                Save Client Profile
+                {editingClientId ? "Save Client Changes" : "Save Client Profile"}
               </button>
             </form>
           )}
@@ -882,6 +1107,9 @@ export function BureauDashboardClient({
                   </div>
                 </div>
                 <div className="mt-4 flex gap-2 border-t border-stone-100 pt-3">
+                  <button onClick={() => openClientEditor(c)} className="btn-secondary flex-1 py-2 text-xs">
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </button>
                   <button onClick={() => setBiodataTarget(c)} className="btn-secondary flex-1 py-2 text-xs">
                     <FileText className="h-3.5 w-3.5" /> Biodata PDF
                   </button>
@@ -909,14 +1137,20 @@ export function BureauDashboardClient({
             <p className="text-sm text-stone-600">
               Save reusable partner-preference profiles for your clients, then score the entire directory in one click.
             </p>
-            <button onClick={() => setShowAddPreset(!showAddPreset)} className="btn-primary py-2 text-xs">
-              <Plus className="h-4 w-4" /> New Preset
+            <button
+              onClick={() => {
+                if (showAddPreset) setEditingPresetId(null);
+                setShowAddPreset((current) => !current);
+              }}
+              className="btn-primary py-2 text-xs"
+            >
+              <Plus className="h-4 w-4" /> {showAddPreset ? "Close Form" : "New Preset"}
             </button>
           </div>
 
           {showAddPreset && (
             <form onSubmit={handleSavePreset} className="card space-y-4 border-amber-200 p-6">
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="sm:col-span-2">
                   <label className="label">Preset Name</label>
                   <input className="input" required value={presetForm.label} onChange={(e) => setPresetForm({ ...presetForm, label: e.target.value })} placeholder="e.g., Mumbai Jain Bride Preferences" />
@@ -940,6 +1174,14 @@ export function BureauDashboardClient({
                 <div>
                   <label className="label">Max Age</label>
                   <input type="number" className="input" value={presetForm.maxAge} onChange={(e) => setPresetForm({ ...presetForm, maxAge: Number(e.target.value) })} />
+                </div>
+                <div>
+                  <label className="label">Min Height (cm)</label>
+                  <input type="number" min={120} max={220} className="input" value={presetForm.minHeightCm} onChange={(e) => setPresetForm({ ...presetForm, minHeightCm: Number(e.target.value) })} />
+                </div>
+                <div>
+                  <label className="label">Max Height (cm)</label>
+                  <input type="number" min={120} max={220} className="input" value={presetForm.maxHeightCm} onChange={(e) => setPresetForm({ ...presetForm, maxHeightCm: Number(e.target.value) })} />
                 </div>
                 <div>
                   <label className="label">Min Income (LPA)</label>
@@ -980,7 +1222,38 @@ export function BureauDashboardClient({
                   ))}
                 </div>
               </div>
-              <button type="submit" className="btn-primary">Save Preset</button>
+              {([
+                { label: "Communities", options: COMMUNITIES, key: "communities" },
+                { label: "Marital Statuses", options: MARITAL_STATUSES, key: "maritalStatuses" },
+                { label: "Education", options: EDUCATIONS, key: "educations" },
+                { label: "Diets", options: DIETS, key: "diets" },
+              ] as const).map(({ label, options, key }) => (
+                <div key={key}>
+                  <label className="label">Preferred {label}</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {options.map((option) => (
+                      <button
+                        type="button"
+                        key={option}
+                        aria-pressed={presetForm[key].includes(option)}
+                        onClick={() => toggleChip(presetForm[key], option, key)}
+                        className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                          presetForm[key].includes(option) ? "bg-amber-700 text-white" : "bg-stone-100 text-stone-700"
+                        }`}
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={presetForm.mustHaveReligion} onChange={(e) => setPresetForm({ ...presetForm, mustHaveReligion: e.target.checked })} /> Religion is required</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={presetForm.mustHaveLocation} onChange={(e) => setPresetForm({ ...presetForm, mustHaveLocation: e.target.checked })} /> City is required</label>
+              </div>
+              <button type="submit" className="btn-primary">
+                {editingPresetId ? "Update Preset" : "Save Preset"}
+              </button>
             </form>
           )}
 
@@ -995,13 +1268,24 @@ export function BureauDashboardClient({
                         <p className="text-xs font-medium text-amber-800">For: {p.forClientName}</p>
                       )}
                     </div>
-                    <button
-                      onClick={() => handleDeletePreset(p.id)}
-                      className="rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600"
-                      title="Delete Preset"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => openPresetEditor(p)}
+                        className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100"
+                        title="Edit Preset"
+                        aria-label={`Edit ${p.label}`}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDeletePreset(p.id)}
+                        className="rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Delete Preset"
+                        aria-label={`Delete ${p.label}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5 text-xs text-stone-600">
                     <span className="rounded-full bg-stone-100 px-2.5 py-0.5">{p.gender || "Any"}</span>
@@ -1112,7 +1396,7 @@ export function BureauDashboardClient({
       {biodataTarget && (
         <BiodataModal
           candidate={biodataTarget}
-          bureauBranding={bureau.businessName}
+          bureauBranding={bureauProfileDraft.businessName}
           onClose={() => setBiodataTarget(null)}
         />
       )}
@@ -1175,7 +1459,7 @@ export function BureauDashboardClient({
                 className="input"
                 value={introNote}
                 onChange={(e) => setIntroNote(e.target.value)}
-                placeholder={`Introduced by ${bureau.businessName} on behalf of the family...`}
+                placeholder={`Introduced by ${bureauProfileDraft.businessName} on behalf of the family...`}
               />
             </div>
             <div className="flex justify-end gap-2">

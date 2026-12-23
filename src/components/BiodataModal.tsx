@@ -18,6 +18,7 @@ export interface BiodataCandidate {
   motherTongue: string;
   city: string;
   state: string;
+  country?: string;
   education: string;
   college?: string | null;
   profession: string;
@@ -35,6 +36,8 @@ export interface BiodataCandidate {
   hobbies: string;
   avatarTone: string;
   blurPhotos: boolean;
+  visibleToBureaus?: boolean;
+  hideContactInfo?: boolean;
   photos?: PhotoReference[];
   verificationStatus: string;
   managedByLabel: string;

@@ -29,6 +29,9 @@ export default async function BureauPage() {
             licenseNumber: user.bureau.licenseNumber,
             approvalStatus: user.bureau.approvalStatus,
             planTier: user.bureau.planTier,
+            description: user.bureau.description,
+            contactPhone: user.bureau.contactPhone,
+            contactEmail: user.bureau.contactEmail,
           }}
         />
       </main>

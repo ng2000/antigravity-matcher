@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { canManageCandidatePhotos } from "@/lib/candidate-photo-access";
 
 export const runtime = "nodejs";
 
@@ -15,10 +16,6 @@ export async function PATCH(
   context: { params: { id: string } }
 ) {
   const user = await getCurrentUser();
-  if (!user?.candidate || user.role !== "USER") {
-    return NextResponse.json({ error: "Only profile owners can manage photos." }, { status: 403 });
-  }
-
   const parsed = orderSchema.safeParse(await request.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid photo order." }, { status: 400 });
@@ -28,8 +25,17 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid photo order." }, { status: 400 });
   }
 
+  const targetPhoto = await prisma.candidatePhoto.findUnique({
+    where: { id: context.params.id },
+    select: { candidateId: true },
+  });
+  if (!targetPhoto) return NextResponse.json({ error: "Photo not found." }, { status: 404 });
+  if (!user || !(await canManageCandidatePhotos(user, targetPhoto.candidateId))) {
+    return NextResponse.json({ error: "You cannot manage photos for this profile." }, { status: 403 });
+  }
+
   const current = await prisma.candidatePhoto.findMany({
-    where: { candidateId: user.candidate.id },
+    where: { candidateId: targetPhoto.candidateId },
     select: { id: true },
   });
   const currentIds = new Set(current.map((photo) => photo.id));
@@ -57,15 +63,14 @@ export async function DELETE(
   context: { params: { id: string } }
 ) {
   const user = await getCurrentUser();
-  if (!user?.candidate || user.role !== "USER") {
-    return NextResponse.json({ error: "Only profile owners can delete photos." }, { status: 403 });
-  }
-
-  const photo = await prisma.candidatePhoto.findFirst({
-    where: { id: context.params.id, candidateId: user.candidate.id },
+  const photo = await prisma.candidatePhoto.findUnique({
+    where: { id: context.params.id },
   });
   if (!photo) {
     return NextResponse.json({ error: "Photo not found." }, { status: 404 });
+  }
+  if (!user || !(await canManageCandidatePhotos(user, photo.candidateId))) {
+    return NextResponse.json({ error: "You cannot manage photos for this profile." }, { status: 403 });
   }
 
   try {
@@ -79,7 +84,7 @@ export async function DELETE(
   }
 
   const remaining = await prisma.candidatePhoto.findMany({
-    where: { candidateId: user.candidate.id, id: { not: photo.id } },
+    where: { candidateId: photo.candidateId, id: { not: photo.id } },
     select: { id: true },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });
@@ -100,7 +105,7 @@ export async function DELETE(
     action: "PROFILE_PHOTO_DELETED",
     entityType: "CandidatePhoto",
     entityId: photo.id,
-    summary: `Deleted a profile photo for ${user.candidate.fullName} (${user.candidate.profileCode}).`,
+    summary: `Deleted a profile photo for candidate ${photo.candidateId}.`,
   });
 
   return NextResponse.json({ ok: true });

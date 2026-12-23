@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { HeartHandshake, ArrowLeft, User, Building2, Loader2 } from "lucide-react";
@@ -8,6 +8,7 @@ import { CITIES, RELIGIONS } from "@/lib/constants";
 
 function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
   const router = useRouter();
+  const [isNavigating, startTransition] = useTransition();
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [role, setRole] = useState<"USER" | "BUREAU">("USER");
   const [fullName, setFullName] = useState("");
@@ -21,6 +22,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
   const [licenseNumber, setLicenseNumber] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const isBusy = submitting || isNavigating;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -56,8 +58,10 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
         setSubmitting(false);
         return;
       }
-      router.push(data.redirectTo || "/dashboard");
-      router.refresh();
+      setSubmitting(false);
+      startTransition(() => {
+        router.push(data.redirectTo || "/dashboard");
+      });
     } catch {
       setError("Network error. Please try again.");
       setSubmitting(false);
@@ -83,6 +87,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
           <button
             type="button"
             onClick={() => setMode("login")}
+            disabled={isBusy}
             aria-pressed={mode === "login"}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
               mode === "login" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
@@ -93,6 +98,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
           <button
             type="button"
             onClick={() => setMode("register")}
+            disabled={isBusy}
             aria-pressed={mode === "register"}
             className={`rounded-lg py-2 text-xs font-semibold transition ${
               mode === "register" ? "bg-white text-stone-900 shadow-sm" : "text-stone-500"
@@ -124,6 +130,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
                 <button
                   type="button"
                   onClick={() => setRole("USER")}
+                  disabled={isBusy}
                   aria-pressed={role === "USER"}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
                     role === "USER"
@@ -136,6 +143,7 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
                 <button
                   type="button"
                   onClick={() => setRole("BUREAU")}
+                  disabled={isBusy}
                   aria-pressed={role === "BUREAU"}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
                     role === "BUREAU"
@@ -276,11 +284,11 @@ function AuthFormInner({ initialMode }: { initialMode: "login" | "register" }) {
 
           <button
             type="submit"
-            disabled={submitting}
-            aria-busy={submitting}
+            disabled={isBusy}
+            aria-busy={isBusy}
             className="btn-primary w-full"
           >
-            {submitting
+            {isBusy
               ? <><Loader2 className="h-4 w-4 animate-spin" />{mode === "login" ? "Signing in..." : "Creating account..."}</>
               : mode === "login"
               ? "Sign In"
@@ -298,5 +306,5 @@ export default function LoginPage({
   searchParams: { mode?: string };
 }) {
   const initialMode = searchParams.mode === "register" ? "register" : "login";
-  return <AuthFormInner initialMode={initialMode} />;
+  return <AuthFormInner key={initialMode} initialMode={initialMode} />;
 }

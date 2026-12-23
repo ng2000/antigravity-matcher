@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { canManageCandidatePhotos } from "@/lib/candidate-photo-access";
 
 export const runtime = "nodejs";
 
@@ -40,14 +41,21 @@ function detectImageMime(bytes: Buffer): string | null {
   return null;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await getCurrentUser();
-  if (!user?.candidate) {
+  if (!user) {
+    return NextResponse.json({ error: "Candidate profile not found." }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const requestedCandidateId = searchParams.get("candidateId");
+  const candidateId = user.role === "USER" ? user.candidate?.id : requestedCandidateId;
+  if (!candidateId || !(await canManageCandidatePhotos(user, candidateId))) {
     return NextResponse.json({ error: "Candidate profile not found." }, { status: 403 });
   }
 
   const photos = await prisma.candidatePhoto.findMany({
-    where: { candidateId: user.candidate.id },
+    where: { candidateId },
     select: { id: true, sortOrder: true, isPrimary: true, createdAt: true },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });
@@ -57,10 +65,6 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
-  if (!user?.candidate || user.role !== "USER") {
-    return NextResponse.json({ error: "Only profile owners can upload photos." }, { status: 403 });
-  }
-
   let formData: FormData;
   try {
     formData = await request.formData();
@@ -71,6 +75,15 @@ export async function POST(request: Request) {
   const entry = formData.get("file");
   if (!(entry instanceof File)) {
     return NextResponse.json({ error: "Choose an image to upload." }, { status: 400 });
+  }
+  const requestedCandidateId = formData.get("candidateId");
+  const candidateId = user?.role === "USER" ? user.candidate?.id : requestedCandidateId;
+  if (
+    !user ||
+    typeof candidateId !== "string" ||
+    !(await canManageCandidatePhotos(user, candidateId))
+  ) {
+    return NextResponse.json({ error: "You cannot manage photos for this profile." }, { status: 403 });
   }
   if (entry.size === 0 || entry.size > MAX_FILE_SIZE) {
     return NextResponse.json({ error: "Photos must be smaller than 4 MB." }, { status: 400 });
@@ -86,7 +99,7 @@ export async function POST(request: Request) {
   }
 
   const existingCount = await prisma.candidatePhoto.count({
-    where: { candidateId: user.candidate.id },
+    where: { candidateId },
   });
   if (existingCount >= MAX_PHOTOS) {
     return NextResponse.json(
@@ -111,7 +124,7 @@ export async function POST(request: Request) {
   }
 
   const photoId = randomUUID();
-  const basePath = `profiles/${user.candidate.id}/${photoId}`;
+  const basePath = `profiles/${candidateId}/${photoId}`;
   const pathname = `${basePath}.${MIME_EXTENSIONS[mimeType]}`;
   const previewPath = `${basePath}-preview.webp`;
   const storedPaths: string[] = [];
@@ -133,7 +146,7 @@ export async function POST(request: Request) {
 
     const photo = await prisma.candidatePhoto.create({
       data: {
-        candidateId: user.candidate.id,
+        candidateId,
         pathname,
         previewPath,
         sortOrder: existingCount,
@@ -148,7 +161,7 @@ export async function POST(request: Request) {
       action: "PROFILE_PHOTO_UPLOADED",
       entityType: "CandidatePhoto",
       entityId: photo.id,
-      summary: `Uploaded a profile photo for ${user.candidate.fullName} (${user.candidate.profileCode}).`,
+      summary: `Uploaded a profile photo for candidate ${candidateId}.`,
     });
 
     return NextResponse.json({ photo }, { status: 201 });

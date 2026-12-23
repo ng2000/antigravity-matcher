@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ProfilePhotosManager } from "./ProfilePhotosManager";
 import {
   Building2,
   Users,
@@ -119,7 +120,10 @@ interface AdminManagedUser {
     city: string;
     state: string;
     contactPhone: string;
+    contactEmail: string;
+    description: string | null;
     approvalStatus: string;
+    planTier: string;
   } | null;
 }
 
@@ -140,12 +144,15 @@ interface AdminUserForm {
   verificationStatus: string;
   businessName: string;
   licenseNumber: string;
+  description: string;
+  planTier: "STARTER" | "AGENCY_PRO";
 }
 
 interface AdminCandidateProfileForm {
   id: string;
   profileCode: string;
   fullName: string;
+  managedByLabel: string;
   gender: string;
   dateOfBirth: string;
   heightCm: number;
@@ -231,6 +238,9 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
     profession: "Working Professional",
     education: "B.Tech / B.E.",
     businessName: "",
+    licenseNumber: "",
+    description: "",
+    planTier: "STARTER" as "STARTER" | "AGENCY_PRO",
   });
 
   function showToast(msg: string) {
@@ -357,6 +367,8 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
       verificationStatus: user.candidate?.verificationStatus || "PENDING",
       businessName: user.bureau?.businessName || "",
       licenseNumber: user.bureau?.licenseNumber || "",
+      description: user.bureau?.description || "",
+      planTier: (user.bureau?.planTier || "STARTER") as AdminUserForm["planTier"],
     });
   }
 
@@ -430,6 +442,8 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
               licenseNumber: editUserForm.licenseNumber || null,
               city: editUserForm.city,
               state: editUserForm.state,
+              description: editUserForm.description || null,
+              planTier: editUserForm.planTier,
             },
           }
         : {}),
@@ -940,11 +954,22 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
                       <label className="text-xs font-medium text-stone-600">Business name
                         <input value={createUserForm.businessName} onChange={(e) => setCreateUserForm((current) => ({ ...current, businessName: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
                       </label>
+                      <label className="text-xs font-medium text-stone-600">License / registration number
+                        <input value={createUserForm.licenseNumber} onChange={(e) => setCreateUserForm((current) => ({ ...current, licenseNumber: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
                       <label className="text-xs font-medium text-stone-600">City
                         <input required value={createUserForm.city} onChange={(e) => setCreateUserForm((current) => ({ ...current, city: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
                       </label>
                       <label className="text-xs font-medium text-stone-600">State
                         <input required value={createUserForm.state} onChange={(e) => setCreateUserForm((current) => ({ ...current, state: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">Business description
+                        <textarea maxLength={2000} value={createUserForm.description} onChange={(e) => setCreateUserForm((current) => ({ ...current, description: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                      </label>
+                      <label className="text-xs font-medium text-stone-600">Plan tier
+                        <select value={createUserForm.planTier} onChange={(e) => setCreateUserForm((current) => ({ ...current, planTier: e.target.value as "STARTER" | "AGENCY_PRO" }))} className="mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
+                          <option value="STARTER">Starter</option><option value="AGENCY_PRO">Agency Pro</option>
+                        </select>
                       </label>
                     </>
                   )}
@@ -1089,6 +1114,8 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
                   <label className="text-xs font-medium text-stone-600">License number<input value={editUserForm.licenseNumber} onChange={(e) => setEditUserForm((current) => current && ({ ...current, licenseNumber: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
                   <label className="text-xs font-medium text-stone-600">City<input value={editUserForm.city} onChange={(e) => setEditUserForm((current) => current && ({ ...current, city: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
                   <label className="text-xs font-medium text-stone-600">State<input value={editUserForm.state} onChange={(e) => setEditUserForm((current) => current && ({ ...current, state: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">Business description<textarea maxLength={2000} value={editUserForm.description} onChange={(e) => setEditUserForm((current) => current && ({ ...current, description: e.target.value }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-600">Plan tier<select value={editUserForm.planTier} onChange={(e) => setEditUserForm((current) => current && ({ ...current, planTier: e.target.value as AdminUserForm["planTier"] }))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option value="STARTER">Starter</option><option value="AGENCY_PRO">Agency Pro</option></select></label>
                 </>
               )}
             </div>
@@ -1142,6 +1169,7 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
               </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <label className="text-xs font-medium text-stone-600">Full name<input required minLength={2} maxLength={100} value={candidateProfileForm.fullName} onChange={(e) => updateCandidateProfile("fullName", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
+                <label className="text-xs font-medium text-stone-600">Profile managed by<select value={candidateProfileForm.managedByLabel} onChange={(e) => updateCandidateProfile("managedByLabel", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Self</option><option>Parent</option><option>Sibling</option><option>Guardian</option><option>Bureau</option></select></label>
                 <label className="text-xs font-medium text-stone-600">Gender<select value={candidateProfileForm.gender} onChange={(e) => updateCandidateProfile("gender", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm"><option>Female</option><option>Male</option></select></label>
                 <label className="text-xs font-medium text-stone-600">Date of birth<input required type="date" value={candidateProfileForm.dateOfBirth} onChange={(e) => updateCandidateProfile("dateOfBirth", e.target.value)} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
                 <label className="text-xs font-medium text-stone-600">Height (cm)<input required type="number" min={120} max={220} value={candidateProfileForm.heightCm} onChange={(e) => updateCandidateProfile("heightCm", Number(e.target.value))} className="mt-1 w-full rounded-lg border border-stone-200 px-3 py-2 text-sm" /></label>
@@ -1177,6 +1205,10 @@ export function AdminDashboardClient({ currentAdminId }: { currentAdminId: strin
                 <label className="text-xs font-medium text-stone-600">Verification<select value={candidateProfileForm.verificationStatus} onChange={(e) => updateCandidateProfile("verificationStatus", e.target.value)} className="ml-2 rounded-lg border border-stone-200 px-2 py-1"><option>PENDING</option><option>VERIFIED</option><option>FLAGGED</option></select></label>
                 <label className="text-xs font-medium text-stone-600">Profile status<select value={candidateProfileForm.profileStatus} onChange={(e) => updateCandidateProfile("profileStatus", e.target.value)} className="ml-2 rounded-lg border border-stone-200 px-2 py-1"><option>ACTIVE</option><option>HIDDEN</option><option>SUSPENDED</option></select></label>
               </div>
+              <ProfilePhotosManager
+                name={candidateProfileForm.fullName}
+                candidateId={candidateProfileForm.id}
+              />
               <div className="flex justify-end gap-2">
                 <button type="button" className="btn-secondary py-2 text-xs" onClick={closeCandidateProfile}>Cancel</button>
                 <button type="submit" disabled={savingCandidateProfile} aria-busy={savingCandidateProfile} className="btn-primary py-2 text-xs">{savingCandidateProfile && <Loader2 className="h-4 w-4 animate-spin" />}Save profile</button>

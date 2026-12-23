@@ -11,7 +11,15 @@ interface ProfilePhoto extends PhotoReference {
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILE_SIZE = 4 * 1024 * 1024;
 
-export function ProfilePhotosManager({ name, tone }: { name: string; tone?: string }) {
+export function ProfilePhotosManager({
+  name,
+  tone,
+  candidateId,
+}: {
+  name: string;
+  tone?: string;
+  candidateId?: string;
+}) {
   const [photos, setPhotos] = useState<ProfilePhoto[]>([]);
   const [maxPhotos, setMaxPhotos] = useState(6);
   const [isLoading, setIsLoading] = useState(true);
@@ -25,7 +33,8 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
     setIsLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/profile/photos");
+      const query = candidateId ? `?candidateId=${encodeURIComponent(candidateId)}` : "";
+      const response = await fetch(`/api/profile/photos${query}`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load your photos.");
       setPhotos(data.photos ?? []);
@@ -37,7 +46,7 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [candidateId]);
 
   useEffect(() => {
     void loadPhotos();
@@ -70,6 +79,7 @@ export function ProfilePhotosManager({ name, tone }: { name: string; tone?: stri
       for (let index = 0; index < files.length; index += 1) {
         const formData = new FormData();
         formData.append("file", files[index]);
+        if (candidateId) formData.append("candidateId", candidateId);
         const response = await fetch("/api/profile/photos", {
           method: "POST",
           body: formData,

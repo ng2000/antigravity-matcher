@@ -25,7 +25,15 @@ import { AvatarBadge } from "./AvatarBadge";
 import { BiodataCandidate, BiodataModal } from "./BiodataModal";
 import { PhotoGallery } from "./PhotoGallery";
 import { ProfilePhotosManager } from "./ProfilePhotosManager";
-import { CITIES, COMMUNITIES, DIETS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
+import {
+  CITIES,
+  COMMUNITIES,
+  DIETS,
+  EDUCATIONS,
+  MARITAL_STATUSES,
+  MOTHER_TONGUES,
+  RELIGIONS,
+} from "@/lib/constants";
 import { formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
 
 interface EnrichedCandidate extends BiodataCandidate {
@@ -146,24 +154,61 @@ export function UserDashboardClient({
   const [prefGender, setPrefGender] = useState(initialPreference?.gender || (profile.gender === "Male" ? "Female" : "Male"));
   const [minAge, setMinAge] = useState(initialPreference?.minAge ?? 24);
   const [maxAge, setMaxAge] = useState(initialPreference?.maxAge ?? 32);
+  const [minHeight, setMinHeight] = useState(initialPreference?.minHeightCm ?? 150);
+  const [maxHeight, setMaxHeight] = useState(initialPreference?.maxHeightCm ?? 195);
   const [minIncome, setMinIncome] = useState(initialPreference?.minIncomeLakhs ?? 0);
   const [prefReligions, setPrefReligions] = useState<string[]>(safeJsonArray(initialPreference?.religions));
+  const [prefCommunities, setPrefCommunities] = useState<string[]>(safeJsonArray(initialPreference?.communities));
   const [prefCities, setPrefCities] = useState<string[]>(safeJsonArray(initialPreference?.cities));
+  const [prefMaritalStatuses, setPrefMaritalStatuses] = useState<string[]>(safeJsonArray(initialPreference?.maritalStatuses));
+  const [prefEducations, setPrefEducations] = useState<string[]>(safeJsonArray(initialPreference?.educations));
   const [prefDiets, setPrefDiets] = useState<string[]>(safeJsonArray(initialPreference?.diets));
   const [mustHaveReligion, setMustHaveReligion] = useState(Boolean(initialPreference?.mustHaveReligion));
   const [mustHaveLocation, setMustHaveLocation] = useState(Boolean(initialPreference?.mustHaveLocation));
 
   // Profile form state
-  const [aboutText, setAboutText] = useState(profile.about);
+  const [profileDraft, setProfileDraft] = useState({
+    fullName: profile.fullName,
+    managedByLabel: profile.managedByLabel,
+    gender: profile.gender,
+    dateOfBirth: profile.dateOfBirth,
+    heightCm: profile.heightCm,
+    maritalStatus: profile.maritalStatus,
+    religion: profile.religion,
+    community: profile.community,
+    motherTongue: profile.motherTongue,
+    city: profile.city,
+    state: profile.state,
+    country: profile.country || "India",
+    education: profile.education,
+    college: profile.college || "",
+    profession: profile.profession,
+    company: profile.company || "",
+    annualIncomeLakhs: profile.annualIncomeLakhs,
+    familyType: profile.familyType,
+    familyValues: profile.familyValues,
+    fatherOccupation: profile.fatherOccupation || "",
+    motherOccupation: profile.motherOccupation || "",
+    siblingsCount: profile.siblingsCount,
+    diet: profile.diet,
+    drinking: profile.drinking,
+    smoking: profile.smoking,
+    about: profile.about,
+    hobbies: safeJsonArray(profile.hobbies).join(", "),
+    contactPhone: profile.contactPhone || "",
+    contactEmail: profile.contactEmail || "",
+    profileStatus: profile.profileStatus,
+  });
   const [visibleToBureaus, setVisibleToBureaus] = useState(profile.visibleToBureaus);
   const [blurPhotos, setBlurPhotos] = useState(profile.blurPhotos);
   const [hideContactInfo, setHideContactInfo] = useState(profile.hideContactInfo);
-  const [contactPhone, setContactPhone] = useState(profile.contactPhone || "");
-  const [profCity, setProfCity] = useState(profile.city);
-  const [profProfession, setProfProfession] = useState(profile.profession);
-  const [profIncome, setProfIncome] = useState(profile.annualIncomeLakhs);
-  const [profDiet, setProfDiet] = useState(profile.diet);
-  const [profCommunity, setProfCommunity] = useState(profile.community);
+
+  function updateProfileDraft<K extends keyof typeof profileDraft>(
+    key: K,
+    value: (typeof profileDraft)[K]
+  ) {
+    setProfileDraft((current) => ({ ...current, [key]: value }));
+  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -484,9 +529,14 @@ export function UserDashboardClient({
           gender: prefGender,
           minAge: Number(minAge),
           maxAge: Number(maxAge),
+          minHeightCm: Number(minHeight),
+          maxHeightCm: Number(maxHeight),
           minIncomeLakhs: Number(minIncome),
           religions: prefReligions,
+          communities: prefCommunities,
           cities: prefCities,
+          maritalStatuses: prefMaritalStatuses,
+          educations: prefEducations,
           diets: prefDiets,
           mustHaveReligion,
           mustHaveLocation,
@@ -511,16 +561,21 @@ export function UserDashboardClient({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          about: aboutText,
+          ...profileDraft,
+          ...(profile.profileStatus === "SUSPENDED"
+            ? { profileStatus: undefined }
+            : {}),
+          annualIncomeLakhs: Number(profileDraft.annualIncomeLakhs),
+          hobbies: profileDraft.hobbies.split(",").map((hobby) => hobby.trim()).filter(Boolean),
+          college: profileDraft.college || null,
+          company: profileDraft.company || null,
+          fatherOccupation: profileDraft.fatherOccupation || null,
+          motherOccupation: profileDraft.motherOccupation || null,
+          contactPhone: profileDraft.contactPhone || null,
+          contactEmail: profileDraft.contactEmail || null,
           visibleToBureaus,
           blurPhotos,
           hideContactInfo,
-          contactPhone,
-          city: profCity,
-          profession: profProfession,
-          annualIncomeLakhs: Number(profIncome),
-          diet: profDiet,
-          community: profCommunity,
         }),
       });
       if (!res.ok) throw new Error("Profile update failed.");
@@ -1137,7 +1192,7 @@ export function UserDashboardClient({
             </p>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <label className="label">Looking For</label>
               <select className="input" value={prefGender} onChange={(e) => setPrefGender(e.target.value)}>
@@ -1153,6 +1208,14 @@ export function UserDashboardClient({
             <div>
               <label className="label">Max Age</label>
               <input type="number" className="input" value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value))} min={18} max={75} />
+            </div>
+            <div>
+              <label className="label">Min Height (cm)</label>
+              <input type="number" className="input" value={minHeight} onChange={(e) => setMinHeight(Number(e.target.value))} min={120} max={220} />
+            </div>
+            <div>
+              <label className="label">Max Height (cm)</label>
+              <input type="number" className="input" value={maxHeight} onChange={(e) => setMaxHeight(Number(e.target.value))} min={120} max={220} />
             </div>
             <div>
               <label className="label">Min Income (LPA)</label>
@@ -1185,6 +1248,27 @@ export function UserDashboardClient({
           </div>
 
           <div>
+            <label className="label">Preferred Communities</label>
+            <div className="flex flex-wrap gap-2">
+              {COMMUNITIES.map((community) => (
+                <button
+                  type="button"
+                  key={community}
+                  aria-pressed={prefCommunities.includes(community)}
+                  onClick={() => toggleChip(prefCommunities, community, setPrefCommunities)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    prefCommunities.includes(community)
+                      ? "bg-brand-600 text-white"
+                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                  }`}
+                >
+                  {community}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
             <label className="label">Preferred Cities</label>
             <div className="flex flex-wrap gap-2">
               {CITIES.map((c) => (
@@ -1206,6 +1290,48 @@ export function UserDashboardClient({
               <input type="checkbox" checked={mustHaveLocation} onChange={(e) => setMustHaveLocation(e.target.checked)} />
               Treat city as a must-have filter
             </label>
+          </div>
+
+          <div>
+            <label className="label">Preferred Marital Statuses</label>
+            <div className="flex flex-wrap gap-2">
+              {MARITAL_STATUSES.map((status) => (
+                <button
+                  type="button"
+                  key={status}
+                  aria-pressed={prefMaritalStatuses.includes(status)}
+                  onClick={() => toggleChip(prefMaritalStatuses, status, setPrefMaritalStatuses)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    prefMaritalStatuses.includes(status)
+                      ? "bg-brand-600 text-white"
+                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                  }`}
+                >
+                  {status}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="label">Preferred Education</label>
+            <div className="flex flex-wrap gap-2">
+              {EDUCATIONS.map((education) => (
+                <button
+                  type="button"
+                  key={education}
+                  aria-pressed={prefEducations.includes(education)}
+                  onClick={() => toggleChip(prefEducations, education, setPrefEducations)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    prefEducations.includes(education)
+                      ? "bg-brand-600 text-white"
+                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                  }`}
+                >
+                  {education}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
@@ -1243,55 +1369,129 @@ export function UserDashboardClient({
       {/* PROFILE & PRIVACY TAB */}
       {tab === "profile" && (
         <form onSubmit={saveProfile} className="grid gap-6 lg:grid-cols-3">
-          <div className="card space-y-4 p-6 lg:col-span-2">
-            <h2 className="font-serif text-xl font-bold text-stone-900">Edit My Profile</h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="label">City</label>
-                <select className="input" value={profCity} onChange={(e) => setProfCity(e.target.value)}>
-                  {CITIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="label">Community</label>
-                <select className="input" value={profCommunity} onChange={(e) => setProfCommunity(e.target.value)}>
-                  {COMMUNITIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="label">Profession</label>
-                <input className="input" value={profProfession} onChange={(e) => setProfProfession(e.target.value)} />
-              </div>
-              <div>
-                <label className="label">Annual Income (LPA)</label>
-                <input type="number" className="input" value={profIncome} onChange={(e) => setProfIncome(Number(e.target.value))} />
-              </div>
-              <div>
-                <label className="label">Diet</label>
-                <select className="input" value={profDiet} onChange={(e) => setProfDiet(e.target.value)}>
-                  {DIETS.map((d) => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="label">Contact Phone</label>
-                <input className="input" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
-              </div>
-            </div>
+          <div className="card space-y-5 p-6 lg:col-span-2">
             <div>
-              <label className="label">About Me</label>
-              <textarea
-                rows={4}
-                className="input"
-                value={aboutText}
-                onChange={(e) => setAboutText(e.target.value)}
-              />
+              <h2 className="font-serif text-xl font-bold text-stone-900">Edit My Profile</h2>
+              <p className="text-xs text-stone-500">Update the details shown to potential matches.</p>
             </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="label">Full Name
+                <input className="input mt-1 normal-case tracking-normal" required minLength={2} maxLength={100} value={profileDraft.fullName} onChange={(e) => updateProfileDraft("fullName", e.target.value)} />
+              </label>
+              <label className="label">Profile Managed By
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.managedByLabel} onChange={(e) => updateProfileDraft("managedByLabel", e.target.value)}>
+                  <option>Self</option><option>Parent</option><option>Sibling</option><option>Guardian</option>
+                </select>
+              </label>
+              {profile.profileStatus === "SUSPENDED" ? (
+                <p className="self-end rounded-lg bg-rose-50 p-3 text-xs text-rose-700">Profile visibility is restricted by an administrator.</p>
+              ) : (
+                <label className="label">Profile Visibility
+                  <select className="input mt-1 normal-case tracking-normal" value={profileDraft.profileStatus} onChange={(e) => updateProfileDraft("profileStatus", e.target.value)}>
+                    <option value="ACTIVE">Active</option><option value="HIDDEN">Hidden</option>
+                  </select>
+                </label>
+              )}
+              <label className="label">Gender
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.gender} onChange={(e) => updateProfileDraft("gender", e.target.value)}>
+                  <option>Female</option><option>Male</option>
+                </select>
+              </label>
+              <label className="label">Date of Birth
+                <input className="input mt-1 normal-case tracking-normal" type="date" required value={profileDraft.dateOfBirth} onChange={(e) => updateProfileDraft("dateOfBirth", e.target.value)} />
+              </label>
+              <label className="label">Height (cm)
+                <input className="input mt-1 normal-case tracking-normal" type="number" min={120} max={220} value={profileDraft.heightCm} onChange={(e) => updateProfileDraft("heightCm", Number(e.target.value))} />
+              </label>
+              <label className="label">Marital Status
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.maritalStatus} onChange={(e) => updateProfileDraft("maritalStatus", e.target.value)}>
+                  {MARITAL_STATUSES.map((status) => <option key={status}>{status}</option>)}
+                </select>
+              </label>
+              <label className="label">Religion
+                <input className="input mt-1 normal-case tracking-normal" required maxLength={80} value={profileDraft.religion} onChange={(e) => updateProfileDraft("religion", e.target.value)} />
+              </label>
+              <label className="label">Community
+                <input className="input mt-1 normal-case tracking-normal" required maxLength={100} value={profileDraft.community} onChange={(e) => updateProfileDraft("community", e.target.value)} />
+              </label>
+              <label className="label">Mother Tongue
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.motherTongue} onChange={(e) => updateProfileDraft("motherTongue", e.target.value)}>
+                  {MOTHER_TONGUES.map((tongue) => <option key={tongue}>{tongue}</option>)}
+                </select>
+              </label>
+              <label className="label">City
+                <input className="input mt-1 normal-case tracking-normal" required value={profileDraft.city} onChange={(e) => updateProfileDraft("city", e.target.value)} />
+              </label>
+              <label className="label">State
+                <input className="input mt-1 normal-case tracking-normal" required value={profileDraft.state} onChange={(e) => updateProfileDraft("state", e.target.value)} />
+              </label>
+              <label className="label">Country
+                <input className="input mt-1 normal-case tracking-normal" required value={profileDraft.country} onChange={(e) => updateProfileDraft("country", e.target.value)} />
+              </label>
+              <label className="label">Education
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.education} onChange={(e) => updateProfileDraft("education", e.target.value)}>
+                  {EDUCATIONS.map((education) => <option key={education}>{education}</option>)}
+                </select>
+              </label>
+              <label className="label">College / Institution
+                <input className="input mt-1 normal-case tracking-normal" value={profileDraft.college} onChange={(e) => updateProfileDraft("college", e.target.value)} />
+              </label>
+              <label className="label">Profession
+                <input className="input mt-1 normal-case tracking-normal" required value={profileDraft.profession} onChange={(e) => updateProfileDraft("profession", e.target.value)} />
+              </label>
+              <label className="label">Company
+                <input className="input mt-1 normal-case tracking-normal" value={profileDraft.company} onChange={(e) => updateProfileDraft("company", e.target.value)} />
+              </label>
+              <label className="label">Annual Income (LPA)
+                <input className="input mt-1 normal-case tracking-normal" type="number" min={0} max={500} value={profileDraft.annualIncomeLakhs} onChange={(e) => updateProfileDraft("annualIncomeLakhs", Number(e.target.value))} />
+              </label>
+              <label className="label">Family Type
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.familyType} onChange={(e) => updateProfileDraft("familyType", e.target.value)}>
+                  <option>Nuclear</option><option>Joint</option>
+                </select>
+              </label>
+              <label className="label">Family Values
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.familyValues} onChange={(e) => updateProfileDraft("familyValues", e.target.value)}>
+                  <option>Traditional</option><option>Moderate</option><option>Liberal</option>
+                </select>
+              </label>
+              <label className="label">Father&apos;s Occupation
+                <input className="input mt-1 normal-case tracking-normal" value={profileDraft.fatherOccupation} onChange={(e) => updateProfileDraft("fatherOccupation", e.target.value)} />
+              </label>
+              <label className="label">Mother&apos;s Occupation
+                <input className="input mt-1 normal-case tracking-normal" value={profileDraft.motherOccupation} onChange={(e) => updateProfileDraft("motherOccupation", e.target.value)} />
+              </label>
+              <label className="label">Number of Siblings
+                <input className="input mt-1 normal-case tracking-normal" type="number" min={0} max={15} value={profileDraft.siblingsCount} onChange={(e) => updateProfileDraft("siblingsCount", Number(e.target.value))} />
+              </label>
+              <label className="label">Diet
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.diet} onChange={(e) => updateProfileDraft("diet", e.target.value)}>
+                  {DIETS.map((diet) => <option key={diet}>{diet}</option>)}
+                </select>
+              </label>
+              <label className="label">Drinking
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.drinking} onChange={(e) => updateProfileDraft("drinking", e.target.value)}>
+                  <option>No</option><option>Occasionally</option><option>Yes</option>
+                </select>
+              </label>
+              <label className="label">Smoking
+                <select className="input mt-1 normal-case tracking-normal" value={profileDraft.smoking} onChange={(e) => updateProfileDraft("smoking", e.target.value)}>
+                  <option>No</option><option>Occasionally</option><option>Yes</option>
+                </select>
+              </label>
+              <label className="label">Contact Phone
+                <input className="input mt-1 normal-case tracking-normal" type="tel" value={profileDraft.contactPhone} onChange={(e) => updateProfileDraft("contactPhone", e.target.value)} />
+              </label>
+              <label className="label">Contact Email
+                <input className="input mt-1 normal-case tracking-normal" type="email" value={profileDraft.contactEmail} onChange={(e) => updateProfileDraft("contactEmail", e.target.value)} />
+              </label>
+              <label className="label sm:col-span-2">Hobbies (comma-separated)
+                <input className="input mt-1 normal-case tracking-normal" value={profileDraft.hobbies} onChange={(e) => updateProfileDraft("hobbies", e.target.value)} />
+              </label>
+            </div>
+            <label className="label">About Me
+              <textarea rows={4} maxLength={1500} className="input mt-1 normal-case tracking-normal" value={profileDraft.about} onChange={(e) => updateProfileDraft("about", e.target.value)} />
+            </label>
             <div className="flex flex-wrap gap-3">
               <button
                 type="submit"

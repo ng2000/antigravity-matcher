@@ -18,6 +18,7 @@ const dateOfBirthSchema = z.string()
 
 const schema = z.object({
   fullName: z.string().trim().min(2).max(100).optional(),
+  managedByLabel: z.string().trim().min(1).max(30).optional(),
   gender: z.enum(["Male", "Female"]).optional(),
   dateOfBirth: dateOfBirthSchema.optional(),
   heightCm: z.number().int().min(120).max(220).optional(),
@@ -64,6 +65,7 @@ export async function GET(_req: Request, context: { params: { id: string } }) {
       id: true,
       profileCode: true,
       fullName: true,
+      managedByLabel: true,
       gender: true,
       dateOfBirth: true,
       heightCm: true,

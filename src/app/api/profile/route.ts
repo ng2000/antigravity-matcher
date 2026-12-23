@@ -6,11 +6,20 @@ import { computeCompletionScore } from "@/lib/matching";
 
 export const runtime = "nodejs";
 
+const pastDateSchema = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value &&
+      date <= new Date();
+  }, "Enter a valid past date.");
+
 const profileUpdateSchema = z.object({
   fullName: z.string().min(2).max(100).optional(),
   managedByLabel: z.string().max(30).optional(),
   gender: z.enum(["Male", "Female"]).optional(),
-  dateOfBirth: z.string().min(4).max(12).optional(),
+  dateOfBirth: pastDateSchema.optional(),
   heightCm: z.number().int().min(120).max(220).optional(),
   maritalStatus: z.string().optional(),
   religion: z.string().optional(),
@@ -18,6 +27,7 @@ const profileUpdateSchema = z.object({
   motherTongue: z.string().optional(),
   city: z.string().optional(),
   state: z.string().optional(),
+  country: z.string().optional(),
   education: z.string().optional(),
   college: z.string().nullable().optional(),
   profession: z.string().optional(),
@@ -34,6 +44,7 @@ const profileUpdateSchema = z.object({
   about: z.string().max(1500).optional(),
   hobbies: z.array(z.string()).optional(),
   contactPhone: z.string().nullable().optional(),
+  contactEmail: z.string().email().nullable().optional(),
   visibleToBureaus: z.boolean().optional(),
   blurPhotos: z.boolean().optional(),
   hideContactInfo: z.boolean().optional(),
@@ -60,6 +71,13 @@ export async function PATCH(req: Request) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid profile update." },
       { status: 400 }
+    );
+  }
+
+  if (user.candidate.profileStatus === "SUSPENDED" && parsed.data.profileStatus !== undefined) {
+    return NextResponse.json(
+      { error: "Profile visibility is restricted by an administrator." },
+      { status: 403 }
     );
   }
 

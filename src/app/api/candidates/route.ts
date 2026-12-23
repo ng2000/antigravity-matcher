@@ -9,6 +9,15 @@ import { AVATAR_TONES } from "@/lib/constants";
 export const runtime = "nodejs";
 const CANDIDATE_PAGE_SIZE = 24;
 
+const pastDateSchema = z.string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, 10) === value &&
+      date <= new Date();
+  }, "Enter a valid past date.");
+
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -110,6 +119,7 @@ export async function GET(req: Request) {
       motherTongue: true,
       city: true,
       state: true,
+      country: true,
       education: true,
       college: true,
       profession: true,
@@ -127,6 +137,7 @@ export async function GET(req: Request) {
       hobbies: true,
       avatarTone: true,
       blurPhotos: true,
+      visibleToBureaus: true,
       verificationStatus: true,
       managedByLabel: true,
       managedByBureauId: true,
@@ -279,7 +290,7 @@ export async function GET(req: Request) {
 const createClientSchema = z.object({
   fullName: z.string().min(2).max(100),
   gender: z.enum(["Male", "Female"]),
-  dateOfBirth: z.string().min(4),
+  dateOfBirth: pastDateSchema,
   heightCm: z.number().int().min(120).max(220).default(168),
   maritalStatus: z.string().default("Never Married"),
   religion: z.string().default("Hindu"),
@@ -287,6 +298,7 @@ const createClientSchema = z.object({
   motherTongue: z.string().default("Hindi"),
   city: z.string().default("Delhi NCR"),
   state: z.string().default("Delhi"),
+  country: z.string().default("India"),
   education: z.string().default("B.Tech / B.E."),
   college: z.string().optional(),
   profession: z.string().default("Working Professional"),
@@ -296,13 +308,52 @@ const createClientSchema = z.object({
   familyValues: z.string().default("Moderate"),
   fatherOccupation: z.string().optional(),
   motherOccupation: z.string().optional(),
+  siblingsCount: z.number().int().min(0).max(20).default(1),
   diet: z.string().default("Vegetarian"),
+  drinking: z.enum(["No", "Occasionally", "Yes"]).default("No"),
+  smoking: z.enum(["No", "Occasionally", "Yes"]).default("No"),
   about: z.string().min(10).max(1500),
   hobbies: z.array(z.string()).default([]),
   contactPhone: z.string().optional(),
-  contactEmail: z.string().optional(),
+  contactEmail: z.string().email().optional().or(z.literal("")),
   visibleToBureaus: z.boolean().default(true),
+  blurPhotos: z.boolean().default(false),
+  hideContactInfo: z.boolean().default(true),
 });
+
+const updateManagedClientSchema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  gender: z.enum(["Male", "Female"]).optional(),
+  dateOfBirth: pastDateSchema.optional(),
+  heightCm: z.number().int().min(120).max(220).optional(),
+  maritalStatus: z.string().max(40).optional(),
+  religion: z.string().max(80).optional(),
+  community: z.string().max(100).optional(),
+  motherTongue: z.string().max(80).optional(),
+  city: z.string().max(100).optional(),
+  state: z.string().max(100).optional(),
+  country: z.string().max(100).optional(),
+  education: z.string().max(120).optional(),
+  college: z.string().max(160).nullable().optional(),
+  profession: z.string().max(120).optional(),
+  company: z.string().max(160).nullable().optional(),
+  annualIncomeLakhs: z.number().int().min(0).max(100000).optional(),
+  familyType: z.string().max(40).optional(),
+  familyValues: z.string().max(40).optional(),
+  fatherOccupation: z.string().max(120).nullable().optional(),
+  motherOccupation: z.string().max(120).nullable().optional(),
+  siblingsCount: z.number().int().min(0).max(20).optional(),
+  diet: z.string().max(40).optional(),
+  drinking: z.enum(["No", "Occasionally", "Yes"]).optional(),
+  smoking: z.enum(["No", "Occasionally", "Yes"]).optional(),
+  about: z.string().max(5000).optional(),
+  hobbies: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
+  contactPhone: z.string().max(24).nullable().optional(),
+  contactEmail: z.string().email().max(254).nullable().optional(),
+  visibleToBureaus: z.boolean().optional(),
+  blurPhotos: z.boolean().optional(),
+  hideContactInfo: z.boolean().optional(),
+}).refine((data) => Object.keys(data).length > 0, "Provide at least one profile field to update.");
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -348,6 +399,7 @@ export async function POST(req: Request) {
       motherTongue: d.motherTongue,
       city: d.city,
       state: d.state,
+      country: d.country,
       education: d.education,
       college: d.college || null,
       profession: d.profession,
@@ -357,12 +409,16 @@ export async function POST(req: Request) {
       familyValues: d.familyValues,
       fatherOccupation: d.fatherOccupation || null,
       motherOccupation: d.motherOccupation || null,
+      siblingsCount: d.siblingsCount,
       diet: d.diet,
+      drinking: d.drinking,
+      smoking: d.smoking,
       about: d.about,
       hobbies: hobbiesJson,
       avatarTone: AVATAR_TONES[Math.floor(Math.random() * AVATAR_TONES.length)],
       visibleToBureaus: d.visibleToBureaus,
-      hideContactInfo: true,
+      blurPhotos: d.blurPhotos,
+      hideContactInfo: d.hideContactInfo,
       contactPhone: d.contactPhone || user.bureau.contactPhone,
       contactEmail: d.contactEmail || user.bureau.contactEmail,
       verificationStatus: user.bureau.approvalStatus === "APPROVED" ? "VERIFIED" : "PENDING",
@@ -381,4 +437,60 @@ export async function POST(req: Request) {
   });
 
   return NextResponse.json({ candidate }, { status: 201 });
+}
+
+export async function PATCH(req: Request) {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "BUREAU" || !user.bureau) {
+    return NextResponse.json({ error: "Only marriage bureaus can edit client profiles." }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const clientId = typeof body.id === "string" ? body.id : "";
+  if (!clientId) return NextResponse.json({ error: "Client profile id is required." }, { status: 400 });
+  const parsed = updateManagedClientSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid client profile details." },
+      { status: 400 }
+    );
+  }
+
+  const existing = await prisma.candidateProfile.findFirst({
+    where: {
+      id: clientId,
+      managedByBureauId: user.bureau.id,
+      userId: null,
+    },
+    select: { id: true },
+  });
+  if (!existing) return NextResponse.json({ error: "Client profile not found." }, { status: 404 });
+
+  const { hobbies, ...profileData } = parsed.data;
+  const updateData = {
+    ...profileData,
+    ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
+  };
+
+  const candidate = await prisma.$transaction(async (tx) => {
+    const updated = await tx.candidateProfile.update({
+      where: { id: existing.id },
+      data: updateData,
+    });
+    return tx.candidateProfile.update({
+      where: { id: updated.id },
+      data: { completionScore: computeCompletionScore(updated) },
+    });
+  });
+
+  await logAudit({
+    actorUserId: user.id,
+    actorRole: "BUREAU",
+    action: "CLIENT_PROFILE_UPDATED",
+    entityType: "CandidateProfile",
+    entityId: candidate.id,
+    summary: `${user.bureau.businessName} updated client profile ${candidate.fullName} (${candidate.profileCode}): ${Object.keys(parsed.data).join(", ")}.`,
+  });
+
+  return NextResponse.json({ candidate });
 }
