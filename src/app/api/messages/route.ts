@@ -1,170 +1,171 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { fail, readJson } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { calcAge } from "@/lib/matching";
+import { rateLimit } from "@/lib/rate-limit";
+import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
+const PAGE = 50;
+
+const between = (a: string, b: string) => ({
+  OR: [
+    { fromCandidateId: a, toCandidateId: b },
+    { fromCandidateId: b, toCandidateId: a },
+  ],
+});
+
+/** Chat needs a mutual match, no block, and a real account on the other side. */
+async function canChat(me: string, peerId: string): Promise<boolean> {
+  const [match, peer] = await Promise.all([
+    prisma.interest.findFirst({ where: { status: "ACCEPTED", ...between(me, peerId) }, select: { id: true } }),
+    prisma.candidateProfile.findFirst({
+      where: { id: peerId, userId: { not: null }, user: { is: { status: "ACTIVE" } }, ...notBlockedWith(me) },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(match && peer);
+}
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
-  if (!user || !user.candidate) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+  if (!user?.candidate) return fail(401, "Unauthorized");
+  const me = user.candidate.id;
   const { searchParams } = new URL(req.url);
   const peerId = searchParams.get("peerId");
-  if (searchParams.get("messagesOnly") === "1") {
-    if (!peerId) {
-      return NextResponse.json({ error: "Select a conversation." }, { status: 400 });
+
+  if (peerId) {
+    if (!(await canChat(me, peerId))) return fail(403, "Chat is only available with mutual matches.");
+    const afterId = searchParams.get("afterId");
+    const beforeId = searchParams.get("beforeId");
+    const cursor = afterId || beforeId;
+    if (cursor && !(await prisma.message.findFirst({ where: { id: cursor, ...between(me, peerId) }, select: { id: true } }))) {
+      return fail(400, "Invalid message cursor.");
     }
 
-    const mutual = await prisma.interest.findFirst({
+    let messages;
+    let hasOlder = false;
+    if (afterId) {
+      messages = await prisma.message.findMany({
+        where: between(me, peerId),
+        cursor: { id: afterId },
+        skip: 1,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 200,
+      });
+    } else {
+      const latest = await prisma.message.findMany({
+        where: between(me, peerId),
+        ...(beforeId ? { cursor: { id: beforeId }, skip: 1 } : {}),
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: PAGE + 1,
+      });
+      hasOlder = latest.length > PAGE;
+      messages = latest.slice(0, PAGE).reverse();
+    }
+    await prisma.message.updateMany({
+      where: { fromCandidateId: peerId, toCandidateId: me, readAt: null },
+      data: { readAt: new Date() },
+    });
+    const lastRead = await prisma.message.findFirst({
+      where: { fromCandidateId: me, toCandidateId: peerId, readAt: { not: null } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true },
+    });
+    return NextResponse.json({ messages, hasOlder, lastReadId: lastRead?.id ?? null });
+  }
+
+  const visible = { AND: [PUBLIC_PROFILE, notBlockedWith(me), { userId: { not: null } }] };
+  const person = {
+    select: {
+      id: true,
+      profileCode: true,
+      fullName: true,
+      dateOfBirth: true,
+      city: true,
+      profession: true,
+      avatarTone: true,
+      photos: { select: { id: true, sortOrder: true, isPrimary: true }, orderBy: { sortOrder: "asc" as const }, take: 1 },
+    },
+  };
+  const [matches, lastMessages, unread] = await Promise.all([
+    prisma.interest.findMany({
       where: {
         status: "ACCEPTED",
         OR: [
-          { fromCandidateId: user.candidate.id, toCandidateId: peerId },
-          { fromCandidateId: peerId, toCandidateId: user.candidate.id },
+          { fromCandidateId: me, toCandidate: { is: visible } },
+          { toCandidateId: me, fromCandidate: { is: visible } },
         ],
       },
-      select: { id: true },
-    });
-    if (!mutual) {
-      return NextResponse.json({ error: "Chat is only available for mutual matches." }, { status: 403 });
-    }
+      include: { fromCandidate: person, toCandidate: person },
+    }),
+    prisma.$queryRaw<{ peerId: string; body: string; mine: boolean; createdAt: Date }[]>`
+      SELECT DISTINCT ON ("peerId") "peerId", "body", "mine", "createdAt" FROM (
+        SELECT CASE WHEN "fromCandidateId" = ${me} THEN "toCandidateId" ELSE "fromCandidateId" END AS "peerId",
+               "body", "fromCandidateId" = ${me} AS "mine", "createdAt", "id"
+        FROM "Message" WHERE "fromCandidateId" = ${me} OR "toCandidateId" = ${me}
+      ) m ORDER BY "peerId", "createdAt" DESC, "id" DESC`,
+    prisma.message.groupBy({
+      by: ["fromCandidateId"],
+      where: { toCandidateId: me, readAt: null },
+      _count: { _all: true },
+    }),
+  ]);
 
-    const conversationWhere = {
-      OR: [
-        { fromCandidateId: user.candidate.id, toCandidateId: peerId },
-        { fromCandidateId: peerId, toCandidateId: user.candidate.id },
-      ],
-    };
-    const afterId = searchParams.get("afterId");
-    if (afterId) {
-      const cursorMessage = await prisma.message.findFirst({
-        where: { id: afterId, ...conversationWhere },
-        select: { id: true },
-      });
-      if (!cursorMessage) {
-        return NextResponse.json({ error: "Invalid message cursor." }, { status: 400 });
-      }
-    }
-
-    const messages = await prisma.message.findMany({
-      where: conversationWhere,
-      ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    });
-    return NextResponse.json({ messages });
-  }
-
-  // All mutually accepted matches form available chat threads
-  const mutualInterests = await prisma.interest.findMany({
-    where: {
-      status: "ACCEPTED",
-      OR: [
-        { fromCandidateId: user.candidate.id },
-        { toCandidateId: user.candidate.id },
-      ],
-    },
-    include: {
-      fromCandidate: true,
-      toCandidate: true,
-    },
-    orderBy: { updatedAt: "desc" },
-  });
-
-  const threads = await Promise.all(
-    mutualInterests.map(async (i) => {
-      const other = i.fromCandidateId === user.candidate!.id ? i.toCandidate : i.fromCandidate;
-      const lastMsg = await prisma.message.findFirst({
-        where: {
-          OR: [
-            { fromCandidateId: user.candidate!.id, toCandidateId: other.id },
-            { fromCandidateId: other.id, toCandidateId: user.candidate!.id },
-          ],
+  const lastByPeer = new Map(lastMessages.map((m) => [m.peerId, m]));
+  const unreadByPeer = new Map(unread.map((u) => [u.fromCandidateId, u._count._all]));
+  const seen = new Set<string>();
+  const threads = matches
+    .flatMap((i) => {
+      const other = i.fromCandidateId === me ? i.toCandidate : i.fromCandidate;
+      if (seen.has(other.id)) return [];
+      seen.add(other.id);
+      const last = lastByPeer.get(other.id);
+      return [
+        {
+          candidateId: other.id,
+          interestId: i.id,
+          iSentInterest: i.fromCandidateId === me,
+          profileCode: other.profileCode,
+          fullName: other.fullName,
+          age: calcAge(other.dateOfBirth),
+          city: other.city,
+          profession: other.profession,
+          avatarTone: other.avatarTone,
+          photos: other.photos,
+          lastMessage: last?.body ?? null,
+          lastMessageMine: last?.mine ?? false,
+          lastMessageAt: last?.createdAt ?? i.updatedAt,
+          unread: unreadByPeer.get(other.id) ?? 0,
         },
-        orderBy: { createdAt: "desc" },
-      });
-      return {
-        candidateId: other.id,
-        profileCode: other.profileCode,
-        fullName: other.fullName,
-        age: calcAge(other.dateOfBirth),
-        city: other.city,
-        profession: other.profession,
-        avatarTone: other.avatarTone,
-        lastMessage: lastMsg?.body ?? "You matched! Say hello.",
-        lastMessageAt: lastMsg?.createdAt ?? i.updatedAt,
-      };
+      ];
     })
-  );
+    .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime());
 
-  let messages: Array<{
-    id: string;
-    fromCandidateId: string;
-    toCandidateId: string;
-    body: string;
-    createdAt: Date;
-  }> = [];
-
-  if (peerId && threads.some((t) => t.candidateId === peerId)) {
-    messages = await prisma.message.findMany({
-      where: {
-        OR: [
-          { fromCandidateId: user.candidate.id, toCandidateId: peerId },
-          { fromCandidateId: peerId, toCandidateId: user.candidate.id },
-        ],
-      },
-      orderBy: { createdAt: "asc" },
-    });
-  }
-
-  return NextResponse.json({ threads, messages, myCandidateId: user.candidate.id });
+  return NextResponse.json({ threads });
 }
 
-const msgSchema = z.object({
+const messageSchema = z.object({
   toCandidateId: z.string().min(1),
   body: z.string().trim().min(1).max(1000),
 });
 
 export async function POST(req: Request) {
   const user = await getCurrentUser();
-  if (!user || !user.candidate) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user?.candidate) return fail(401, "Unauthorized");
+  const parsed = messageSchema.safeParse(await readJson(req));
+  if (!parsed.success) return fail(400, "Write a message of up to 1,000 characters.");
+  const { toCandidateId, body } = parsed.data;
+
+  const limited = await rateLimit(`message:${user.id}`, 40, 60);
+  if (limited) return limited;
+  if (!(await canChat(user.candidate.id, toCandidateId))) {
+    return fail(403, "Chat is only available with mutual matches.");
   }
-
-  const raw = await req.json();
-  const parsed = msgSchema.safeParse(raw);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Message cannot be empty." }, { status: 400 });
-  }
-
-  // Only allow chat if mutual match exists
-  const mutual = await prisma.interest.findFirst({
-    where: {
-      status: "ACCEPTED",
-      OR: [
-        { fromCandidateId: user.candidate.id, toCandidateId: parsed.data.toCandidateId },
-        { fromCandidateId: parsed.data.toCandidateId, toCandidateId: user.candidate.id },
-      ],
-    },
-  });
-
-  if (!mutual) {
-    return NextResponse.json(
-      { error: "Chat is unlocked only after a mutual match." },
-      { status: 403 }
-    );
-  }
-
   const message = await prisma.message.create({
-    data: {
-      fromCandidateId: user.candidate.id,
-      toCandidateId: parsed.data.toCandidateId,
-      body: parsed.data.body,
-    },
+    data: { fromCandidateId: user.candidate.id, toCandidateId, body },
   });
-
   return NextResponse.json({ message }, { status: 201 });
 }

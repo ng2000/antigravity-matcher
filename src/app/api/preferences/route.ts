@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
@@ -15,15 +16,17 @@ const prefSchema = z.object({
   minHeightCm: z.number().int().min(120).max(220).optional(),
   maxHeightCm: z.number().int().min(120).max(220).optional(),
   minIncomeLakhs: z.number().int().min(0).max(500).optional(),
-  religions: z.array(z.string()).optional(),
-  communities: z.array(z.string()).optional(),
-  cities: z.array(z.string()).optional(),
-  maritalStatuses: z.array(z.string()).optional(),
-  educations: z.array(z.string()).optional(),
-  diets: z.array(z.string()).optional(),
+  religions: z.array(z.string().max(100)).max(60).optional(),
+  communities: z.array(z.string().max(100)).max(60).optional(),
+  cities: z.array(z.string().max(100)).max(60).optional(),
+  maritalStatuses: z.array(z.string().max(100)).max(60).optional(),
+  educations: z.array(z.string().max(100)).max(60).optional(),
+  diets: z.array(z.string().max(100)).max(60).optional(),
   mustHaveReligion: z.boolean().optional(),
   mustHaveLocation: z.boolean().optional(),
-});
+})
+  .refine((d) => (d.minAge ?? 0) <= (d.maxAge ?? 200), "The youngest age can't be above the oldest.")
+  .refine((d) => (d.minHeightCm ?? 0) <= (d.maxHeightCm ?? 300), "The minimum height can't be above the maximum.");
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -53,10 +56,10 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = prefSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid preferences payload." }, { status: 400 });
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Check your preferences." }, { status: 400 });
   }
 
   const d = parsed.data;
@@ -93,10 +96,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Only marriage bureaus can save preference presets." }, { status: 403 });
   }
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = prefSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid preset payload." }, { status: 400 });
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Check the preset." }, { status: 400 });
   }
 
   const d = parsed.data;
@@ -120,6 +123,9 @@ export async function POST(req: Request) {
     mustHaveLocation: d.mustHaveLocation ?? false,
   };
 
+  if (d.id && !(await prisma.partnerPreference.findFirst({ where: { id: d.id, bureauId: user.bureau.id } }))) {
+    return NextResponse.json({ error: "Preset not found." }, { status: 404 });
+  }
   const preset = d.id
     ? await prisma.partnerPreference.update({
         where: { id: d.id, bureauId: user.bureau.id },

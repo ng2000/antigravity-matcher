@@ -1,22 +1,16 @@
-import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { AVATAR_TONES } from "@/lib/constants";
+import { ageProblem, dateSchema, newProfileCode } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
 
 const PAGE_SIZE = 25;
-
-function isValidPastDate(value: string): boolean {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value &&
-    date <= new Date();
-}
 
 const createUserSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
@@ -25,7 +19,7 @@ const createUserSchema = z.object({
   password: z.string().min(8).max(128),
   role: z.enum(["USER", "BUREAU", "ADMIN"]),
   gender: z.enum(["Male", "Female"]).optional(),
-  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidPastDate, "Date of birth must be a valid past date.").optional(),
+  dateOfBirth: dateSchema.optional(),
   city: z.string().trim().max(100).optional(),
   state: z.string().trim().max(100).optional(),
   religion: z.string().trim().max(80).optional(),
@@ -39,6 +33,10 @@ const createUserSchema = z.object({
 }).superRefine((data, ctx) => {
   if (data.role === "USER" && (!data.gender || !data.dateOfBirth || !data.city || !data.religion || !data.community)) {
     ctx.addIssue({ code: "custom", message: "Complete the member profile details." });
+  }
+  if (data.role === "USER" && data.gender && data.dateOfBirth) {
+    const problem = ageProblem(data.dateOfBirth, data.gender);
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
   }
   if (data.role === "BUREAU" && (!data.city || !data.state || !data.phone)) {
     ctx.addIssue({ code: "custom", message: "Bureau accounts require a phone, city, and state." });
@@ -132,7 +130,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = createUserSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -165,7 +163,7 @@ export async function POST(req: Request) {
         const gender = data.gender!;
         const candidate = await tx.candidateProfile.create({
           data: {
-            profileCode: `SUT-${randomBytes(4).toString("hex").toUpperCase()}`,
+            profileCode: newProfileCode(),
             userId: created.id,
             managedByLabel: "Self",
             fullName: data.fullName,
@@ -175,19 +173,19 @@ export async function POST(req: Request) {
             maritalStatus: "Never Married",
             religion: data.religion!,
             community: data.community!,
-            motherTongue: "Hindi",
+            motherTongue: "",
             city: data.city!,
-            state: data.state || "Delhi",
-            education: data.education || "B.Tech / B.E.",
-            profession: data.profession || "Working Professional",
-            annualIncomeLakhs: 15,
-            about: "Tell potential matches about your values, career, family, and what you are looking for.",
-            hobbies: JSON.stringify(["Travel", "Reading"]),
+            state: data.state || "",
+            education: data.education || "",
+            profession: data.profession || "",
+            annualIncomeLakhs: 0,
+            about: "",
+            hobbies: "[]",
             avatarTone: AVATAR_TONES[Math.floor(Math.random() * AVATAR_TONES.length)],
             contactPhone: data.phone || null,
             contactEmail: email,
             verificationStatus: "PENDING",
-            completionScore: 60,
+            completionScore: 30,
           },
         });
         await tx.partnerPreference.create({
@@ -195,11 +193,11 @@ export async function POST(req: Request) {
             label: `${data.fullName}'s Preferences`,
             candidateId: candidate.id,
             gender: gender === "Male" ? "Female" : "Male",
-            minAge: 23,
-            maxAge: 34,
+            minAge: 21,
+            maxAge: 45,
             minHeightCm: 150,
             maxHeightCm: 192,
-            religions: JSON.stringify([data.religion]),
+            religions: JSON.stringify([]),
             communities: JSON.stringify([]),
             cities: JSON.stringify([]),
             maritalStatuses: JSON.stringify(["Never Married"]),

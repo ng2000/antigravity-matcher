@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
@@ -9,18 +10,22 @@ const schema = z.object({
   approvalStatus: z.enum(["APPROVED", "PENDING", "REJECTED"]),
 });
 
-export async function PATCH(req: Request, context: { params: { id: string } }) {
+export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = schema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid status." }, { status: 400 });
 
+  const id = (await context.params).id;
+  if (!(await prisma.bureauProfile.findUnique({ where: { id }, select: { id: true } }))) {
+    return NextResponse.json({ error: "Bureau not found." }, { status: 404 });
+  }
   const bureau = await prisma.bureauProfile.update({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
     data: { approvalStatus: parsed.data.approvalStatus },
   });
 

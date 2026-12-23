@@ -1,5 +1,6 @@
-import { del } from "@vercel/blob";
+import { deletePhotos } from "@/lib/storage";
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
@@ -13,20 +14,20 @@ const orderSchema = z.object({
 
 export async function PATCH(
   request: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
-  const parsed = orderSchema.safeParse(await request.json());
+  const parsed = orderSchema.safeParse(await readJson(request));
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid photo order." }, { status: 400 });
   }
   const photoIds = parsed.data.photoIds;
-  if (new Set(photoIds).size !== photoIds.length || !photoIds.includes(context.params.id)) {
+  if (new Set(photoIds).size !== photoIds.length || !photoIds.includes((await context.params).id)) {
     return NextResponse.json({ error: "Invalid photo order." }, { status: 400 });
   }
 
   const targetPhoto = await prisma.candidatePhoto.findUnique({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
     select: { candidateId: true },
   });
   if (!targetPhoto) return NextResponse.json({ error: "Photo not found." }, { status: 404 });
@@ -60,11 +61,11 @@ export async function PATCH(
 
 export async function DELETE(
   _request: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
   const photo = await prisma.candidatePhoto.findUnique({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
   });
   if (!photo) {
     return NextResponse.json({ error: "Photo not found." }, { status: 404 });
@@ -74,7 +75,7 @@ export async function DELETE(
   }
 
   try {
-    await del([photo.pathname, photo.previewPath]);
+    await deletePhotos([photo.pathname, photo.previewPath]);
   } catch (error) {
     console.error("Could not delete profile photo from private storage.", error);
     return NextResponse.json(

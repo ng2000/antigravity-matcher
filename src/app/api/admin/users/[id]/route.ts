@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -6,23 +7,12 @@ import { getCurrentUser, logAudit } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
-const pastDate = z.string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => {
-    const date = new Date(`${value}T00:00:00.000Z`);
-    return Number.isFinite(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value &&
-      date <= new Date();
-  }, "Date of birth must be a valid past date.");
-
 const schema = z.object({
   fullName: z.string().trim().min(2).max(100).optional(),
   email: z.string().email().max(254).optional(),
   phone: z.string().trim().max(24).nullable().optional(),
   status: z.enum(["ACTIVE", "SUSPENDED", "BANNED"]).optional(),
   candidate: z.object({
-    gender: z.enum(["Male", "Female"]).optional(),
-    dateOfBirth: pastDate.optional(),
     city: z.string().trim().min(1).max(100).optional(),
     state: z.string().trim().min(1).max(100).optional(),
     religion: z.string().trim().min(1).max(80).optional(),
@@ -45,13 +35,13 @@ const schema = z.object({
   }).partial().optional(),
 }).refine((data) => Object.keys(data).length > 0, "Provide at least one field to update.");
 
-export async function PATCH(req: Request, context: { params: { id: string } }) {
+export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   const admin = await getCurrentUser();
   if (!admin || admin.role !== "ADMIN") {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -61,12 +51,12 @@ export async function PATCH(req: Request, context: { params: { id: string } }) {
   }
 
   const data = parsed.data;
-  if (context.params.id === admin.id && data.status && data.status !== "ACTIVE") {
+  if ((await context.params).id === admin.id && data.status && data.status !== "ACTIVE") {
     return NextResponse.json({ error: "You cannot suspend or ban your own admin account." }, { status: 400 });
   }
 
   const existing = await prisma.user.findUnique({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
     select: { id: true, candidate: { select: { id: true } }, bureau: { select: { id: true } } },
   });
   if (!existing) return NextResponse.json({ error: "Account not found." }, { status: 404 });

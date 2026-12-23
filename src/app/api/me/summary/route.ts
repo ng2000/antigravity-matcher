@@ -1,0 +1,38 @@
+import { NextResponse } from "next/server";
+import { fail } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
+
+export const runtime = "nodejs";
+
+/** Badge counts for the member navigation. */
+export async function GET() {
+  const user = await getCurrentUser();
+  if (!user?.candidate) return fail(401, "Unauthorized");
+  const me = user.candidate.id;
+  const visible = { AND: [PUBLIC_PROFILE, notBlockedWith(me)] };
+  const [pendingInterests, unreadMessages] = await Promise.all([
+    prisma.interest.count({ where: { toCandidateId: me, status: "PENDING", fromCandidate: { is: visible } } }),
+    prisma.message.count({
+      where: {
+        toCandidateId: me,
+        readAt: null,
+        fromCandidate: {
+          is: {
+            AND: [
+              visible,
+              {
+                OR: [
+                  { interestsSent: { some: { toCandidateId: me, status: "ACCEPTED" } } },
+                  { interestsReceived: { some: { fromCandidateId: me, status: "ACCEPTED" } } },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    }),
+  ]);
+  return NextResponse.json({ pendingInterests, unreadMessages });
+}

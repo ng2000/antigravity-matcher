@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowLeft, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
 import { PhotoGallery, PhotoReference } from "./PhotoGallery";
 
 interface ProfilePhoto extends PhotoReference {
@@ -10,6 +10,25 @@ interface ProfilePhoto extends PhotoReference {
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILE_SIZE = 4 * 1024 * 1024;
+const MAX_SOURCE_SIZE = 40 * 1024 * 1024;
+
+/** Phone photos often exceed the upload limit, so shrink them on the device first. */
+async function shrink(file: File): Promise<File> {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 1.5 * 1024 * 1024) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    return blob ? new File([blob], "photo.jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file; // The server validates and explains anything it can't accept.
+  }
+}
 
 export function ProfilePhotosManager({
   name,
@@ -68,8 +87,8 @@ export function ProfilePhotosManager({
         setError("Use JPEG, PNG, or WebP images.");
         return;
       }
-      if (file.size === 0 || file.size > MAX_FILE_SIZE) {
-        setError("Each photo must be smaller than 4 MB.");
+      if (file.size === 0 || file.size > MAX_SOURCE_SIZE) {
+        setError("That photo is too large. Choose one under 40 MB.");
         return;
       }
     }
@@ -78,7 +97,9 @@ export function ProfilePhotosManager({
     try {
       for (let index = 0; index < files.length; index += 1) {
         const formData = new FormData();
-        formData.append("file", files[index]);
+        const file = await shrink(files[index]);
+        if (file.size > MAX_FILE_SIZE) throw new Error("That photo is too large. Choose a smaller one.");
+        formData.append("file", file);
         if (candidateId) formData.append("candidateId", candidateId);
         const response = await fetch("/api/profile/photos", {
           method: "POST",
@@ -171,15 +192,14 @@ export function ProfilePhotosManager({
   }
 
   return (
-    <section className="card space-y-4 p-6" aria-labelledby="profile-photos-heading">
+    <section className="card space-y-4 p-5" aria-labelledby="profile-photos-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="profile-photos-heading" className="font-serif text-xl font-bold text-stone-900">
+          <h2 id="profile-photos-heading" className="text-lg font-semibold text-stone-900">
             Profile photos
           </h2>
-          <p className="mt-1 max-w-xl text-xs leading-relaxed text-stone-500">
-            Add up to {maxPhotos} photos. Your first photo is the cover shown to matches.
-            When photo blur is on, others see a privacy-blurred preview until an interest is accepted.
+          <p className="mt-1 max-w-xl text-sm text-stone-600">
+            Add up to {maxPhotos}. The first is the cover. Location data is removed from every photo.
           </p>
         </div>
         <button
@@ -214,20 +234,20 @@ export function ProfilePhotosManager({
       ) : photos.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-8 text-center">
           <ImagePlus className="mx-auto h-8 w-8 text-stone-400" />
-          <p className="mt-2 text-sm font-semibold text-stone-700">A photo helps make a real connection</p>
-          <p className="mt-1 text-xs text-stone-500">Add a clear, recent photo you are comfortable sharing.</p>
+          <p className="mt-2 text-sm font-semibold text-stone-700">Profiles with a clear, recent photo get more replies</p>
+          <p className="mt-1 text-xs text-stone-500">JPEG, PNG or WebP.</p>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           {photos.map((photo, index) => (
-            <div key={photo.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
+            <div key={photo.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-surface">
               <PhotoGallery
                 photos={[photo]}
                 name={name}
                 tone={tone}
-                className="aspect-[4/3]"
+                className="aspect-[4/5] w-full"
               />
-              <div className="flex items-center justify-between gap-2 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1 p-2">
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600">
                   {photo.isPrimary ? <><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" /> Cover photo</> : `Photo ${index + 1}`}
                 </span>
@@ -243,7 +263,7 @@ export function ProfilePhotosManager({
                     {pendingPhotoAction === `order:${photo.id}:-1` ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      <ArrowUp className="h-4 w-4" />
+                      <ArrowLeft className="h-4 w-4" />
                     )}
                   </button>
                   <button
@@ -257,7 +277,7 @@ export function ProfilePhotosManager({
                     {pendingPhotoAction === `order:${photo.id}:1` ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      <ArrowDown className="h-4 w-4" />
+                      <ArrowRight className="h-4 w-4" />
                     )}
                   </button>
                   <button

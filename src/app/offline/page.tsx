@@ -1,31 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import { WifiOff, RefreshCw } from "lucide-react";
+import { Logo } from "@/components/ui/Logo";
 
 export default function OfflinePage() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#faf7f5] px-6 text-center">
-      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
-        <WifiOff className="h-8 w-8" />
-      </div>
-      <h1 className="mt-5 font-serif text-2xl font-bold text-stone-900">
-        You&apos;re offline
-      </h1>
-      <p className="mt-2 max-w-sm text-sm text-stone-600">
-        Sutra needs an active internet connection to load live profiles, interests, and messages.
-      </p>
-      <div className="mt-6 flex gap-3">
-        <button
-          onClick={() => window.location.reload()}
-          className="btn-primary text-xs"
-        >
-          <RefreshCw className="h-4 w-4" /> Retry Connection
-        </button>
-        <Link href="/" className="btn-secondary text-xs">
-          Home
-        </Link>
-      </div>
-    </div>
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-5 px-6 text-center">
+      <Logo />
+      <h1 className="font-serif text-4xl">You&apos;re offline</h1>
+      <p className="max-w-sm text-stone-600">Sutra needs a connection to load profiles and messages. Check your internet and try again.</p>
+      <button type="button" onClick={() => window.location.reload()} className="btn-primary">Try again</button>
+    </main>
   );
 }

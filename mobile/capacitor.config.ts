@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
-// Point SUTRA_APP_URL to your deployed HTTPS site (e.g., https://sutra.yourdomain.com)
-// or to your local LAN IP during dev testing (e.g., http://192.168.1.10:3000).
-const serverUrl = process.env.SUTRA_APP_URL || "http://10.0.2.2:3000";
+// Release builds load the live site. For local testing set SUTRA_APP_URL,
+// e.g. http://10.0.2.2:3000 (emulator) or http://192.168.1.10:3000 (phone on the same Wi-Fi).
+const serverUrl = process.env.SUTRA_APP_URL || "https://sutra-matchmaking-platform.vercel.app";
 const isHttpDev = serverUrl.startsWith("http://");
 
 const config: CapacitorConfig = {
@@ -13,22 +13,23 @@ const config: CapacitorConfig = {
     url: serverUrl,
     cleartext: isHttpDev,
     androidScheme: "https",
-    allowNavigation: ["*"],
+    // Only our own site runs inside the app; any other link opens in the browser.
+    allowNavigation: [new URL(serverUrl).hostname],
   },
   android: {
-    backgroundColor: "#faf7f5",
+    backgroundColor: "#3d0f2f",
     allowMixedContent: isHttpDev,
   },
   plugins: {
     SplashScreen: {
       launchShowDuration: 1500,
-      backgroundColor: "#faf7f5",
+      backgroundColor: "#3d0f2f",
       showSpinner: true,
-      spinnerColor: "#be123c",
+      spinnerColor: "#f2a31b",
     },
     StatusBar: {
       style: "LIGHT",
-      backgroundColor: "#be123c",
+      backgroundColor: "#3d0f2f",
     },
   },
 };

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { del, put } from "@vercel/blob";
+import { deletePhotos, storePhoto } from "@/lib/storage";
 import sharp from "sharp";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -10,11 +10,6 @@ export const runtime = "nodejs";
 
 const MAX_PHOTOS = 6;
 const MAX_FILE_SIZE = 4 * 1024 * 1024;
-const MIME_EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
 
 function detectImageMime(bytes: Buffer): string | null {
   if (
@@ -108,10 +103,16 @@ export async function POST(request: Request) {
     );
   }
 
+  // Re-encoding strips EXIF, which can include the GPS location where the photo was taken.
+  let original: Buffer;
   let preview: Buffer;
   try {
-    preview = await sharp(bytes, { limitInputPixels: 20_000_000 })
+    original = await sharp(bytes, { limitInputPixels: 50_000_000 })
       .rotate()
+      .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer();
+    preview = await sharp(original)
       .resize(480, 640, { fit: "cover" })
       .blur(28)
       .webp({ quality: 45 })
@@ -125,23 +126,15 @@ export async function POST(request: Request) {
 
   const photoId = randomUUID();
   const basePath = `profiles/${candidateId}/${photoId}`;
-  const pathname = `${basePath}.${MIME_EXTENSIONS[mimeType]}`;
+  const pathname = `${basePath}.webp`;
   const previewPath = `${basePath}-preview.webp`;
   const storedPaths: string[] = [];
 
   try {
-    await put(pathname, bytes, {
-      access: "private",
-      contentType: mimeType,
-      cacheControlMaxAge: 60,
-    });
+    await storePhoto(pathname, original, "image/webp");
     storedPaths.push(pathname);
 
-    await put(previewPath, preview, {
-      access: "private",
-      contentType: "image/webp",
-      cacheControlMaxAge: 60,
-    });
+    await storePhoto(previewPath, preview, "image/webp");
     storedPaths.push(previewPath);
 
     const photo = await prisma.candidatePhoto.create({
@@ -168,7 +161,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (storedPaths.length > 0) {
       try {
-        await del(storedPaths);
+        await deletePhotos(storedPaths);
       } catch (cleanupError) {
         console.error("Could not clean up an incomplete profile photo upload.", cleanupError);
       }

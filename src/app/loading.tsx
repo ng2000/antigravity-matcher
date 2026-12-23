@@ -1,12 +1,10 @@
-import { Loader2 } from "lucide-react";
+import { LogoMark } from "@/components/ui/Logo";
 
 export default function Loading() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#faf7f5]">
-      <div role="status" aria-live="polite" className="flex items-center gap-3 text-sm font-medium text-stone-600">
-        <Loader2 className="h-5 w-5 animate-spin text-brand-700" />
-        Loading Sutra...
-      </div>
+    <main role="status" className="flex min-h-dvh items-center justify-center">
+      <LogoMark className="h-14 w-14 animate-pulse" />
+      <span className="sr-only">Loading</span>
     </main>
   );
 }

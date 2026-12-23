@@ -2,16 +2,15 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Sutra — Matchmaking & Marriage Bureau Platform",
+    name: "Sutra Matrimony",
     short_name: "Sutra",
-    description:
-      "Unified matchmaking platform for individuals, families, verified marriage bureaus, and administrators.",
+    description: "Matrimony for people who are serious about marriage.",
     start_url: "/",
     scope: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#faf7f5",
-    theme_color: "#be123c",
+    background_color: "#3d0f2f",
+    theme_color: "#3d0f2f",
     categories: ["lifestyle", "social"],
     icons: [
       {
@@ -34,24 +33,8 @@ export default function manifest(): MetadataRoute.Manifest {
       },
     ],
     shortcuts: [
-      {
-        name: "Member Matches",
-        short_name: "Matches",
-        url: "/dashboard",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
-      },
-      {
-        name: "Bureau Dashboard",
-        short_name: "Bureau",
-        url: "/bureau",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
-      },
-      {
-        name: "Admin Console",
-        short_name: "Admin",
-        url: "/admin",
-        icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
-      },
+      { name: "Interests", url: "/dashboard?tab=interests", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Chats", url: "/dashboard?tab=chats", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
@@ -53,11 +54,23 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const raw = await req.json();
+  const raw = await readJson(req);
   const parsed = noteSchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid note payload." }, { status: 400 });
   }
+
+  const target = await prisma.candidateProfile.findFirst({
+    where: {
+      id: parsed.data.candidateId,
+      OR: [
+        { managedByBureauId: user.bureau.id },
+        ...(user.bureau.approvalStatus === "APPROVED" ? [{ visibleToBureaus: true }] : []),
+      ],
+    },
+    select: { id: true },
+  });
+  if (!target) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
 
   const saved = await prisma.bureauNote.upsert({
     where: {

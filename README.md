@@ -1,41 +1,37 @@
-# Sutra — Unified Matchmaking & Marriage Bureau Platform
+# Sutra Matrimony
 
-One unified Next.js + Prisma + PostgreSQL platform serving three distinct portals:
+A matrimonial service with three workspaces on one Next.js + Prisma + PostgreSQL app:
 
-1. **End-User Portal (`/dashboard`)** — Smart match feed with weighted compatibility scoring, search/filters, shortlist, send/accept/decline interests, mutual-match chat, partner preference editor, printable Biodata PDF, and privacy toggles (including opt-out from bureau discovery and photo blur).
-2. **Marriage Bureau Dashboard (`/bureau`)** — High-speed searchable directory (by name, profile ID, city, religion, age, income), saved client preference presets with 1-click directory ranking, offline bureau-managed client profiles, introduction requests, private notes & match pipeline tracker, and bureau-branded Biodata PDF export.
-3. **Admin Console (`/admin`)** — Platform KPIs, marriage bureau KYC approval queue, candidate verification & suspension moderation, report resolution queue, and full audit log history.
+- **Members** (`/dashboard`): guided profile creation, matches ranked by their own preferences, interests, chat after a match, saved profiles, privacy controls, printable biodata.
+- **Marriage bureaus** (`/bureau`): client profiles, a directory of members who opted in, client briefs that rank the directory, introductions, private follow-ups.
+- **Administrators** (`/admin`): review queues for profiles and bureaus, reports, accounts, activity log.
 
-## Local Demo Accounts (Development Only)
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how it works. [PROJECT_STATUS.md](PROJECT_STATUS.md) has the release checklist.
 
-The seed script creates these accounts for local testing only. Demo setup refuses to run in production or when `DATABASE_URL` points to a non-local database.
+## Run it locally
 
-Set a local-only seed password before setup:
+You need Node 20.9 or newer and a **local** PostgreSQL database.
 
-```powershell
-$env:DEMO_SEED_PASSWORD = "choose-a-local-password-of-at-least-12-characters"
-npm run db:setup
-```
-
-Use a local PostgreSQL database for `npm run db:setup`; never point it at the production Supabase database.
-
-| Role | Email | Portal |
-| :--- | :--- | :--- |
-| End User | `user@sutra.app` | `/dashboard` |
-| Marriage Bureau (Approved) | `bureau@sutra.app` | `/bureau` |
-| Marriage Bureau (Pending) | `sharma.matrimony@sutra.app` | `/bureau` |
-| Platform Admin | `admin@sutra.app` | `/admin` |
-
-## Local Setup
+1. Copy `.env.example` to `.env.local` and set `DATABASE_URL`, `DIRECT_URL`, `LOCAL_BLOB_DIR` and `DEMO_SEED_PASSWORD` (12+ characters).
+2. The Prisma command line reads `.env`, not `.env.local`, so set the two database URLs in your shell as well.
+3. Then:
 
 ```bash
 npm install
-npm run db:setup
+npm run db:setup   # creates tables and demo data; refuses non-local databases
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser.
+Demo accounts, all using `DEMO_SEED_PASSWORD`: `user@sutra.app`, `bureau@sutra.app`, `sharma.matrimony@sutra.app` (bureau awaiting review), `admin@sutra.app`.
 
-## Deployment
+## Checks
 
-Pushes to the `main` branch trigger automatic production deployments through Vercel.
+```bash
+npm test           # matching, interest, age and privacy rules
+npm run typecheck
+npm run build
+```
+
+## Deploy
+
+Pushing to `main` deploys to production on Vercel. Apply database migrations **before** pushing code that needs them. See the checklist in PROJECT_STATUS.md.

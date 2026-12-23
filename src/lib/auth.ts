@@ -8,7 +8,7 @@ const SESSION_TTL_MS = SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 export type AppRole = "USER" | "BUREAU" | "ADMIN";
 
-function hashToken(raw: string): string {
+export function hashToken(raw: string): string {
   return crypto.createHash("sha256").update(raw).digest("hex");
 }
 
@@ -25,7 +25,7 @@ export async function createSession(userId: string) {
     },
   });
 
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, rawToken, {
     httpOnly: true,
     sameSite: "lax",
@@ -39,7 +39,7 @@ export async function createSession(userId: string) {
 }
 
 export async function destroySession() {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
   if (rawToken) {
     await prisma.session.deleteMany({
@@ -55,7 +55,7 @@ export async function destroySession() {
 }
 
 export async function getCurrentUser() {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE)?.value;
   if (!rawToken) return null;
 
@@ -87,7 +87,7 @@ export async function getCurrentUser() {
 }
 
 export async function getPhotoViewer() {
-  const rawToken = cookies().get(SESSION_COOKIE)?.value;
+  const rawToken = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!rawToken) return null;
 
   const session = await prisma.session.findUnique({
@@ -111,6 +111,14 @@ export async function getPhotoViewer() {
   }
 
   return session.user;
+}
+
+/** Signs out every device except the one making this request. */
+export async function destroyOtherSessions(userId: string) {
+  const rawToken = (await cookies()).get(SESSION_COOKIE)?.value;
+  await prisma.session.deleteMany({
+    where: { userId, ...(rawToken ? { NOT: { tokenHash: hashToken(rawToken) } } : {}) },
+  });
 }
 
 export function dashboardPathForRole(role: string): string {

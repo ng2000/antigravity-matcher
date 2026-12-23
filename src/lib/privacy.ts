@@ -2,7 +2,7 @@ import { CandidateProfile } from "@prisma/client";
 
 type CandidatePrivacyFields = Pick<
   CandidateProfile,
-  "id" | "managedByBureauId" | "hideContactInfo" | "contactPhone" | "contactEmail"
+  "id" | "dateOfBirth" | "managedByBureauId" | "hideContactInfo" | "contactPhone" | "contactEmail"
 >;
 
 export type SanitizedCandidate<T extends CandidatePrivacyFields = CandidateProfile> = Omit<
@@ -43,6 +43,8 @@ export function sanitizeCandidateForViewer<T extends CandidatePrivacyFields>(
 
   return {
     ...publicCandidate,
+    // Everyone sees an age. The exact birth date needs a match, even if contact details are public.
+    dateOfBirth: isOwner || isManagingBureau || isAdmin || options.hasMutualMatch ? candidate.dateOfBirth : "",
     contactPhone: contactUnlocked ? contactPhone : null,
     contactEmail: contactUnlocked ? contactEmail : null,
     contactUnlocked,

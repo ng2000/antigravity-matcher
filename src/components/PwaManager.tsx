@@ -32,7 +32,7 @@ export function PwaManager() {
       Boolean((window.navigator as any).standalone);
     if (isStandalone) return;
 
-    const alreadyDismissed = window.sessionStorage.getItem(DISMISS_KEY) === "1";
+    const alreadyDismissed = window.localStorage.getItem(DISMISS_KEY) === "1";
     setDismissed(alreadyDismissed);
 
     const onBeforeInstall = (e: Event) => {
@@ -73,7 +73,7 @@ export function PwaManager() {
   function handleDismiss() {
     setDismissed(true);
     try {
-      window.sessionStorage.setItem(DISMISS_KEY, "1");
+      window.localStorage.setItem(DISMISS_KEY, "1");
     } catch {
       // ignore
     }
@@ -82,8 +82,8 @@ export function PwaManager() {
   if (dismissed || (!deferredPrompt && !showIosHint)) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-40 mx-auto max-w-md no-print">
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-white/95 px-4 py-3 shadow-xl backdrop-blur">
+    <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] left-4 right-4 z-40 lg:bottom-4 mx-auto max-w-md no-print">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-surface px-4 py-3 shadow-xl backdrop-blur">
         <div className="flex min-w-0 items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

@@ -1,0 +1,251 @@
+"use client";
+
+import { Ban, Bookmark, Building2, Check, FileText, Flag, Heart, Mail, MessageCircle, Minus, Phone, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { messageOf, request } from "@/lib/client";
+import { formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
+import { BiodataModal } from "../BiodataModal";
+import { PhotoCarousel } from "../PhotoGallery";
+import { Button, Field, Sheet, useToast } from "../ui";
+import type { Candidate } from "./types";
+
+export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-5 gap-y-2.5 text-[15px]">
+      {rows.filter(([, value]) => value).map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="text-stone-500">{label}</dt>
+          <dd className="font-medium text-stone-900">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const REASONS = ["Fake or misleading profile", "Inappropriate photos or messages", "Asking for money", "Already married", "Under legal marriage age", "Something else"];
+
+export function ReportSheet({ person, onClose, onBlocked }: { person: { id: string; fullName: string }; onClose: () => void; onBlocked: () => void }) {
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [details, setDetails] = useState("");
+  const [block, setBlock] = useState(true);
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await request("/api/reports", { method: "POST", json: { reportedCandidateId: person.id, reason, details: details.trim() || undefined } });
+      if (block) await request("/api/blocks", { method: "POST", json: { candidateId: person.id } });
+      toast(block ? "Report sent and profile blocked." : "Report sent. Our team will review it.");
+      onClose();
+      if (block) onBlocked();
+    } catch (err) {
+      toast(messageOf(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet title={`Report ${person.fullName}`} size="sm" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4 p-5">
+        <p className="text-sm text-stone-600">They won&apos;t be told who reported them.</p>
+        <fieldset className="space-y-1">
+          <legend className="label">What&apos;s wrong?</legend>
+          {REASONS.map((r) => (
+            <label key={r} className="flex min-h-[40px] items-center gap-3 text-[15px]">
+              <input type="radio" name="reason" required value={r} checked={reason === r} onChange={() => setReason(r)} className="h-4 w-4 accent-[#7e1f57]" /> {r}
+            </label>
+          ))}
+        </fieldset>
+        <Field label="Details (optional)">
+          {(id) => <textarea id={id} rows={3} maxLength={1000} className="input" value={details} onChange={(e) => setDetails(e.target.value)} />}
+        </Field>
+        <label className="flex items-center gap-3 text-[15px]">
+          <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="h-4 w-4 accent-[#7e1f57]" /> Also block this person
+        </label>
+        <Button type="submit" variant="danger" busy={busy} className="w-full">Send report</Button>
+      </form>
+    </Sheet>
+  );
+}
+
+export function BlockSheet({ person, onClose, onBlocked }: { person: { id: string; fullName: string }; onClose: () => void; onBlocked: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setBusy(true);
+    try {
+      await request("/api/blocks", { method: "POST", json: { candidateId: person.id } });
+      toast(`${person.fullName} is blocked.`);
+      onClose();
+      onBlocked();
+    } catch (err) {
+      toast(messageOf(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet title={`Block ${person.fullName}?`} size="sm" onClose={onClose}>
+      <div className="space-y-5 p-5">
+        <p className="text-stone-700">You won&apos;t see each other anywhere on Sutra, and any match or chat between you ends. They aren&apos;t notified.</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="danger" busy={busy} onClick={confirm}>Block</Button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+export interface ProfileActions {
+  busy: string | null;
+  onInterest: (c: Candidate) => void;
+  onWithdraw: (c: Candidate) => void;
+  onPass: (c: Candidate) => void;
+  onSave: (c: Candidate) => void;
+  onMessage: (id: string) => void;
+  onRemoved: (id: string) => void;
+}
+
+export function InterestButton({ c, actions, className = "" }: { c: Candidate; actions: ProfileActions; className?: string }) {
+  const busy = actions.busy === `interest:${c.id}`;
+  const status = c.interest?.status;
+  if (status === "ACCEPTED") {
+    return c.managedByBureau ? (
+      <span className={`inline-flex min-h-[42px] items-center justify-center rounded-xl bg-emerald-50 px-4 text-sm font-semibold text-emerald-700 ${className}`}>Matched</span>
+    ) : (
+      <Button className={className} onClick={() => actions.onMessage(c.id)}><MessageCircle className="h-4 w-4" aria-hidden="true" /> Message</Button>
+    );
+  }
+  if (status === "PENDING" && c.interest?.direction === "sent") {
+    return <Button variant="secondary" busy={busy} className={className} onClick={() => actions.onWithdraw(c)}>Withdraw interest</Button>;
+  }
+  if (status === "DECLINED" && c.interest?.direction === "sent") {
+    return <span className={`inline-flex min-h-[42px] items-center justify-center rounded-xl bg-stone-100 px-4 text-sm font-medium text-stone-600 ${className}`}>Not a match</span>;
+  }
+  const received = c.interest?.direction === "received" && status === "PENDING";
+  return (
+    <Button busy={busy} disabled={actions.busy !== null} className={className} onClick={() => actions.onInterest(c)}>
+      {!busy && <Heart className="h-4 w-4" aria-hidden="true" />} {received ? "Accept interest" : "Send interest"}
+    </Button>
+  );
+}
+
+export function ProfileSheet({
+  c,
+  actions,
+  onClose,
+  preview = false,
+  footer,
+  bureauName,
+}: {
+  c: Candidate;
+  actions?: ProfileActions;
+  onClose: () => void;
+  preview?: boolean;
+  /** Replaces the member actions, e.g. in the bureau workspace. */
+  footer?: React.ReactNode;
+  bureauName?: string;
+}) {
+  const [dialog, setDialog] = useState<"report" | "block" | "biodata" | null>(null);
+  const hobbies = safeJsonArray(c.hobbies);
+  const met = c.criteria.filter((x) => x.met).length;
+  const locked = c.blurPhotos && c.interest?.status !== "ACCEPTED" && !preview && !(bureauName && c.contactUnlocked);
+  const heading = "mb-3 text-lg font-semibold";
+  return (
+    <Sheet
+      title={preview ? "How others see you" : c.profileCode}
+      size="lg"
+      onClose={onClose}
+      footer={
+        footer ?? (actions && (
+          <div className="flex items-center gap-2">
+            {!c.interest && <Button variant="secondary" disabled={actions.busy !== null} onClick={() => actions.onPass(c)}>Not for me</Button>}
+            <button type="button" onClick={() => actions.onSave(c)} disabled={actions.busy !== null} aria-pressed={c.shortlisted} aria-label={c.shortlisted ? "Remove from saved" : "Save profile"} className="icon-btn border border-stone-300">
+              <Bookmark className={`h-5 w-5 ${c.shortlisted ? "fill-current text-brand-600" : ""}`} />
+            </button>
+            <InterestButton c={c} actions={actions} className="flex-1" />
+          </div>
+        ))
+      }
+    >
+      <div className="sm:grid sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[62dvh] w-full sm:sticky sm:top-0 sm:max-h-none" />
+        <div className="space-y-7 p-5 sm:p-6">
+          <div>
+            <h3 className="font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
+            <p className="mt-1 text-stone-600">{c.profession}, {c.city}</p>
+            <div className="mt-3 flex flex-wrap gap-2 text-sm">
+              {c.verificationStatus === "VERIFIED" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-700"><ShieldCheck className="h-4 w-4" aria-hidden="true" /> Reviewed by Sutra</span>
+              )}
+              {c.managedByBureau ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 font-medium text-amber-800"><Building2 className="h-4 w-4" aria-hidden="true" /> Represented by {c.managedByBureau.businessName}</span>
+              ) : (
+                <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">Profile created by {c.managedByLabel.toLowerCase()}</span>
+              )}
+            </div>
+          </div>
+
+          {c.contactUnlocked && !preview && (c.contactPhone || c.contactEmail) && (
+            <section className="rounded-2xl bg-emerald-50 p-4">
+              <h4 className="font-semibold text-emerald-800">Contact details</h4>
+              <div className="mt-2 space-y-1.5 text-[15px]">
+                {c.contactPhone && <a href={`tel:${c.contactPhone.replace(/\s/g, "")}`} className="flex items-center gap-2 font-medium"><Phone className="h-4 w-4" aria-hidden="true" /> {c.contactPhone}</a>}
+                {c.contactEmail && <a href={`mailto:${c.contactEmail}`} className="flex items-center gap-2 break-all font-medium"><Mail className="h-4 w-4 shrink-0" aria-hidden="true" /> {c.contactEmail}</a>}
+              </div>
+            </section>
+          )}
+
+          {c.criteria.length > 0 && !preview && (
+            <section>
+              <h4 className={heading}>{bureauName ? `Fits ${met} of ${c.criteria.length} points in this brief` : `Fits ${met} of your ${c.criteria.length} preferences`}</h4>
+              <ul className="grid gap-x-5 gap-y-2 text-[15px] sm:grid-cols-2">
+                {c.criteria.map((x) => (
+                  <li key={x.key} className="flex items-start gap-2">
+                    {x.met ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-label="Fits" /> : <Minus className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-label="Differs" />}
+                    <span className={x.met ? "" : "text-stone-500"}>{x.label}: {x.value}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section>
+            <h4 className={heading}>About</h4>
+            <p className="whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>
+            {hobbies.length > 0 && (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {hobbies.map((h) => <li key={h} className="rounded-full border border-stone-300 px-3 py-1 text-sm text-stone-700">{h}</li>)}
+              </ul>
+            )}
+          </section>
+          <section>
+            <h4 className={heading}>Background</h4>
+            <Facts rows={[["Height", formatHeight(c.heightCm)], ["Marital status", c.maritalStatus], ["Religion", c.religion], ["Community", c.community], ["Mother tongue", c.motherTongue], ["Lives in", [c.city, c.state].filter(Boolean).join(", ")]]} />
+          </section>
+          <section>
+            <h4 className={heading}>Education and work</h4>
+            <Facts rows={[["Education", c.education], ["College", c.college], ["Profession", c.profession], ["Company", c.company], ["Income", formatIncome(c.annualIncomeLakhs)]]} />
+          </section>
+          <section>
+            <h4 className={heading}>Family and lifestyle</h4>
+            <Facts rows={[["Family", `${c.familyType}, ${c.familyValues.toLowerCase()} values`], ["Father", c.fatherOccupation], ["Mother", c.motherOccupation], ["Siblings", c.siblingsCount === 0 ? "None" : String(c.siblingsCount)], ["Diet", c.diet], ["Drinking", c.drinking], ["Smoking", c.smoking]]} />
+          </section>
+
+          <div className="flex flex-wrap gap-1 border-t border-stone-200 pt-4">
+            <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata PDF</Button>
+            {actions && (
+              <>
+                <Button variant="quiet" onClick={() => setDialog("report")}><Flag className="h-4 w-4" aria-hidden="true" /> Report</Button>
+                <Button variant="quiet" onClick={() => setDialog("block")}><Ban className="h-4 w-4" aria-hidden="true" /> Block</Button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+      {dialog === "biodata" && <BiodataModal candidate={c} bureauBranding={bureauName} locked={locked} onClose={() => setDialog(null)} />}
+      {dialog === "report" && <ReportSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}
+      {dialog === "block" && <BlockSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}
+    </Sheet>
+  );
+}

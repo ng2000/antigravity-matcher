@@ -3,69 +3,281 @@
 @tailwind utilities;
 
 :root {
-  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-serif: "Georgia", "Cambria", serif;
+  color-scheme: light;
+  --canvas: 247 243 247;
+  --surface: 255 255 255;
+  --primary: 126 31 87;
+  --primary-hover: 102 22 70;
+  --stone-50: 250 247 250;
+  --stone-100: 243 238 243;
+  --stone-200: 230 222 230;
+  --stone-300: 205 193 205;
+  --stone-400: 140 125 141;
+  --stone-500: 109 94 110;
+  --stone-600: 86 71 88;
+  --stone-700: 65 51 68;
+  --stone-800: 46 34 49;
+  --stone-900: 33 20 35;
+  --brand-50: 251 241 247;
+  --brand-100: 246 224 238;
+  --brand-200: 236 196 219;
+  --brand-300: 214 146 186;
+  --brand-500: 158 52 113;
+  --brand-600: 126 31 87;
+  --brand-700: 102 22 70;
+  --brand-800: 80 17 56;
+  --amber-50: 255 248 232;
+  --amber-100: 254 238 203;
+  --amber-200: 250 217 146;
+  --amber-700: 146 84 8;
+  --amber-800: 120 66 10;
+  --amber-900: 98 53 12;
+  --emerald-50: 235 249 242;
+  --emerald-100: 209 243 225;
+  --emerald-200: 164 227 196;
+  --emerald-700: 9 107 73;
+  --emerald-800: 8 85 59;
+  --rose-50: 255 241 241;
+  --rose-100: 255 226 226;
+  --rose-200: 252 200 200;
+  --rose-300: 246 160 160;
+  --rose-600: 196 36 44;
+  --rose-700: 168 27 36;
+  --rose-800: 138 22 30;
+  --slate-100: 236 238 243;
+  --slate-700: 62 70 87;
+  --slate-800: 42 49 64;
+  --blue-100: 221 234 254;
+  --blue-700: 29 78 190;
+  --purple-100: 240 229 254;
+  --purple-700: 112 40 190;
 }
 
-html,
-body {
-  background-color: #faf7f5;
-  color: #111827;
-  font-family: var(--font-sans);
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: 20 13 22;
+  --surface: 31 22 34;
+  --primary: 157 47 111;
+  --primary-hover: 178 62 129;
+  --stone-50: 39 29 43;
+  --stone-100: 49 37 53;
+  --stone-200: 65 51 70;
+  --stone-300: 91 75 96;
+  --stone-400: 140 123 145;
+  --stone-500: 170 154 174;
+  --stone-600: 192 178 195;
+  --stone-700: 213 202 215;
+  --stone-800: 231 223 232;
+  --stone-900: 247 242 247;
+  --brand-50: 61 24 47;
+  --brand-100: 78 30 60;
+  --brand-200: 106 42 82;
+  --brand-300: 150 68 119;
+  --brand-500: 222 132 184;
+  --brand-600: 232 150 197;
+  --brand-700: 241 176 213;
+  --brand-800: 248 204 228;
+  --amber-50: 56 38 14;
+  --amber-100: 74 50 16;
+  --amber-200: 104 71 22;
+  --amber-700: 248 196 104;
+  --amber-800: 251 211 137;
+  --amber-900: 253 226 173;
+  --emerald-50: 16 48 37;
+  --emerald-100: 18 63 47;
+  --emerald-200: 25 90 66;
+  --emerald-700: 121 221 176;
+  --emerald-800: 158 233 199;
+  --rose-50: 62 23 28;
+  --rose-100: 82 29 35;
+  --rose-200: 116 42 49;
+  --rose-300: 165 66 73;
+  --rose-600: 250 135 138;
+  --rose-700: 252 163 165;
+  --rose-800: 254 192 193;
+  --slate-100: 45 50 63;
+  --slate-700: 200 207 221;
+  --slate-800: 220 226 237;
+  --blue-100: 27 45 84;
+  --blue-700: 156 194 254;
+  --purple-100: 60 32 92;
+  --purple-700: 212 178 254;
+}
+
+html {
+  background-color: rgb(var(--canvas));
+  color: rgb(var(--stone-900));
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-synthesis-weight: none;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+}
+
+body {
   overscroll-behavior-y: none;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
 }
 
 button,
-a {
+a,
+label {
   touch-action: manipulation;
 }
 
-@media print {
-  body * {
-    visibility: hidden;
-  }
-  #biodata-print-area,
-  #biodata-print-area * {
-    visibility: visible;
-  }
-  #biodata-print-area {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 100%;
-    margin: 0;
-    padding: 32px;
-    background: #fff !important;
-    box-shadow: none !important;
-    border: none !important;
-  }
-  .no-print {
-    display: none !important;
-  }
+:focus-visible {
+  outline: 2px solid rgb(var(--brand-500));
+  outline-offset: 2px;
+}
+
+.on-plum :focus-visible {
+  outline-color: #ffd486;
+}
+
+dialog {
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(20 8 18 / 0.6);
 }
 
 @layer components {
+  /* Rozha One has a single weight and needs size to read well: display use only. */
+  .font-serif {
+    font-weight: 400 !important;
+    letter-spacing: 0;
+  }
+
   .card {
-    @apply rounded-2xl border border-stone-200/90 bg-white shadow-sm;
+    @apply rounded-2xl border border-stone-200 bg-surface shadow-card;
   }
 
   .input {
-    @apply w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15;
+    @apply w-full rounded-xl border border-stone-300 bg-surface px-3.5 py-2.5 text-base text-stone-900 placeholder:text-stone-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25 disabled:bg-stone-100 disabled:text-stone-500 sm:text-sm;
+  }
+
+  select.input {
+    @apply cursor-pointer;
   }
 
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stone-600;
+    @apply mb-1.5 block text-sm font-medium text-stone-700;
+  }
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-quiet {
+    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply bg-primary text-white hover:bg-primary-hover;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply border border-stone-300 bg-surface text-stone-800 hover:bg-stone-100;
+  }
+
+  .btn-danger {
+    @apply bg-[#b3202b] text-white hover:bg-[#971a24];
+  }
+
+  .btn-quiet {
+    @apply text-stone-700 hover:bg-stone-100;
+  }
+
+  .icon-btn {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-stone-600 transition-colors hover:bg-stone-100 disabled:opacity-40;
+  }
+
+  .link {
+    @apply font-semibold text-brand-700 underline decoration-brand-300 underline-offset-4 hover:decoration-brand-600;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open].sheet {
+    animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+  .thread-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: thread-draw 1.4s 150ms ease-out forwards;
+  }
+  @keyframes thread-draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    color-scheme: light;
+    --surface: 255 255 255;
+    --stone-50: 250 247 250;
+    --stone-200: 230 222 230;
+    --stone-500: 90 76 91;
+    --stone-600: 86 71 88;
+    --stone-700: 65 51 68;
+    --stone-900: 20 10 22;
+    --brand-700: 102 22 70;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  /* With a biodata open, print only the biodata: drop everything that isn't part of it or around it. */
+  body:has(#biodata-print-area) *:not(:has(#biodata-print-area)):not(#biodata-print-area):not(#biodata-print-area *) {
+    display: none !important;
+  }
+  body:has(#biodata-print-area),
+  body *:has(#biodata-print-area) {
+    display: block !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  dialog:has(#biodata-print-area) {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  dialog::backdrop {
+    display: none !important;
+  }
+  dialog:has(#biodata-print-area) * {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  .no-print {
+    display: none !important;
   }
 }

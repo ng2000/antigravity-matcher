@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Images, Lock, X } from "lucide-react";
+import { useState } from "react";
+import { ChevronLeft, ChevronRight, Images, Lock } from "lucide-react";
 import { initialsOf } from "@/lib/constants";
+import { Sheet } from "./ui";
 
 export interface PhotoReference {
   id: string;
@@ -11,8 +12,116 @@ export interface PhotoReference {
   isPrimary?: boolean;
 }
 
+function inOrder(photos?: PhotoReference[] | null) {
+  return [...(photos ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+}
+
+/** One private photo with an initials fallback while missing or unavailable. Fills its parent. */
+export function Photo({
+  photo,
+  name,
+  tone,
+  locked = false,
+  alt,
+  contain = false,
+}: {
+  photo?: PhotoReference;
+  name: string;
+  tone?: string;
+  locked?: boolean;
+  alt?: string;
+  contain?: boolean;
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!photo || failed === photo.id) {
+    return (
+      <span
+        role="img"
+        aria-label={`${name}, no photo`}
+        className="absolute inset-0 flex items-center justify-center [container-type:size]"
+        style={{ background: `linear-gradient(160deg, ${tone || "#7e1f57"}, #2a0a21 130%)` }}
+      >
+        <span className="font-serif text-[min(38cqw,38cqh)] leading-none text-white/90">{initialsOf(name)}</span>
+      </span>
+    );
+  }
+  return (
+    <Image
+      // The blurred and clear versions share an id, so they need separate cache entries.
+      src={`/api/photos/${photo.id}/image?v=${locked ? "blurred" : "clear"}`}
+      alt={alt ?? `${name}'s photo`}
+      fill
+      sizes="(max-width: 640px) 100vw, 33vw"
+      onError={() => setFailed(photo.id)}
+      draggable={false}
+      className={contain ? "object-contain" : "object-cover"}
+    />
+  );
+}
+
+/** Inline swipeable photos. */
+export function PhotoCarousel({
+  photos,
+  name,
+  tone,
+  locked,
+  className = "",
+  contain,
+}: {
+  photos?: PhotoReference[] | null;
+  name: string;
+  tone?: string;
+  locked?: boolean;
+  className?: string;
+  contain?: boolean;
+}) {
+  const ordered = inOrder(photos);
+  const [index, setIndex] = useState(0);
+  const [startX, setStartX] = useState<number | null>(null);
+  const many = ordered.length > 1;
+  const step = (by: number) => setIndex((i) => (i + by + ordered.length) % ordered.length);
+  return (
+    <div
+      className={`relative overflow-hidden bg-stone-100 ${className}`}
+      role="group"
+      aria-label={`${name}'s photos`}
+      onTouchStart={(e) => setStartX(e.touches[0]?.clientX ?? null)}
+      onTouchEnd={(e) => {
+        const moved = (e.changedTouches[0]?.clientX ?? 0) - (startX ?? 0);
+        if (many && startX !== null && Math.abs(moved) > 40) step(moved < 0 ? 1 : -1);
+        setStartX(null);
+      }}
+      onKeyDown={(e) => {
+        if (many && e.key === "ArrowLeft") step(-1);
+        if (many && e.key === "ArrowRight") step(1);
+      }}
+    >
+      <Photo photo={ordered[index]} name={name} tone={tone} locked={locked} contain={contain} alt={`${name}, photo ${index + 1} of ${ordered.length}`} />
+      {locked && ordered.length > 0 && (
+        <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-white">
+          <Lock className="h-3 w-3" aria-hidden="true" /> Photos unlock after a match
+        </span>
+      )}
+      {many && (
+        <>
+          <button type="button" onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70">
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button type="button" onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70">
+            <ChevronRight className="h-5 w-5" />
+          </button>
+          <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-medium text-white">
+            {index + 1} / {ordered.length}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Cover thumbnail that opens every photo in a viewer. */
 export function PhotoGallery({
-  photos = [],
+  photos,
   name,
   tone,
   locked = false,
@@ -24,159 +133,28 @@ export function PhotoGallery({
   locked?: boolean;
   className?: string;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const touchStartX = useRef<number | null>(null);
-  const orderedPhotos = [...(photos ?? [])].sort(
-    (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
-  );
-  const activePhoto = orderedPhotos[activeIndex];
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setIsOpen(false);
-      if (event.key === "ArrowLeft") {
-        setActiveIndex((index) => (index - 1 + orderedPhotos.length) % orderedPhotos.length);
-      }
-      if (event.key === "ArrowRight") {
-        setActiveIndex((index) => (index + 1) % orderedPhotos.length);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, orderedPhotos.length]);
-
-  function showPrevious() {
-    setActiveIndex((index) => (index - 1 + orderedPhotos.length) % orderedPhotos.length);
-  }
-
-  function showNext() {
-    setActiveIndex((index) => (index + 1) % orderedPhotos.length);
-  }
-
+  const [open, setOpen] = useState(false);
+  const ordered = inOrder(photos);
   return (
     <>
-      <div className={`relative overflow-hidden bg-stone-100 ${className}`}>
-        <button
-          type="button"
-          disabled={orderedPhotos.length === 0}
-          onClick={() => {
-            setActiveIndex(0);
-            setIsOpen(true);
-          }}
-          className="group absolute inset-0 flex h-full w-full items-center justify-center text-left disabled:cursor-default"
-          aria-label={
-            orderedPhotos.length > 0
-              ? `View ${orderedPhotos.length} ${orderedPhotos.length === 1 ? "photo" : "photos"} for ${name}`
-              : `No photos added for ${name}`
-          }
-        >
-          {activePhoto ? (
-            <Image
-              key={`${activePhoto.id}-${locked}`}
-              src={`/api/photos/${activePhoto.id}/image`}
-              alt={`${name}'s profile`}
-              fill
-              sizes="(max-width: 768px) 100vw, 33vw"
-              unoptimized
-              className="object-cover transition duration-300 group-hover:scale-[1.02]"
-            />
-          ) : (
-            <div
-              className="flex h-full w-full items-center justify-center"
-              style={{
-                background: `linear-gradient(135deg, ${tone || "#be123c"} 0%, #1f2937 140%)`,
-              }}
-            >
-              <span className="font-serif text-4xl font-bold tracking-wide text-white/90 drop-shadow">
-                {initialsOf(name)}
-              </span>
-            </div>
-          )}
-        </button>
-        {orderedPhotos.length > 1 && (
-          <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-xs font-semibold text-white">
-            <Images className="h-3.5 w-3.5" />
-            {orderedPhotos.length}
+      <button
+        type="button"
+        disabled={ordered.length === 0}
+        onClick={() => setOpen(true)}
+        aria-label={ordered.length ? `View ${name}'s photos` : `${name} has no photos`}
+        className={`relative block overflow-hidden bg-stone-100 ${className}`}
+      >
+        <Photo photo={ordered[0]} name={name} tone={tone} locked={locked} />
+        {ordered.length > 1 && (
+          <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium text-white">
+            <Images className="h-3 w-3" aria-hidden="true" /> {ordered.length}
           </span>
         )}
-        {locked && orderedPhotos.length > 0 && (
-          <span className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white">
-            <Lock className="h-3 w-3" />
-            Photo protected
-          </span>
-        )}
-      </div>
-
-      {isOpen && activePhoto && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${name}'s photos`}
-          className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-stone-950/95 p-4 text-white backdrop-blur-sm"
-          onClick={() => setIsOpen(false)}
-        >
-          <button
-            type="button"
-            className="absolute right-4 top-4 rounded-full bg-white/10 p-2 hover:bg-white/20"
-            onClick={() => setIsOpen(false)}
-            aria-label="Close photo gallery"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <div
-            className="relative h-[min(78vh,760px)] w-full max-w-4xl"
-            onClick={(event) => event.stopPropagation()}
-            onTouchStart={(event) => {
-              touchStartX.current = event.touches[0]?.clientX ?? null;
-            }}
-            onTouchEnd={(event) => {
-              const startX = touchStartX.current;
-              const endX = event.changedTouches[0]?.clientX;
-              touchStartX.current = null;
-              if (startX === null || endX === undefined || orderedPhotos.length < 2) return;
-              if (startX - endX > 50) showNext();
-              if (endX - startX > 50) showPrevious();
-            }}
-          >
-            <Image
-              key={`${activePhoto.id}-${locked}`}
-              src={`/api/photos/${activePhoto.id}/image`}
-              alt={`${name}, photo ${activeIndex + 1} of ${orderedPhotos.length}`}
-              fill
-              sizes="100vw"
-              unoptimized
-              priority
-              className="object-contain"
-            />
-            {orderedPhotos.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={showPrevious}
-                  aria-label="Previous photo"
-                  className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 hover:bg-black/75"
-                >
-                  <ChevronLeft className="h-6 w-6" />
-                </button>
-                <button
-                  type="button"
-                  onClick={showNext}
-                  aria-label="Next photo"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 hover:bg-black/75"
-                >
-                  <ChevronRight className="h-6 w-6" />
-                </button>
-              </>
-            )}
-          </div>
-          <p className="mt-4 text-sm text-white/80">
-            {name} {orderedPhotos.length > 1 && `• ${activeIndex + 1} of ${orderedPhotos.length}`}
-          </p>
-        </div>
+      </button>
+      {open && (
+        <Sheet title={name} size="lg" onClose={() => setOpen(false)}>
+          <PhotoCarousel photos={ordered} name={name} tone={tone} locked={locked} contain className="h-[72dvh] bg-stone-900" />
+        </Sheet>
       )}
     </>
   );

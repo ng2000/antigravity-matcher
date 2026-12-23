@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -15,11 +17,19 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = reportSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Please provide a reason for the report." }, { status: 400 });
   }
+
+  const limited = await rateLimit(`report:${user.id}`, 20, 24 * 3600);
+  if (limited) return limited;
+  const target = await prisma.candidateProfile.findUnique({
+    where: { id: parsed.data.reportedCandidateId },
+    select: { id: true },
+  });
+  if (!target) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
 
   const report = await prisma.report.create({
     data: {

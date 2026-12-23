@@ -30,15 +30,6 @@ export interface MatchPreference {
   mustHaveLocation?: boolean;
 }
 
-interface MatchPreferenceLists {
-  religions: string[];
-  communities: string[];
-  cities: string[];
-  maritalStatuses: string[];
-  educations: string[];
-  diets: string[];
-}
-
 export function safeJsonArray(value: string | null | undefined): string[] {
   if (!value) return [];
   try {
@@ -73,136 +64,99 @@ export function formatIncome(lakhs: number): string {
   return `₹${lakhs} LPA`;
 }
 
+export interface MatchCriterion {
+  key: string;
+  label: string;
+  value: string;
+  met: boolean;
+}
+
+export interface MatchResult {
+  score: number;
+  reasons: string[];
+  criteria: MatchCriterion[];
+  passedMustHaves: boolean;
+}
+
 export function computeMatchScore(
   candidate: MatchCandidate,
   pref: MatchPreference | null | undefined
-): { score: number; reasons: string[]; passedMustHaves: boolean } {
+): MatchResult {
   return createMatchScorer(pref)(candidate);
 }
 
+/**
+ * Scores a candidate only on the preferences actually stated, so "any" never inflates the result.
+ * Near misses on age, height and income earn half credit for ranking but are not shown as met.
+ */
 export function createMatchScorer(
   pref: MatchPreference | null | undefined
-): (candidate: MatchCandidate) => { score: number; reasons: string[]; passedMustHaves: boolean } {
-  const lists: MatchPreferenceLists | null = pref
-    ? {
-        religions: safeJsonArray(pref.religions),
-        communities: safeJsonArray(pref.communities),
-        cities: safeJsonArray(pref.cities),
-        maritalStatuses: safeJsonArray(pref.maritalStatuses),
-        educations: safeJsonArray(pref.educations),
-        diets: safeJsonArray(pref.diets),
-      }
-    : null;
+): (candidate: MatchCandidate) => MatchResult {
+  if (!pref) return () => ({ score: 0, reasons: [], criteria: [], passedMustHaves: true });
 
-  return (candidate) => computeMatchScoreWithLists(candidate, pref, lists);
-}
+  const religions = safeJsonArray(pref.religions);
+  const communities = safeJsonArray(pref.communities);
+  const cities = safeJsonArray(pref.cities);
+  const maritalStatuses = safeJsonArray(pref.maritalStatuses);
+  const educations = safeJsonArray(pref.educations);
+  const diets = safeJsonArray(pref.diets);
 
-function computeMatchScoreWithLists(
-  candidate: MatchCandidate,
-  pref: MatchPreference | null | undefined,
-  lists: MatchPreferenceLists | null
-): { score: number; reasons: string[]; passedMustHaves: boolean } {
-  if (!pref || !lists) {
-    return { score: 75, reasons: ["General compatibility"], passedMustHaves: true };
-  }
+  return (c) => {
+    if (pref.gender && pref.gender !== "Any" && c.gender !== pref.gender) {
+      return { score: 0, reasons: [], criteria: [], passedMustHaves: false };
+    }
 
-  const { religions, communities, cities, maritalStatuses, educations, diets } = lists;
+    const criteria: MatchCriterion[] = [];
+    let earned = 0;
+    let total = 0;
+    const add = (key: string, label: string, value: string, weight: number, met: boolean, near = false) => {
+      total += weight;
+      earned += met ? weight : near ? weight / 2 : 0;
+      criteria.push({ key, label, value, met });
+    };
 
-  const age = candidate.age ?? calcAge(candidate.dateOfBirth);
-  const reasons: string[] = [];
-  let earned = 0;
-  let total = 0;
-  let passedMustHaves = true;
+    const age = c.age ?? calcAge(c.dateOfBirth);
+    const within = (v: number, min: number, max: number, slack: number) => v >= min - slack && v <= max + slack;
 
-  // Gender check (hard filter when specified and not "Any")
-  if (pref.gender && pref.gender !== "Any" && candidate.gender !== pref.gender) {
-    return { score: 0, reasons: ["Gender preference mismatch"], passedMustHaves: false };
-  }
+    add("age", "Age", `${age} years`, 20, within(age, pref.minAge, pref.maxAge, 0), within(age, pref.minAge, pref.maxAge, 2));
+    add(
+      "height",
+      "Height",
+      formatHeight(c.heightCm).split(" (")[0],
+      10,
+      within(c.heightCm, pref.minHeightCm, pref.maxHeightCm, 0),
+      within(c.heightCm, pref.minHeightCm, pref.maxHeightCm, 5)
+    );
+    if (religions.length) add("religion", "Religion", c.religion, 15, religions.includes(c.religion));
+    if (communities.length) add("community", "Community", c.community, 10, communities.includes(c.community));
+    if (cities.length) add("city", "City", c.city, 15, cities.includes(c.city));
+    if (pref.minIncomeLakhs > 0) {
+      add(
+        "income",
+        "Income",
+        formatIncome(c.annualIncomeLakhs),
+        10,
+        c.annualIncomeLakhs >= pref.minIncomeLakhs,
+        c.annualIncomeLakhs >= pref.minIncomeLakhs * 0.8
+      );
+    }
+    if (maritalStatuses.length) add("marital", "Marital status", c.maritalStatus, 8, maritalStatuses.includes(c.maritalStatus));
+    if (educations.length) {
+      add("education", "Education", c.education, 6, educations.some((e) => c.education.toLowerCase().includes(e.toLowerCase())));
+    }
+    if (diets.length) add("diet", "Diet", c.diet, 6, diets.includes(c.diet));
 
-  // Age (weight 20)
-  total += 20;
-  if (age >= pref.minAge && age <= pref.maxAge) {
-    earned += 20;
-    reasons.push(`Age ${age} in preferred range`);
-  } else if (Math.abs(age - pref.minAge) <= 2 || Math.abs(age - pref.maxAge) <= 2) {
-    earned += 10;
-  }
+    const missed = (key: string) => criteria.some((item) => item.key === key && !item.met);
+    const passedMustHaves =
+      !(pref.mustHaveReligion && missed("religion")) && !(pref.mustHaveLocation && missed("city"));
+    const raw = Math.round((earned / total) * 100);
 
-  // Height (weight 10)
-  total += 10;
-  if (candidate.heightCm >= pref.minHeightCm && candidate.heightCm <= pref.maxHeightCm) {
-    earned += 10;
-  } else if (
-    Math.abs(candidate.heightCm - pref.minHeightCm) <= 5 ||
-    Math.abs(candidate.heightCm - pref.maxHeightCm) <= 5
-  ) {
-    earned += 5;
-  }
-
-  // Religion (weight 15)
-  total += 15;
-  if (religions.length === 0 || religions.includes(candidate.religion)) {
-    earned += 15;
-    if (religions.length > 0) reasons.push(`${candidate.religion}`);
-  } else if (pref.mustHaveReligion) {
-    passedMustHaves = false;
-  }
-
-  // Community (weight 10)
-  total += 10;
-  if (communities.length === 0 || communities.includes(candidate.community)) {
-    earned += 10;
-    if (communities.length > 0) reasons.push(`${candidate.community}`);
-  }
-
-  // City / Location (weight 15)
-  total += 15;
-  if (cities.length === 0 || cities.includes(candidate.city)) {
-    earned += 15;
-    if (cities.length > 0) reasons.push(`Based in ${candidate.city}`);
-  } else if (pref.mustHaveLocation) {
-    passedMustHaves = false;
-  }
-
-  // Income (weight 10)
-  total += 10;
-  if (pref.minIncomeLakhs <= 0 || candidate.annualIncomeLakhs >= pref.minIncomeLakhs) {
-    earned += 10;
-    if (pref.minIncomeLakhs > 0) reasons.push(`Meets income criteria`);
-  } else if (candidate.annualIncomeLakhs >= pref.minIncomeLakhs * 0.8) {
-    earned += 5;
-  }
-
-  // Marital status (weight 8)
-  total += 8;
-  if (maritalStatuses.length === 0 || maritalStatuses.includes(candidate.maritalStatus)) {
-    earned += 8;
-  }
-
-  // Education (weight 6)
-  total += 6;
-  if (
-    educations.length === 0 ||
-    educations.some((e) => candidate.education.toLowerCase().includes(e.toLowerCase()))
-  ) {
-    earned += 6;
-    if (educations.length > 0) reasons.push(candidate.education);
-  }
-
-  // Diet (weight 6)
-  total += 6;
-  if (diets.length === 0 || diets.includes(candidate.diet)) {
-    earned += 6;
-    if (diets.length > 0) reasons.push(`${candidate.diet} lifestyle`);
-  }
-
-  const rawScore = total > 0 ? Math.round((earned / total) * 100) : 75;
-  const finalScore = passedMustHaves ? rawScore : Math.min(rawScore, 42);
-
-  return {
-    score: finalScore,
-    reasons: reasons.slice(0, 4),
-    passedMustHaves,
+    return {
+      score: passedMustHaves ? raw : Math.min(raw, 42),
+      reasons: criteria.filter((item) => item.met).map((item) => item.value).slice(0, 4),
+      criteria,
+      passedMustHaves,
+    };
   };
 }
 

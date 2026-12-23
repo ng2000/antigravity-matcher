@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
@@ -21,7 +22,7 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Only marriage bureaus can edit their business profile." }, { status: 403 });
   }
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = profileSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(

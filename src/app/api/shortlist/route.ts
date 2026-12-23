@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 
@@ -14,10 +16,19 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = toggleSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid shortlist request." }, { status: 400 });
+  }
+
+  const { targetCandidateId } = parsed.data;
+  const target = await prisma.candidateProfile.findFirst({
+    where: { AND: [{ id: targetCandidateId }, ...(user.candidate ? [PUBLIC_PROFILE, notBlockedWith(user.candidate.id)] : [])] },
+    select: { id: true },
+  });
+  if (!target || targetCandidateId === user.candidate?.id) {
+    return NextResponse.json({ error: "This profile isn't available." }, { status: 404 });
   }
 
   if (user.role === "USER" && user.candidate) {

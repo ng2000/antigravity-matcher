@@ -1,16 +1,20 @@
 "use client";
 
+import { Printer } from "lucide-react";
 import { useState } from "react";
-import { X, Printer, ShieldCheck, MapPin, Briefcase, GraduationCap, Users, Phone, Mail, Lock, Loader2 } from "lucide-react";
+import { APP_NAME } from "@/lib/branding";
 import { calcAge, formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
-import { PhotoGallery, PhotoReference } from "./PhotoGallery";
+import { Photo, type PhotoReference } from "./PhotoGallery";
+import { Button, Sheet } from "./ui";
 
 export interface BiodataCandidate {
   id: string;
   profileCode: string;
   fullName: string;
   gender: string;
+  /** Empty when the viewer isn't entitled to the exact date; use `age`. */
   dateOfBirth: string;
+  age?: number;
   heightCm: number;
   maritalStatus: string;
   religion: string;
@@ -48,255 +52,101 @@ export interface BiodataCandidate {
   managedByBureau?: { businessName: string; city: string } | null;
 }
 
+
+function Rows({ title, rows }: { title: string; rows: [string, string | null | undefined][] }) {
+  return (
+    <section className="break-inside-avoid">
+      <h4 className="border-b border-stone-200 pb-1.5 font-semibold text-brand-700">{title}</h4>
+      <dl className="mt-2 grid grid-cols-[8.5rem_1fr] gap-x-4 gap-y-1.5 text-[15px]">
+        {rows.filter(([, v]) => v).map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-stone-500">{label}</dt>
+            <dd className="font-medium text-stone-900">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function BiodataModal({
-  candidate,
+  candidate: c,
   bureauBranding,
+  locked = false,
   onClose,
 }: {
   candidate: BiodataCandidate;
   bureauBranding?: string | null;
+  locked?: boolean;
   onClose: () => void;
 }) {
-  const [isPrinting, setIsPrinting] = useState(false);
-  const age = calcAge(candidate.dateOfBirth);
-  const hobbies = safeJsonArray(candidate.hobbies);
+  const [busy, setBusy] = useState(false);
+  const age = c.age ?? calcAge(c.dateOfBirth);
+  const cover = [...(c.photos ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
+  const born = c.dateOfBirth
+    ? new Date(`${c.dateOfBirth}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })
+    : null;
 
-  async function handlePrint() {
-    if (isPrinting) return;
-    setIsPrinting(true);
-    try {
-      await fetch("/api/audit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "BIODATA_EXPORTED",
-          entityType: "CandidateProfile",
-          entityId: candidate.id,
-          summary: `Exported printable biodata for ${candidate.fullName} (${candidate.profileCode}).`,
-        }),
-      }).catch(() => {});
-      window.print();
-    } finally {
-      setIsPrinting(false);
-    }
+  async function print() {
+    setBusy(true);
+    await fetch("/api/audit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "BIODATA_EXPORTED",
+        entityType: "CandidateProfile",
+        entityId: c.id,
+        summary: `Exported printable biodata for ${c.fullName} (${c.profileCode}).`,
+      }),
+    }).catch(() => {});
+    setBusy(false);
+    window.print();
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm">
-      <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-stone-200 bg-white/95 px-6 py-4 backdrop-blur no-print">
-          <div>
-            <h3 className="font-serif text-lg font-bold text-stone-900">Candidate Biodata</h3>
-            <p className="text-xs text-stone-500">
-              {candidate.profileCode} • Privacy-aware summary
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrint}
-              disabled={isPrinting}
-              aria-busy={isPrinting}
-              className="btn-primary py-2 text-xs"
-            >
-              {isPrinting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Printer className="h-3.5 w-3.5" />
-              )}
-              {isPrinting ? "Preparing..." : "Print / Save PDF"}
-            </button>
-            <button
-              onClick={onClose}
-              className="rounded-xl border border-stone-200 p-2 text-stone-600 hover:bg-stone-100"
-              aria-label="Close"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+    <Sheet
+      title="Biodata"
+      size="lg"
+      onClose={onClose}
+      footer={
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-stone-600">Choose “Save as PDF” in the print window to share it.</p>
+          <Button busy={busy} onClick={print}>{!busy && <Printer className="h-4 w-4" aria-hidden="true" />} Print or save</Button>
         </div>
-
-        <div id="biodata-print-area" className="p-6 sm:p-8">
-          <div className="flex items-start justify-between border-b-2 border-brand-600/20 pb-5">
-            <div className="flex items-center gap-4">
-              <PhotoGallery
-                photos={candidate.photos}
-                name={candidate.fullName}
-                tone={candidate.avatarTone}
-                className="h-20 w-20 shrink-0 rounded-2xl"
-              />
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-serif text-2xl font-bold text-stone-900">
-                    {candidate.fullName}
-                  </h2>
-                  {candidate.verificationStatus === "VERIFIED" && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-                      <ShieldCheck className="h-3.5 w-3.5" /> Verified
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-sm text-stone-600">
-                  {age} yrs • {formatHeight(candidate.heightCm)} • {candidate.maritalStatus}
-                </p>
-                <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-stone-500">
-                  <MapPin className="h-3.5 w-3.5 text-brand-500" />
-                  {candidate.city}, {candidate.state} • ID: {candidate.profileCode}
-                </p>
-              </div>
-            </div>
-            {bureauBranding && (
-              <div className="text-right">
-                <div className="text-[10px] font-semibold uppercase tracking-widest text-stone-400">
-                  Presented By
-                </div>
-                <div className="font-serif text-sm font-bold text-brand-700">
-                  {bureauBranding}
-                </div>
-              </div>
-            )}
+      }
+    >
+      <div id="biodata-print-area" className="bg-surface p-6 sm:p-9">
+        <header className="flex items-start gap-5 border-b-2 border-marigold pb-6">
+          <span className="relative h-32 w-28 shrink-0 overflow-hidden rounded-xl">
+            <Photo photo={cover} name={c.fullName} tone={c.avatarTone} locked={locked} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-serif text-3xl leading-tight text-stone-900">{c.fullName}</h3>
+            <p className="mt-1 text-stone-700">{age} years, {formatHeight(c.heightCm)}</p>
+            <p className="text-stone-700">{c.profession}, {c.city}</p>
+            <p className="mt-2 text-sm text-stone-500">Profile {c.profileCode}</p>
           </div>
-
-          <section className="mt-5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-brand-700">About</h4>
-            <p className="mt-1.5 text-sm leading-relaxed text-stone-700">{candidate.about}</p>
-          </section>
-
-          <div className="mt-6 grid gap-5 sm:grid-cols-2">
-            <div className="rounded-2xl bg-stone-50 p-4">
-              <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-600">
-                <GraduationCap className="h-4 w-4 text-brand-600" /> Background & Career
-              </h4>
-              <dl className="mt-3 space-y-2 text-sm">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-stone-500">Education</dt>
-                  <dd className="text-right font-medium text-stone-900">{candidate.education}</dd>
-                </div>
-                {candidate.college && (
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-stone-500">College</dt>
-                    <dd className="text-right font-medium text-stone-900">{candidate.college}</dd>
-                  </div>
-                )}
-                <div className="flex justify-between gap-2">
-                  <dt className="text-stone-500">Profession</dt>
-                  <dd className="text-right font-medium text-stone-900">{candidate.profession}</dd>
-                </div>
-                {candidate.company && (
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-stone-500">Organization</dt>
-                    <dd className="text-right font-medium text-stone-900">{candidate.company}</dd>
-                  </div>
-                )}
-                <div className="flex justify-between gap-2">
-                  <dt className="text-stone-500">Annual Income</dt>
-                  <dd className="text-right font-medium text-stone-900">
-                    {formatIncome(candidate.annualIncomeLakhs)}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="rounded-2xl bg-stone-50 p-4">
-              <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-600">
-                <Users className="h-4 w-4 text-brand-600" /> Family & Community
-              </h4>
-              <dl className="mt-3 space-y-2 text-sm">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-stone-500">Religion</dt>
-                  <dd className="text-right font-medium text-stone-900">{candidate.religion}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-stone-500">Community</dt>
-                  <dd className="text-right font-medium text-stone-900">{candidate.community}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-stone-500">Mother Tongue</dt>
-                  <dd className="text-right font-medium text-stone-900">{candidate.motherTongue}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-stone-500">Family</dt>
-                  <dd className="text-right font-medium text-stone-900">
-                    {candidate.familyType} • {candidate.familyValues}
-                  </dd>
-                </div>
-                {candidate.fatherOccupation && (
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-stone-500">Father</dt>
-                    <dd className="text-right font-medium text-stone-900">{candidate.fatherOccupation}</dd>
-                  </div>
-                )}
-                {candidate.motherOccupation && (
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-stone-500">Mother</dt>
-                    <dd className="text-right font-medium text-stone-900">{candidate.motherOccupation}</dd>
-                  </div>
-                )}
-              </dl>
-            </div>
-          </div>
-
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-stone-200 p-4">
-            <div className="space-y-1 text-sm">
-              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-500">
-                <Briefcase className="h-3.5 w-3.5 text-brand-600" /> Lifestyle & Hobbies
-              </div>
-              <p className="text-stone-700">
-                Diet: <strong>{candidate.diet}</strong> • Drinking:{" "}
-                <strong>{candidate.drinking}</strong> • Smoking: <strong>{candidate.smoking}</strong>
-              </p>
-              {hobbies.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {hobbies.map((h) => (
-                    <span
-                      key={h}
-                      className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700"
-                    >
-                      {h}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
-            <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800">
-              {candidate.contactUnlocked ? (
-                <>
-                  <Phone className="h-3.5 w-3.5" /> Contact Details (Unlocked)
-                </>
-              ) : (
-                <>
-                  <Lock className="h-3.5 w-3.5" /> Contact Details (Protected)
-                </>
-              )}
-            </h4>
-            {candidate.contactUnlocked ? (
-              <div className="mt-2 flex flex-wrap gap-4 text-sm font-medium text-stone-800">
-                {candidate.contactPhone && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-amber-700" /> {candidate.contactPhone}
-                  </span>
-                )}
-                {candidate.contactEmail && (
-                  <span className="inline-flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 text-amber-700" /> {candidate.contactEmail}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <p className="mt-1 text-xs text-amber-900/80">
-                Phone number and email are hidden to protect candidate privacy. Send an interest or introduction request to unlock contact details upon mutual acceptance.
-              </p>
-            )}
-          </div>
-
-          <div className="mt-6 flex items-center justify-between border-t border-stone-200 pt-3 text-[11px] text-stone-400">
-            <span>Profile managed by: {candidate.managedByLabel}{candidate.managedByBureau ? ` (${candidate.managedByBureau.businessName})` : ""}</span>
-            <span>Generated via Sutra Matchmaking Platform</span>
-          </div>
+          {bureauBranding && <p className="hidden text-right text-sm text-stone-500 sm:block">Presented by<br /><strong className="text-base text-brand-700">{bureauBranding}</strong></p>}
+        </header>
+        <p className="mt-6 whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>
+        <div className="mt-7 grid gap-x-10 gap-y-7 sm:grid-cols-2">
+          <Rows title="Personal" rows={[["Date of birth", born], ["Marital status", c.maritalStatus], ["Religion", c.religion], ["Community", c.community], ["Mother tongue", c.motherTongue], ["Lives in", [c.city, c.state].filter(Boolean).join(", ")]]} />
+          <Rows title="Education and work" rows={[["Education", c.education], ["College", c.college], ["Profession", c.profession], ["Company", c.company], ["Yearly income", formatIncome(c.annualIncomeLakhs)]]} />
+          <Rows title="Family" rows={[["Family type", c.familyType], ["Values", c.familyValues], ["Father", c.fatherOccupation], ["Mother", c.motherOccupation], ["Siblings", c.siblingsCount === 0 ? "None" : String(c.siblingsCount)]]} />
+          <Rows title="Lifestyle" rows={[["Diet", c.diet], ["Drinking", c.drinking], ["Smoking", c.smoking], ["Interests", safeJsonArray(c.hobbies).join(", ")]]} />
         </div>
+        <section className="mt-7 break-inside-avoid rounded-xl bg-stone-50 p-4">
+          <h4 className="font-semibold">Contact</h4>
+          {c.contactUnlocked && (c.contactPhone || c.contactEmail) ? (
+            <p className="mt-1 font-medium">{[c.contactPhone, c.contactEmail].filter(Boolean).join("  ·  ")}</p>
+          ) : (
+            <p className="mt-1 text-sm text-stone-600">Shared once both sides accept an interest on {APP_NAME}.</p>
+          )}
+        </section>
+        <p className="mt-6 text-sm text-stone-500">
+          {c.managedByBureau ? `Represented by ${c.managedByBureau.businessName}` : `Profile created by ${c.managedByLabel.toLowerCase()}`} · {APP_NAME}
+        </p>
       </div>
-    </div>
+    </Sheet>
   );
 }

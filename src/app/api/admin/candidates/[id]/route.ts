@@ -1,26 +1,19 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
+import { ageProblem, dateSchema } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
-
-const dateOfBirthSchema = z.string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => {
-    const date = new Date(`${value}T00:00:00.000Z`);
-    return Number.isFinite(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value &&
-      date <= new Date();
-  }, "Enter a valid past date.");
 
 const schema = z.object({
   fullName: z.string().trim().min(2).max(100).optional(),
   managedByLabel: z.string().trim().min(1).max(30).optional(),
   gender: z.enum(["Male", "Female"]).optional(),
-  dateOfBirth: dateOfBirthSchema.optional(),
+  dateOfBirth: dateSchema.optional(),
   heightCm: z.number().int().min(120).max(220).optional(),
   maritalStatus: z.enum(["Never Married", "Divorced", "Widowed", "Awaiting Divorce"]).optional(),
   religion: z.string().trim().min(1).max(80).optional(),
@@ -53,14 +46,14 @@ const schema = z.object({
   profileStatus: z.enum(["ACTIVE", "HIDDEN", "SUSPENDED"]).optional(),
 }).refine((data) => Object.keys(data).length > 0, "Provide at least one profile field to update.");
 
-export async function GET(_req: Request, context: { params: { id: string } }) {
+export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
   const candidate = await prisma.candidateProfile.findUnique({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
     select: {
       id: true,
       profileCode: true,
@@ -105,21 +98,25 @@ export async function GET(_req: Request, context: { params: { id: string } }) {
   return NextResponse.json({ candidate: { ...candidate, hobbies: safeJsonArray(candidate.hobbies) } });
 }
 
-export async function PATCH(req: Request, context: { params: { id: string } }) {
+export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
 
-  const body = await req.json();
+  const body = await readJson(req);
   const parsed = schema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: "Invalid update." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid update." }, { status: 400 });
 
   const existing = await prisma.candidateProfile.findUnique({
-    where: { id: context.params.id },
-    select: { id: true, userId: true },
+    where: { id: (await context.params).id },
+    select: { id: true, userId: true, dateOfBirth: true, gender: true },
   });
   if (!existing) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
+  if (parsed.data.dateOfBirth || parsed.data.gender) {
+    const problem = ageProblem(parsed.data.dateOfBirth ?? existing.dateOfBirth, parsed.data.gender ?? existing.gender);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+  }
 
   const { hobbies, ...profileData } = parsed.data;
   const updateData = {

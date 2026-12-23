@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -17,7 +18,23 @@ export async function GET(req: Request) {
   }
 
   const { searchParams } = new URL(req.url);
-  const [totalUsers, totalCandidates, totalBureaus, pendingBureaus, totalInterests, mutualMatches, openReports, totalReports, totalAuditLogs] = await Promise.all([
+  const pick = (key: string, allowed: string[]) => {
+    const value = searchParams.get(key) || "";
+    return allowed.includes(value) ? value : null;
+  };
+  const bureausStatus = pick("bureausStatus", ["PENDING", "APPROVED", "REJECTED"]);
+  const bureauWhere: Prisma.BureauProfileWhereInput = bureausStatus ? { approvalStatus: bureausStatus } : {};
+  const reportsStatus = pick("reportsStatus", ["OPEN", "RESOLVED", "DISMISSED"]);
+  const reportWhere: Prisma.ReportWhereInput = reportsStatus ? { status: reportsStatus } : {};
+  const queue = pick("candidatesStatus", ["PENDING", "VERIFIED", "FLAGGED", "SUSPENDED"]);
+  const search = (searchParams.get("candidatesQ") || "").trim().slice(0, 100);
+  const contains = { contains: search, mode: "insensitive" as const };
+  const awaitingReview: Prisma.CandidateProfileWhereInput = { verificationStatus: "PENDING", onboardedAt: { not: null }, profileStatus: { not: "SUSPENDED" } };
+  const candidateWhere: Prisma.CandidateProfileWhereInput = {
+    ...(queue === "PENDING" ? awaitingReview : queue === "SUSPENDED" ? { profileStatus: "SUSPENDED" } : queue ? { verificationStatus: queue } : {}),
+    ...(search ? { OR: [{ fullName: contains }, { profileCode: contains }, { city: contains }] } : {}),
+  };
+  const [totalUsers, totalCandidates, totalBureaus, pendingBureaus, totalInterests, mutualMatches, openReports, totalReports, totalAuditLogs, pendingProfiles, matchingBureaus, matchingCandidates] = await Promise.all([
     prisma.user.count({ where: { role: "USER" } }),
     prisma.candidateProfile.count(),
     prisma.bureauProfile.count(),
@@ -25,12 +42,15 @@ export async function GET(req: Request) {
     prisma.interest.count(),
     prisma.interest.count({ where: { status: "ACCEPTED" } }),
     prisma.report.count({ where: { status: "OPEN" } }),
-    prisma.report.count(),
+    prisma.report.count({ where: reportWhere }),
     prisma.auditLog.count(),
+    prisma.candidateProfile.count({ where: awaitingReview }),
+    prisma.bureauProfile.count({ where: bureauWhere }),
+    prisma.candidateProfile.count({ where: candidateWhere }),
   ]);
   const pages = {
-    bureaus: Math.min(parsePage(searchParams.get("bureausPage")), Math.max(1, Math.ceil(totalBureaus / PAGE_SIZE))),
-    candidates: Math.min(parsePage(searchParams.get("candidatesPage")), Math.max(1, Math.ceil(totalCandidates / PAGE_SIZE))),
+    bureaus: Math.min(parsePage(searchParams.get("bureausPage")), Math.max(1, Math.ceil(matchingBureaus / PAGE_SIZE))),
+    candidates: Math.min(parsePage(searchParams.get("candidatesPage")), Math.max(1, Math.ceil(matchingCandidates / PAGE_SIZE))),
     reports: Math.min(parsePage(searchParams.get("reportsPage")), Math.max(1, Math.ceil(totalReports / PAGE_SIZE))),
     audit: Math.min(parsePage(searchParams.get("auditPage")), Math.max(1, Math.ceil(totalAuditLogs / PAGE_SIZE))),
   };
@@ -41,6 +61,7 @@ export async function GET(req: Request) {
     auditLogs,
   ] = await Promise.all([
     prisma.bureauProfile.findMany({
+      where: bureauWhere,
       include: {
         user: { select: { email: true, fullName: true } },
         _count: { select: { clients: true, interestsSent: true, notes: true } },
@@ -50,6 +71,7 @@ export async function GET(req: Request) {
       take: PAGE_SIZE,
     }),
     prisma.candidateProfile.findMany({
+      where: candidateWhere,
       select: {
         id: true,
         profileCode: true,
@@ -69,6 +91,7 @@ export async function GET(req: Request) {
       take: PAGE_SIZE,
     }),
     prisma.report.findMany({
+      where: reportWhere,
       include: {
         reporter: { select: { fullName: true, role: true } },
         reportedCandidate: { select: { id: true, profileCode: true, fullName: true, verificationStatus: true, profileStatus: true } },
@@ -94,6 +117,7 @@ export async function GET(req: Request) {
       totalInterests,
       mutualMatches,
       openReports,
+      pendingProfiles,
     },
     bureaus,
     candidates,
@@ -101,8 +125,8 @@ export async function GET(req: Request) {
     auditLogs,
     pagination: {
       pageSize: PAGE_SIZE,
-      bureaus: { page: pages.bureaus, total: totalBureaus },
-      candidates: { page: pages.candidates, total: totalCandidates },
+      bureaus: { page: pages.bureaus, total: matchingBureaus },
+      candidates: { page: pages.candidates, total: matchingCandidates },
       reports: { page: pages.reports, total: totalReports },
       audit: { page: pages.audit, total: totalAuditLogs },
     },

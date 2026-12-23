@@ -1,4 +1,4 @@
-const CACHE_NAME = "sutra-pwa-v1";
+const CACHE_NAME = "sutra-pwa-v2";
 const OFFLINE_URL = "/offline";
 const PRECACHE_URLS = [OFFLINE_URL, "/icons/icon-192.png", "/icons/icon-512.png"];
 

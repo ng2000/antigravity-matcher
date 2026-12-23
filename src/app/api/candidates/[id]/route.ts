@@ -1,22 +1,25 @@
-import { del } from "@vercel/blob";
+import { deletePhotos } from "@/lib/storage";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { calcAge, computeMatchScore } from "@/lib/matching";
 import { sanitizeCandidateForViewer } from "@/lib/privacy";
+import { strongestInterest } from "@/lib/interest-rules";
+import { isBlockedPair } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 
 export async function GET(
   _req: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const candidate = await prisma.candidateProfile.findUnique({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
     include: {
+      user: { select: { status: true } },
       photos: {
         select: { id: true, sortOrder: true, isPrimary: true },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
@@ -31,26 +34,32 @@ export async function GET(
     return NextResponse.json({ error: "Profile not found." }, { status: 404 });
   }
 
-  // Enforce bureau visibility opt-out
-  if (
-    user.role === "BUREAU" &&
-    !candidate.visibleToBureaus &&
-    candidate.managedByBureauId !== user.bureau?.id
-  ) {
-    return NextResponse.json({ error: "This user has opted out of bureau visibility." }, { status: 403 });
+  const isOwn = candidate.id === user.candidate?.id;
+  const isManaged = Boolean(user.bureau && candidate.managedByBureauId === user.bureau.id);
+  if (user.role !== "ADMIN" && !isOwn && !isManaged) {
+    const isPublic =
+      candidate.profileStatus === "ACTIVE" &&
+      candidate.onboardedAt !== null &&
+      (candidate.user === null || candidate.user.status === "ACTIVE");
+    const bureauAllowed =
+      user.role !== "BUREAU" || (user.bureau?.approvalStatus === "APPROVED" && candidate.visibleToBureaus);
+    const blocked = user.candidate ? await isBlockedPair(user.candidate.id, candidate.id) : false;
+    if (!isPublic || !bureauAllowed || blocked) {
+      return NextResponse.json({ error: "This profile isn't available." }, { status: 404 });
+    }
   }
 
   let hasMutualMatch = false;
   let interest = null;
   if (user.role === "USER" && user.candidate) {
-    const found = await prisma.interest.findFirst({
+    const found = strongestInterest(await prisma.interest.findMany({
       where: {
         OR: [
           { fromCandidateId: user.candidate.id, toCandidateId: candidate.id },
           { fromCandidateId: candidate.id, toCandidateId: user.candidate.id },
         ],
       },
-    });
+    }));
     if (found) {
       hasMutualMatch = found.status === "ACCEPTED";
       interest = {
@@ -61,7 +70,8 @@ export async function GET(
     }
   }
 
-  const safe = sanitizeCandidateForViewer(candidate, {
+  const { user: _account, userId: _userId, ...profile } = candidate;
+  const safe = sanitizeCandidateForViewer(profile, {
     viewerRole: user.role,
     viewerCandidateId: user.candidate?.id,
     viewerBureauId: user.bureau?.id,
@@ -88,6 +98,7 @@ export async function GET(
       age: calcAge(candidate.dateOfBirth),
       matchScore: match.score,
       matchReasons: match.reasons,
+      criteria: match.criteria,
       interest,
       bureauNote,
     },
@@ -96,13 +107,13 @@ export async function GET(
 
 export async function DELETE(
   _req: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const candidate = await prisma.candidateProfile.findUnique({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
   });
   if (!candidate) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -120,7 +131,7 @@ export async function DELETE(
   });
   if (photos.length > 0) {
     try {
-      await del(photos.flatMap((photo) => [photo.pathname, photo.previewPath]));
+      await deletePhotos(photos.flatMap((photo) => [photo.pathname, photo.previewPath]));
     } catch (error) {
       console.error("Could not remove candidate photos from private storage.", error);
       return NextResponse.json(

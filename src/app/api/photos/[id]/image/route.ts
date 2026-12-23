@@ -1,4 +1,4 @@
-import { get } from "@vercel/blob";
+import { readPhoto } from "@/lib/storage";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getPhotoViewer } from "@/lib/auth";
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 export async function GET(
   _request: Request,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const user = await getPhotoViewer();
   if (!user) {
@@ -16,7 +16,7 @@ export async function GET(
   }
 
   const photo = await prisma.candidatePhoto.findUnique({
-    where: { id: context.params.id },
+    where: { id: (await context.params).id },
     select: {
       pathname: true,
       previewPath: true,
@@ -25,7 +25,6 @@ export async function GET(
           id: true,
           userId: true,
           managedByBureauId: true,
-          profileStatus: true,
           visibleToBureaus: true,
           blurPhotos: true,
         },
@@ -42,19 +41,16 @@ export async function GET(
   }
 
   try {
-    const image = await get(
-      access.showOriginal ? photo.pathname : photo.previewPath,
-      { access: "private" }
-    );
-    if (!image || image.statusCode !== 200) {
+    const image = await readPhoto(access.showOriginal ? photo.pathname : photo.previewPath);
+    if (!image) {
       return NextResponse.json({ error: "Photo not found." }, { status: 404 });
     }
 
-    return new NextResponse(image.stream, {
+    return new NextResponse(image.body, {
       headers: {
-        "Content-Type": image.blob.contentType,
-        "Content-Length": String(image.blob.size),
-        "Cache-Control": "private, no-store",
+        "Content-Type": image.contentType,
+        "Content-Length": String(image.size),
+        "Cache-Control": "private, max-age=300",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Content-Type-Options": "nosniff",
         Vary: "Cookie",

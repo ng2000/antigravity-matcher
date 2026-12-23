@@ -1,24 +1,29 @@
 import type { Metadata, Viewport } from "next";
+import { Anek_Latin, Rozha_One } from "next/font/google";
 import "./globals.css";
 import { PwaManager } from "@/components/PwaManager";
+import { APP_NAME, APP_URL } from "@/lib/branding";
+
+const sans = Anek_Latin({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
+const display = Rozha_One({ subsets: ["latin"], weight: "400", variable: "--font-display", display: "swap" });
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 5,
   viewportFit: "cover",
-  themeColor: "#be123c",
+  interactiveWidget: "resizes-content",
+  themeColor: "#3d0f2f",
 };
 
+const description =
+  "A matrimonial service for people who are serious about marriage. Your contact details stay private until you both say yes.";
+
 export const metadata: Metadata = {
-  title: "Sutra — Unified Matchmaking & Marriage Bureau Platform",
-  description:
-    "Connect individuals, families, verified marriage bureaus, and platform administrators on one modern matrimonial platform.",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "Sutra",
-  },
+  metadataBase: new URL(APP_URL),
+  title: { default: `${APP_NAME}: matrimony, at your own pace`, template: `%s | ${APP_NAME}` },
+  description,
+  openGraph: { title: `${APP_NAME}: matrimony, at your own pace`, description, siteName: APP_NAME, type: "website", locale: "en_IN", images: ["/icons/icon-512.png"] },
+  appleWebApp: { capable: true, statusBarStyle: "default", title: APP_NAME },
   icons: {
     icon: [
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
@@ -26,19 +31,19 @@ export const metadata: Metadata = {
     ],
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
-  formatDetection: {
-    telephone: false,
-  },
+  formatDetection: { telephone: false },
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+// Runs before first paint so the saved theme never flashes.
+const themeScript = `try{var t=localStorage.getItem("sutra-theme");document.documentElement.dataset.theme=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"}catch(e){}`;
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-[#faf7f5] text-stone-900 antialiased">
+    <html lang="en-IN" className={`${sans.variable} ${display.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body>
         {children}
         <PwaManager />
       </body>

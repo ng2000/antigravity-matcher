@@ -20,6 +20,10 @@ async function main() {
   await prisma.auditLog.deleteMany();
   await prisma.report.deleteMany();
   await prisma.message.deleteMany();
+  await prisma.block.deleteMany();
+  await prisma.pass.deleteMany();
+  await prisma.rateLimit.deleteMany();
+  await prisma.passwordResetToken.deleteMany();
   await prisma.bureauNote.deleteMany();
   await prisma.shortlist.deleteMany();
   await prisma.interest.deleteMany();
@@ -657,6 +661,7 @@ async function main() {
 
     const profile = await prisma.candidateProfile.create({
       data: {
+        onboardedAt: new Date(),
         profileCode: c.code,
         userId,
         managedByBureauId: c.managedByBureauId,
@@ -797,11 +802,13 @@ async function main() {
         fromCandidateId: createdCandidates["SUT-1001"].id,
         toCandidateId: createdCandidates["SUT-1002"].id,
         body: "Hi Ananya, thanks for accepting! How's your week in Gurugram going?",
+        readAt: new Date(),
       },
       {
         fromCandidateId: createdCandidates["SUT-1002"].id,
         toCandidateId: createdCandidates["SUT-1001"].id,
         body: "Hey Aarav! Pretty busy wrapping a project, looking forward to the weekend. Heard you love trekking?",
+        readAt: new Date(),
       },
       {
         fromCandidateId: createdCandidates["SUT-1001"].id,

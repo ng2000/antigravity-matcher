@@ -1,26 +1,14 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
-import { PortalHeader } from "@/components/PortalHeader";
-import { AdminDashboardClient } from "@/components/AdminDashboardClient";
+import { AdminApp } from "@/components/admin/AdminApp";
+import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Admin", robots: { index: false } };
 
 export default async function AdminPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.role === "USER") redirect("/dashboard");
-  if (user.role === "BUREAU") redirect("/bureau");
-
-  return (
-    <div className="min-h-screen bg-[#faf7f5]">
-      <PortalHeader
-        userName={user.fullName}
-        role="ADMIN"
-        subtitle="Platform Governance, Trust & Audit"
-      />
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <AdminDashboardClient currentAdminId={user.id} />
-      </main>
-    </div>
-  );
+  if (user.role !== "ADMIN") redirect(dashboardPathForRole(user.role));
+  return <AdminApp adminId={user.id} userName={user.fullName} email={user.email} />;
 }

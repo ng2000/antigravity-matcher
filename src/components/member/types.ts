@@ -1,0 +1,87 @@
+import type { BiodataCandidate } from "../BiodataModal";
+import type { PhotoReference } from "../PhotoGallery";
+
+export type InterestLink = { id: string; status: string; direction: "sent" | "received" };
+
+export interface Candidate extends BiodataCandidate {
+  age: number;
+  matchScore: number;
+  criteria: { key: string; label: string; value: string; met: boolean }[];
+  shortlisted: boolean;
+  interest: InterestLink | null;
+}
+
+export interface InterestItem {
+  id: string;
+  status: string;
+  note: string | null;
+  direction: "sent" | "received";
+  initiatedByBureau: string | null;
+  updatedAt: string;
+  otherCandidate: {
+    id: string;
+    profileCode: string;
+    fullName: string;
+    age: number;
+    city: string;
+    religion: string;
+    community: string;
+    education: string;
+    profession: string;
+    avatarTone: string;
+    blurPhotos: boolean;
+    photos: PhotoReference[];
+    managedByBureau: string | null;
+    canChat: boolean;
+    contactPhone: string | null;
+    contactEmail: string | null;
+  };
+}
+
+export interface Thread {
+  candidateId: string;
+  interestId: string;
+  iSentInterest: boolean;
+  fullName: string;
+  age: number;
+  city: string;
+  profession: string;
+  avatarTone: string;
+  photos: PhotoReference[];
+  lastMessage: string | null;
+  lastMessageMine: boolean;
+  lastMessageAt: string;
+  unread: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  fromCandidateId: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface Preference {
+  gender: string | null;
+  minAge: number;
+  maxAge: number;
+  minHeightCm: number;
+  maxHeightCm: number;
+  minIncomeLakhs: number;
+  religions: string;
+  communities: string;
+  cities: string;
+  maritalStatuses: string;
+  educations: string;
+  diets: string;
+  mustHaveReligion: boolean;
+  mustHaveLocation: boolean;
+}
+
+export interface MyProfile extends BiodataCandidate {
+  visibleToBureaus: boolean;
+  hideContactInfo: boolean;
+  profileStatus: string;
+  completionScore: number;
+  onboardedAt: string | null;
+}

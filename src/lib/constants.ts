@@ -6,6 +6,9 @@ export const RELIGIONS = [
   "Jain",
   "Buddhist",
   "Parsi",
+  "Jewish",
+  "Other",
+  "No religion",
 ];
 
 export const COMMUNITIES = [
@@ -25,21 +28,27 @@ export const COMMUNITIES = [
   "Digambar",
   "Khatri",
   "Bengali",
-];
-
-export const CITIES = [
-  "Delhi NCR",
-  "Mumbai",
-  "Bengaluru",
-  "Hyderabad",
-  "Pune",
-  "Chandigarh",
-  "Jaipur",
-  "Ahmedabad",
-  "Kolkata",
-  "Chennai",
-  "Lucknow",
-  "Kochi",
+  "Baniya",
+  "Iyer",
+  "Iyengar",
+  "Kshatriya",
+  "Yadav",
+  "Patel",
+  "Lingayat",
+  "Vokkaliga",
+  "Kamma",
+  "Kapu",
+  "Nadar",
+  "Ezhava",
+  "Shia",
+  "Syrian Christian",
+  "Protestant",
+  "Shwetambar",
+  "Ramgarhia",
+  "Scheduled Caste",
+  "Scheduled Tribe",
+  "Other",
+  "Prefer not to say",
 ];
 
 export const MOTHER_TONGUES = [
@@ -54,6 +63,16 @@ export const MOTHER_TONGUES = [
   "Kannada",
   "Urdu",
   "English",
+  "Odia",
+  "Assamese",
+  "Bhojpuri",
+  "Konkani",
+  "Kashmiri",
+  "Sindhi",
+  "Marwari",
+  "Maithili",
+  "Nepali",
+  "Tulu",
 ];
 
 export const EDUCATIONS = [
@@ -66,6 +85,16 @@ export const EDUCATIONS = [
   "B.Des / M.Des",
   "B.Sc / M.Sc",
   "Ph.D",
+  "B.Com / M.Com",
+  "BA / MA",
+  "BBA / BCA / MCA",
+  "B.Pharm / M.Pharm",
+  "B.Ed / M.Ed",
+  "BDS / MDS",
+  "Diploma",
+  "Class 12",
+  "Class 10",
+  "Other",
 ];
 
 export const DIETS = ["Vegetarian", "Eggetarian", "Non-Vegetarian", "Vegan", "Jain"];
@@ -103,3 +132,54 @@ export function initialsOf(name: string): string {
   if (parts.length === 1) return parts[0][0].toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
+
+export const DRINK_SMOKE = ["No", "Occasionally", "Yes"];
+export const FAMILY_TYPES = ["Nuclear", "Joint"];
+export const FAMILY_VALUES = ["Traditional", "Moderate", "Liberal"];
+export const MANAGED_BY = ["Self", "Parent", "Sibling", "Relative", "Friend"];
+
+export const CITY_STATE: Record<string, string> = {
+  "Delhi NCR": "Delhi",
+  Mumbai: "Maharashtra",
+  Bengaluru: "Karnataka",
+  Hyderabad: "Telangana",
+  Pune: "Maharashtra",
+  Chandigarh: "Chandigarh",
+  Jaipur: "Rajasthan",
+  Ahmedabad: "Gujarat",
+  Kolkata: "West Bengal",
+  Chennai: "Tamil Nadu",
+  Lucknow: "Uttar Pradesh",
+  Kochi: "Kerala",
+  Indore: "Madhya Pradesh",
+  Bhopal: "Madhya Pradesh",
+  Surat: "Gujarat",
+  Vadodara: "Gujarat",
+  Nagpur: "Maharashtra",
+  Nashik: "Maharashtra",
+  Patna: "Bihar",
+  Ranchi: "Jharkhand",
+  Bhubaneswar: "Odisha",
+  Guwahati: "Assam",
+  Dehradun: "Uttarakhand",
+  Amritsar: "Punjab",
+  Ludhiana: "Punjab",
+  Varanasi: "Uttar Pradesh",
+  Kanpur: "Uttar Pradesh",
+  Coimbatore: "Tamil Nadu",
+  Madurai: "Tamil Nadu",
+  Visakhapatnam: "Andhra Pradesh",
+  Vijayawada: "Andhra Pradesh",
+  Thiruvananthapuram: "Kerala",
+  Mysuru: "Karnataka",
+  Mangaluru: "Karnataka",
+  Goa: "Goa",
+  Jammu: "Jammu and Kashmir",
+  Raipur: "Chhattisgarh",
+};
+
+export function minimumAge(gender: string): number {
+  return gender === "Male" ? 21 : 18;
+}
+
+export const CITIES = Object.keys(CITY_STATE);

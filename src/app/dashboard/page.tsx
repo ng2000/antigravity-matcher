@@ -1,53 +1,30 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
-import { PortalHeader } from "@/components/PortalHeader";
-import { UserDashboardClient } from "@/components/UserDashboardClient";
+import { MemberApp } from "@/components/member/MemberApp";
+import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Your matches" };
 
 export default async function DashboardPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.role === "BUREAU") redirect("/bureau");
-  if (user.role === "ADMIN") redirect("/admin");
+  if (user.role !== "USER") redirect(dashboardPathForRole(user.role));
   if (!user.candidate) redirect("/login");
 
+  const { preference, ...candidate } = user.candidate;
+  const photos = await prisma.candidatePhoto.findMany({
+    where: { candidateId: candidate.id },
+    select: { id: true, sortOrder: true, isPrimary: true },
+    orderBy: { sortOrder: "asc" },
+  });
+  // Dates are not serialisable as-is by the client's types, so hand over plain JSON.
   return (
-    <div className="min-h-screen bg-[#faf7f5]">
-      <PortalHeader
-        userName={user.candidate.fullName}
-        role="USER"
-        subtitle={`${user.candidate.profileCode} • ${user.candidate.city}`}
-      />
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <UserDashboardClient
-          initialProfile={{
-            ...user.candidate,
-            createdAt: user.candidate.createdAt.toISOString(),
-            updatedAt: user.candidate.updatedAt.toISOString(),
-          }}
-          initialPreference={
-            user.candidate.preference
-              ? {
-                  gender: user.candidate.preference.gender,
-                  minAge: user.candidate.preference.minAge,
-                  maxAge: user.candidate.preference.maxAge,
-                  minHeightCm: user.candidate.preference.minHeightCm,
-                  maxHeightCm: user.candidate.preference.maxHeightCm,
-                  minIncomeLakhs: user.candidate.preference.minIncomeLakhs,
-                  religions: user.candidate.preference.religions,
-                  communities: user.candidate.preference.communities,
-                  cities: user.candidate.preference.cities,
-                  maritalStatuses: user.candidate.preference.maritalStatuses,
-                  educations: user.candidate.preference.educations,
-                  diets: user.candidate.preference.diets,
-                  mustHaveReligion: user.candidate.preference.mustHaveReligion,
-                  mustHaveLocation: user.candidate.preference.mustHaveLocation,
-                }
-              : null
-          }
-        />
-      </main>
-    </div>
+    <MemberApp
+      email={user.email}
+      initialProfile={{ ...candidate, photos, onboardedAt: candidate.onboardedAt?.toISOString() ?? null }}
+      initialPreference={preference}
+    />
   );
 }

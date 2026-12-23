@@ -1,53 +1,44 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { clientIp, fail, readJson } from "@/lib/api";
 import { createSession, dashboardPathForRole } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().trim().toLowerCase().email().max(254),
+  password: z.string().min(1).max(200),
 });
+
+// Compared against when the email is unknown, so response time doesn't reveal which emails exist.
+const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const parsed = loginSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Please enter a valid email and password." }, { status: 400 });
-    }
+    const parsed = loginSchema.safeParse(await readJson(req));
+    if (!parsed.success) return fail(400, "Enter a valid email and password.");
+    const { email, password } = parsed.data;
+    const ip = clientIp(req);
+    const limited =
+      (await rateLimit(`login-ip:${ip}`, 60, 15 * 60)) || (await rateLimit(`login:${ip}:${email}`, 8, 15 * 60));
+    if (limited) return limited;
 
-    const email = parsed.data.email.trim().toLowerCase();
     const user = await prisma.user.findUnique({ where: { email } });
+    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !ok) return fail(401, "That email and password don't match.");
+    if (user.status !== "ACTIVE") return fail(403, "This account is unavailable. Contact support.");
 
-    if (!user) {
-      return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
-    }
-
-    if (user.status !== "ACTIVE") {
-      return NextResponse.json({ error: "This account is unavailable. Contact support." }, { status: 403 });
-    }
-
-    const ok = await bcrypt.compare(parsed.data.password, user.passwordHash);
-    if (!ok) {
-      return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
-    }
-
+    await prisma.session.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } });
     await createSession(user.id);
-
     return NextResponse.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
-      },
+      user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role },
       redirectTo: dashboardPathForRole(user.role),
     });
   } catch (err) {
     console.error("Login error:", err);
-    return NextResponse.json({ error: "Unable to sign in right now." }, { status: 500 });
+    return fail(500, "We couldn't sign you in just now. Try again shortly.");
   }
 }
