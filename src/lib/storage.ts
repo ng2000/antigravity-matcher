@@ -8,6 +8,9 @@ import { del, get, put } from "@vercel/blob";
  */
 const localDir = process.env.VERCEL ? undefined : process.env.LOCAL_BLOB_DIR;
 
+// The Mumbai photo store, next to the app and database. Falls back to the original store's token.
+const token = process.env.PHOTOS_READ_WRITE_TOKEN || process.env.BLOB_READ_WRITE_TOKEN;
+
 function localPath(name: string): string {
   const root = path.resolve(/*turbopackIgnore: true*/ localDir!);
   const full = path.resolve(root, name);
@@ -22,7 +25,7 @@ export async function storePhoto(name: string, bytes: Buffer, contentType: strin
     await writeFile(file, bytes);
     return;
   }
-  await put(name, bytes, { access: "private", contentType, cacheControlMaxAge: 60 });
+  await put(name, bytes, { access: "private", contentType, cacheControlMaxAge: 60, token });
 }
 
 export async function deletePhotos(names: string[]) {
@@ -31,7 +34,7 @@ export async function deletePhotos(names: string[]) {
     await Promise.all(names.map((name) => rm(localPath(name), { force: true })));
     return;
   }
-  await del(names);
+  await del(names, { token });
 }
 
 export async function readPhoto(
@@ -42,7 +45,7 @@ export async function readPhoto(
     if (!bytes) return null;
     return { body: new Uint8Array(bytes), contentType: "image/webp", size: bytes.length };
   }
-  const image = await get(name, { access: "private" });
+  const image = await get(name, { access: "private", token });
   if (!image || image.statusCode !== 200) return null;
   return { body: image.stream, contentType: image.blob.contentType, size: image.blob.size };
 }
