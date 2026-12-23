@@ -19,6 +19,7 @@ const CARD_SELECT = {
   id: true,
   profileCode: true,
   fullName: true,
+  lastActiveAt: true,
   gender: true,
   dateOfBirth: true,
   heightCm: true,
@@ -38,6 +39,12 @@ const CARD_SELECT = {
   familyValues: true,
   fatherOccupation: true,
   motherOccupation: true,
+  birthTime: true,
+  birthPlace: true,
+  manglik: true,
+  gotra: true,
+  rashi: true,
+  nakshatra: true,
   siblingsCount: true,
   diet: true,
   drinking: true,
@@ -138,13 +145,19 @@ export async function GET(req: Request) {
     if (scope === "shortlist") and.push({ shortlistedBy: { some: { bureauId: bureau.id } } });
   }
 
-  for (const key of ["gender", "religion", "community", "city", "maritalStatus", "diet", "motherTongue"] as const) {
+  for (const key of ["gender", "religion", "community", "city", "maritalStatus", "diet", "motherTongue", "education", "manglik"] as const) {
     if (text(key)) and.push({ [key]: text(key) });
   }
   if (searchParams.get("verified") === "1") and.push({ verificationStatus: "VERIFIED" });
   if (searchParams.get("withPhoto") === "1") and.push({ photos: { some: {} } });
   if (minAge) and.push({ dateOfBirth: { lte: bornOnOrBefore(minAge) } });
   if (maxAge) and.push({ dateOfBirth: { gt: bornOnOrBefore(maxAge + 1) } });
+  const minHeight = positiveInt(searchParams.get("minHeight"), 250);
+  const maxHeight = positiveInt(searchParams.get("maxHeight"), 250);
+  if (minHeight) and.push({ heightCm: { gte: minHeight } });
+  if (maxHeight) and.push({ heightCm: { lte: maxHeight } });
+  if (searchParams.get("active") === "1") and.push({ lastActiveAt: { gte: new Date(Date.now() - 7 * 86_400_000) } });
+  if (searchParams.get("viewedMe") === "1" && me) and.push({ viewsMade: { some: { viewedId: me.id, viewedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } } });
   const minIncome = positiveInt(searchParams.get("minIncome"), 100_000);
   if (minIncome) and.push({ annualIncomeLakhs: { gte: minIncome } });
   if (q) {
@@ -299,6 +312,12 @@ const createClientSchema = z.object({
   familyValues: z.string().trim().min(1, "Choose family values.").max(40),
   fatherOccupation: z.string().trim().max(120).nullable().optional(),
   motherOccupation: z.string().trim().max(120).nullable().optional(),
+  birthTime: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter the birth time as hours and minutes.").nullable().optional(),
+  birthPlace: z.string().trim().max(100).nullable().optional(),
+  manglik: z.enum(["Yes", "No", "Partial", "Don't know"]).nullable().optional(),
+  gotra: z.string().trim().max(60).nullable().optional(),
+  rashi: z.string().trim().max(40).nullable().optional(),
+  nakshatra: z.string().trim().max(40).nullable().optional(),
   siblingsCount: z.number().int().min(0).max(20),
   diet: z.string().trim().min(1, "Choose a diet.").max(40),
   drinking: z.enum(["No", "Occasionally", "Yes"], { error: "Choose a drinking habit." }),
@@ -333,6 +352,12 @@ const updateManagedClientSchema = z.object({
   familyValues: z.string().max(40).optional(),
   fatherOccupation: z.string().max(120).nullable().optional(),
   motherOccupation: z.string().max(120).nullable().optional(),
+  birthTime: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter the birth time as hours and minutes.").nullable().optional(),
+  birthPlace: z.string().trim().max(100).nullable().optional(),
+  manglik: z.enum(["Yes", "No", "Partial", "Don't know"]).nullable().optional(),
+  gotra: z.string().trim().max(60).nullable().optional(),
+  rashi: z.string().trim().max(40).nullable().optional(),
+  nakshatra: z.string().trim().max(40).nullable().optional(),
   siblingsCount: z.number().int().min(0).max(20).optional(),
   diet: z.string().max(40).optional(),
   drinking: z.enum(["No", "Occasionally", "Yes"]).optional(),
@@ -401,6 +426,12 @@ export async function POST(req: Request) {
       familyValues: d.familyValues,
       fatherOccupation: d.fatherOccupation || null,
       motherOccupation: d.motherOccupation || null,
+      birthTime: d.birthTime || null,
+      birthPlace: d.birthPlace || null,
+      manglik: d.manglik || null,
+      gotra: d.gotra || null,
+      rashi: d.rashi || null,
+      nakshatra: d.nakshatra || null,
       siblingsCount: d.siblingsCount,
       diet: d.diet,
       drinking: d.drinking,

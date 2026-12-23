@@ -2,7 +2,7 @@
 
 import { Bookmark, Heart, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { formatHeight } from "@/lib/matching";
+import { activeLabel, formatHeight } from "@/lib/matching";
 import { Photo } from "../PhotoGallery";
 import type { ProfileActions } from "./ProfileSheet";
 import type { Candidate } from "./types";
@@ -14,6 +14,7 @@ function Face({ c }: { c: Candidate }) {
   return (
     <>
       <Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && c.interest?.status !== "ACCEPTED"} />
+      {activeLabel(c.lastActiveAt) && <span className="absolute right-3 top-3 rounded-full bg-black/50 px-2.5 py-1 text-xs font-medium text-white">{activeLabel(c.lastActiveAt)}</span>}
       <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-5 pb-5 pt-24 text-left text-white">
         <span className="flex items-center gap-2 font-serif text-3xl leading-tight">
           {c.fullName}, {c.age}

@@ -3,18 +3,34 @@
 import { Bookmark, Layers, LayoutGrid, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { CITIES, COMMUNITIES, DIETS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
-import { formatHeight } from "@/lib/matching";
+import { CITIES, COMMUNITIES, DIETS, EDUCATIONS, MANGLIK_OPTIONS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
+import { activeLabel, formatHeight } from "@/lib/matching";
 import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { Button, EmptyState, ErrorState, SelectField, Sheet, Switch, useToast } from "../ui";
 import { InterestButton, ProfileSheet, type ProfileActions } from "./ProfileSheet";
+import { HEIGHTS } from "./ProfileFields";
 import { SwipeDeck } from "./SwipeDeck";
 import type { Candidate, InterestLink } from "./types";
 
-const EMPTY = { city: "", religion: "", community: "", motherTongue: "", maritalStatus: "", diet: "", verified: "", withPhoto: "" };
+const EMPTY = { city: "", religion: "", community: "", motherTongue: "", maritalStatus: "", diet: "", education: "", manglik: "", minAge: "", maxAge: "", minHeight: "", maxHeight: "", minIncome: "", verified: "", withPhoto: "", active: "", viewedMe: "" };
 type Filters = typeof EMPTY;
-const LABELS: Partial<Record<keyof Filters, string>> = { verified: "Reviewed only", withPhoto: "With photos" };
+const AGES = Array.from({ length: 53 }, (_, i) => String(18 + i));
+const INCOMES = ["5", "10", "15", "20", "30", "50", "75", "100"].map((value) => ({ value, label: `₹${value} LPA or more` }));
+const short = (cm: string) => formatHeight(Number(cm)).split(" (")[0];
+/** The text on a filter chip. */
+const LABELS: Partial<Record<keyof Filters, (value: string) => string>> = {
+  verified: () => "Reviewed only",
+  withPhoto: () => "With photos",
+  active: () => "Active this week",
+  viewedMe: () => "Viewed your profile",
+  minAge: (v) => `${v} years or older`,
+  maxAge: (v) => `${v} years or younger`,
+  minHeight: (v) => `${short(v)} or taller`,
+  maxHeight: (v) => `${short(v)} or shorter`,
+  minIncome: (v) => `₹${v} LPA or more`,
+  manglik: (v) => `Manglik: ${v}`,
+};
 
 function Card({ c, actions, saved, onOpen }: { c: Candidate; actions: ProfileActions; saved: boolean; onOpen: () => void }) {
   const met = c.criteria.filter((x) => x.met).length;
@@ -32,6 +48,7 @@ function Card({ c, actions, saved, onOpen }: { c: Candidate; actions: ProfileAct
           <span className="block text-sm text-white/80">{[formatHeight(c.heightCm).split(" (")[0], c.city, c.community].join(" · ")}</span>
         </span>
         {likesMe && <span className="absolute left-3 top-3 rounded-full bg-marigold px-3 py-1 text-sm font-semibold text-plum-deep">Interested in you</span>}
+        {activeLabel(c.lastActiveAt) && <span className="absolute right-3 top-3 rounded-full bg-black/50 px-2.5 py-1 text-xs font-medium text-white">{activeLabel(c.lastActiveAt)}</span>}
       </button>
       <div className="flex flex-1 flex-col gap-3 p-4">
         {c.criteria.length > 0 && (
@@ -90,6 +107,11 @@ export function MatchesView({
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const requestId = useRef(0);
+  const [viewers, setViewers] = useState(0);
+  useEffect(() => {
+    if (saved) return;
+    request<{ profileViews?: number }>("/api/me/summary").then((d) => setViewers(d.profileViews ?? 0)).catch(() => {});
+  }, [saved]);
   const [view, setView] = useState<"list" | "deck">("list");
   useEffect(() => {
     // Phones start one profile at a time; larger screens start with the list. A choice, once made, sticks.
@@ -243,6 +265,13 @@ export function MatchesView({
         <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Your profile is hidden, so you can browse but not send interests. You can make it visible in You, under Settings.</p>
       )}
 
+      {!saved && viewers > 0 && !filters.viewedMe && (
+        <button type="button" onClick={() => setFilters({ ...EMPTY, viewedMe: "1" })} className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl bg-brand-100 px-4 py-3 text-left text-sm font-medium text-brand-700">
+          <span>{viewers === 1 ? "1 person looked at your profile this month" : `${viewers} people looked at your profile this month`}</span>
+          <span className="shrink-0 underline underline-offset-4">See who</span>
+        </button>
+      )}
+
       {!saved && (
         <div className="mb-5 space-y-3">
           <div className="flex gap-2">
@@ -257,7 +286,7 @@ export function MatchesView({
           <div className="flex flex-wrap items-center gap-2">
             {active.map(([key, value]) => (
               <button key={key} type="button" onClick={() => setFilters({ ...filters, [key]: "" })} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-brand-100 px-3 text-sm font-medium text-brand-700">
-                {LABELS[key] ?? value} <X className="h-3.5 w-3.5" aria-label="Remove filter" />
+                {LABELS[key]?.(value) ?? value} <X className="h-3.5 w-3.5" aria-label="Remove filter" />
               </button>
             ))}
             <p className="text-sm text-stone-600" aria-live="polite">{state === "ready" && `${total} ${total === 1 ? "profile" : "profiles"}`}</p>
@@ -332,9 +361,18 @@ export function MatchesView({
             <SelectField label="Mother tongue" placeholder="Any" value={draft.motherTongue} options={MOTHER_TONGUES} onChange={(motherTongue) => setDraft({ ...draft, motherTongue })} />
             <SelectField label="Marital status" placeholder="Any" value={draft.maritalStatus} options={MARITAL_STATUSES} onChange={(maritalStatus) => setDraft({ ...draft, maritalStatus })} />
             <SelectField label="Diet" placeholder="Any" value={draft.diet} options={DIETS} onChange={(diet) => setDraft({ ...draft, diet })} />
+            <SelectField label="Youngest age" placeholder="From your preferences" value={draft.minAge} options={AGES} onChange={(minAge) => setDraft({ ...draft, minAge, maxAge: draft.maxAge && minAge && Number(draft.maxAge) < Number(minAge) ? minAge : draft.maxAge })} />
+            <SelectField label="Oldest age" placeholder="From your preferences" value={draft.maxAge} options={AGES} onChange={(maxAge) => setDraft({ ...draft, maxAge, minAge: draft.minAge && maxAge && Number(draft.minAge) > Number(maxAge) ? maxAge : draft.minAge })} />
+            <SelectField label="Shortest height" placeholder="Any" value={draft.minHeight} options={HEIGHTS} onChange={(minHeight) => setDraft({ ...draft, minHeight })} />
+            <SelectField label="Tallest height" placeholder="Any" value={draft.maxHeight} options={HEIGHTS} onChange={(maxHeight) => setDraft({ ...draft, maxHeight })} />
+            <SelectField label="Education" placeholder="Any" value={draft.education} options={EDUCATIONS} onChange={(education) => setDraft({ ...draft, education })} />
+            <SelectField label="Yearly income" placeholder="Any" value={draft.minIncome} options={INCOMES} onChange={(minIncome) => setDraft({ ...draft, minIncome })} />
+            <SelectField label="Manglik" placeholder="Any" value={draft.manglik} options={MANGLIK_OPTIONS} onChange={(manglik) => setDraft({ ...draft, manglik })} />
             <div className="divide-y divide-stone-200 sm:col-span-2">
               <Switch label="Reviewed profiles only" checked={draft.verified === "1"} onChange={(on) => setDraft({ ...draft, verified: on ? "1" : "" })} />
               <Switch label="Only profiles with photos" checked={draft.withPhoto === "1"} onChange={(on) => setDraft({ ...draft, withPhoto: on ? "1" : "" })} />
+              <Switch label="Active in the last week" checked={draft.active === "1"} onChange={(on) => setDraft({ ...draft, active: on ? "1" : "" })} />
+              <Switch label="People who viewed my profile" checked={draft.viewedMe === "1"} onChange={(on) => setDraft({ ...draft, viewedMe: on ? "1" : "" })} />
             </div>
           </div>
         </Sheet>

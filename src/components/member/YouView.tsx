@@ -109,6 +109,7 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
     career: [["Education", profile.education], ["College", profile.college], ["Profession", profile.profession], ["Company", profile.company], ["Income", formatIncome(profile.annualIncomeLakhs)]],
     family: [["Family", `${profile.familyType}, ${profile.familyValues.toLowerCase()} values`], ["Father", profile.fatherOccupation], ["Mother", profile.motherOccupation], ["Siblings", profile.siblingsCount === 0 ? "None" : String(profile.siblingsCount)]],
     about: [["Interests", hobbies.join(", ")], ["Diet", profile.diet], ["Drinking", profile.drinking], ["Smoking", profile.smoking]],
+    horoscope: [["Rashi", profile.rashi || "Not added"], ["Nakshatra", profile.nakshatra], ["Manglik", profile.manglik], ["Gotra", profile.gotra], ["Birth time", profile.birthTime], ["Birth place", profile.birthPlace]],
     contact: [["Phone", profile.contactPhone || "Not added"], ["Email", profile.contactEmail || "Not added"]],
   };
   const missing = ([[!profile.college, "college"], [!profile.company, "company"], [!profile.fatherOccupation, "father's occupation"], [!profile.motherOccupation, "mother's occupation"], [hobbies.length === 0, "interests"], [!profile.contactPhone, "phone number"]] as [boolean, string][]).filter(([m]) => m).map(([, label]) => label);

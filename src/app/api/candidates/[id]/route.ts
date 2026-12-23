@@ -52,6 +52,16 @@ export async function GET(
   let hasMutualMatch = false;
   let interest = null;
   if (user.role === "USER" && user.candidate) {
+    if (candidate.id !== user.candidate.id) {
+      // Lets the other person see who looked at their profile. Never blocks the page.
+      await prisma.profileView
+        .upsert({
+          where: { viewerId_viewedId: { viewerId: user.candidate.id, viewedId: candidate.id } },
+          update: { viewedAt: new Date() },
+          create: { viewerId: user.candidate.id, viewedId: candidate.id },
+        })
+        .catch(() => null);
+    }
     const found = activeInterest(await prisma.interest.findMany({
       where: {
         OR: [

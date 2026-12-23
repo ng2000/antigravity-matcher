@@ -32,6 +32,13 @@ export interface BiodataCandidate {
   familyValues: string;
   fatherOccupation?: string | null;
   motherOccupation?: string | null;
+  lastActiveAt?: string | Date | null;
+  birthTime?: string | null;
+  birthPlace?: string | null;
+  manglik?: string | null;
+  gotra?: string | null;
+  rashi?: string | null;
+  nakshatra?: string | null;
   siblingsCount: number;
   diet: string;
   drinking: string;
@@ -133,6 +140,7 @@ export function BiodataModal({
           <Rows title="Personal" rows={[["Date of birth", born], ["Marital status", c.maritalStatus], ["Religion", c.religion], ["Community", c.community], ["Mother tongue", c.motherTongue], ["Lives in", [c.city, c.state].filter(Boolean).join(", ")]]} />
           <Rows title="Education and work" rows={[["Education", c.education], ["College", c.college], ["Profession", c.profession], ["Company", c.company], ["Yearly income", formatIncome(c.annualIncomeLakhs)]]} />
           <Rows title="Family" rows={[["Family type", c.familyType], ["Values", c.familyValues], ["Father", c.fatherOccupation], ["Mother", c.motherOccupation], ["Siblings", c.siblingsCount === 0 ? "None" : String(c.siblingsCount)]]} />
+          {(c.rashi || c.nakshatra || c.manglik || c.gotra || c.birthTime || c.birthPlace) && <Rows title="Horoscope" rows={[["Rashi", c.rashi], ["Nakshatra", c.nakshatra], ["Manglik", c.manglik], ["Gotra", c.gotra], ["Birth time", c.birthTime], ["Birth place", c.birthPlace]]} />}
           <Rows title="Lifestyle" rows={[["Diet", c.diet], ["Drinking", c.drinking], ["Smoking", c.smoking], ["Interests", safeJsonArray(c.hobbies).join(", ")]]} />
         </div>
         <section className="mt-7 break-inside-avoid rounded-xl bg-stone-50 p-4">

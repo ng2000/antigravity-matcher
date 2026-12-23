@@ -198,3 +198,13 @@ export function computeCompletionScore(p: Partial<{
   for (const c of checks) if (c) filled++;
   return Math.round((filled / checks.length) * 100);
 }
+
+/** "Active today" or "Active this week" for members seen recently; nothing for anyone else. */
+export function activeLabel(lastActiveAt?: string | Date | null): string | null {
+  if (!lastActiveAt) return null;
+  const age = Date.now() - new Date(lastActiveAt).getTime();
+  if (!(age >= 0)) return null;
+  if (age < 86_400_000) return "Active today";
+  if (age < 7 * 86_400_000) return "Active this week";
+  return null;
+}

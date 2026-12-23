@@ -10,8 +10,11 @@ import {
   FAMILY_TYPES,
   FAMILY_VALUES,
   MANAGED_BY,
+  MANGLIK_OPTIONS,
   MARITAL_STATUSES,
   MOTHER_TONGUES,
+  NAKSHATRAS,
+  RASHIS,
   RELIGIONS,
 } from "@/lib/constants";
 import { formatHeight, safeJsonArray } from "@/lib/matching";
@@ -59,6 +62,12 @@ export function profileDraft(p: BiodataCandidate) {
     hobbies: safeJsonArray(p.hobbies).join(", "),
     contactPhone: p.contactPhone || "",
     contactEmail: p.contactEmail || "",
+    birthTime: p.birthTime || "",
+    birthPlace: p.birthPlace || "",
+    manglik: p.manglik || "",
+    gotra: p.gotra || "",
+    rashi: p.rashi || "",
+    nakshatra: p.nakshatra || "",
   };
 }
 
@@ -69,8 +78,9 @@ export const BLANK_DRAFT: Draft = {
   religion: "", community: "", city: "", state: "", country: "India", education: "", college: "", profession: "", company: "",
   annualIncomeLakhs: "", familyType: "", familyValues: "", fatherOccupation: "", motherOccupation: "", siblingsCount: "",
   diet: "", drinking: "", smoking: "", about: "", hobbies: "", contactPhone: "", contactEmail: "",
+  birthTime: "", birthPlace: "", manglik: "", gotra: "", rashi: "", nakshatra: "",
 };
-export type SectionKey = "basics" | "roots" | "career" | "family" | "about" | "contact";
+export type SectionKey = "basics" | "roots" | "career" | "family" | "about" | "horoscope" | "contact";
 
 export const SECTIONS: Record<SectionKey, { title: string; intro: string; keys: (keyof Draft)[] }> = {
   basics: {
@@ -98,6 +108,11 @@ export const SECTIONS: Record<SectionKey, { title: string; intro: string; keys: 
     intro: "This is the part people remember.",
     keys: ["about", "hobbies", "diet", "drinking", "smoking"],
   },
+  horoscope: {
+    title: "Horoscope",
+    intro: "All optional. Birth time and place are shared only after you both say yes.",
+    keys: ["rashi", "nakshatra", "manglik", "gotra", "birthTime", "birthPlace"],
+  },
   contact: {
     title: "Contact details",
     intro: "Hidden from everyone until you both say yes, unless you choose otherwise.",
@@ -105,7 +120,7 @@ export const SECTIONS: Record<SectionKey, { title: string; intro: string; keys: 
   },
 };
 
-const NULLABLE: (keyof Draft)[] = ["college", "company", "fatherOccupation", "motherOccupation", "contactPhone", "contactEmail"];
+const NULLABLE: (keyof Draft)[] = ["college", "company", "fatherOccupation", "motherOccupation", "contactPhone", "contactEmail", "birthTime", "birthPlace", "manglik", "gotra", "rashi", "nakshatra"];
 
 /** Converts one section of the form into the API's types. */
 export function sectionPayload(section: SectionKey, draft: Draft): Record<string, unknown> {
@@ -183,6 +198,18 @@ export function SectionFields({
         <TextField label="Father's occupation (optional)" value={draft.fatherOccupation} onChange={(fatherOccupation) => set({ fatherOccupation })} maxLength={120} />
         <TextField label="Mother's occupation (optional)" value={draft.motherOccupation} onChange={(motherOccupation) => set({ motherOccupation })} maxLength={120} />
         <SelectField label="Brothers and sisters" placeholder="Choose" required value={draft.siblingsCount} options={Array.from({ length: 11 }, (_, i) => ({ value: String(i), label: i === 0 ? "None" : String(i) }))} onChange={(siblingsCount) => set({ siblingsCount })} />
+      </div>
+    );
+  }
+  if (section === "horoscope") {
+    return (
+      <div className={grid}>
+        <SelectField label="Rashi (moon sign)" placeholder="Not added" value={draft.rashi} options={RASHIS} onChange={(rashi) => set({ rashi })} />
+        <SelectField label="Nakshatra" placeholder="Not added" value={draft.nakshatra} options={NAKSHATRAS} onChange={(nakshatra) => set({ nakshatra })} />
+        <SelectField label="Manglik" placeholder="Not added" value={draft.manglik} options={MANGLIK_OPTIONS} onChange={(manglik) => set({ manglik })} />
+        <TextField label="Gotra (optional)" value={draft.gotra} onChange={(gotra) => set({ gotra })} maxLength={60} />
+        <TextField label="Birth time (optional)" type="time" value={draft.birthTime} onChange={(birthTime) => set({ birthTime })} hint="Shared only after a match." />
+        <TextField label="Birth place (optional)" value={draft.birthPlace} onChange={(birthPlace) => set({ birthPlace })} maxLength={100} hint="Shared only after a match." />
       </div>
     );
   }

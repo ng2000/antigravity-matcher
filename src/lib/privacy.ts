@@ -41,8 +41,14 @@ export function sanitizeCandidateForViewer<T extends CandidatePrivacyFields>(
   const contactUnlocked =
     isOwner || isManagingBureau || isAdmin || Boolean(options.hasMutualMatch) || isPublicContact;
 
+  // Exact birth details are as private as the birth date: they need a match.
+  const seesBirth = isOwner || isManagingBureau || isAdmin || Boolean(options.hasMutualMatch);
+  const birth = publicCandidate as { birthTime?: string | null; birthPlace?: string | null };
+  const hiddenBirth = seesBirth ? {} : { ...("birthTime" in birth ? { birthTime: null } : {}), ...("birthPlace" in birth ? { birthPlace: null } : {}) };
+
   return {
     ...publicCandidate,
+    ...hiddenBirth,
     // Everyone sees an age. The exact birth date needs a match, even if contact details are public.
     dateOfBirth: isOwner || isManagingBureau || isAdmin || options.hasMutualMatch ? candidate.dateOfBirth : "",
     contactPhone: contactUnlocked ? contactPhone : null,

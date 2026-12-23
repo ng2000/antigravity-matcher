@@ -12,8 +12,9 @@ export async function GET() {
   if (!user?.candidate) return fail(401, "Unauthorized");
   const me = user.candidate.id;
   const visible = { AND: [PUBLIC_PROFILE, notBlockedWith(me)] };
-  const [pendingInterests, unreadMessages] = await Promise.all([
+  const [pendingInterests, profileViews, unreadMessages] = await Promise.all([
     prisma.interest.count({ where: { toCandidateId: me, status: "PENDING", fromCandidate: { is: visible } } }),
+    prisma.profileView.count({ where: { viewedId: me, viewedAt: { gte: new Date(Date.now() - 30 * 86_400_000) }, viewer: { is: visible } } }),
     prisma.message.count({
       where: {
         toCandidateId: me,
@@ -34,5 +35,5 @@ export async function GET() {
       },
     }),
   ]);
-  return NextResponse.json({ pendingInterests, unreadMessages });
+  return NextResponse.json({ pendingInterests, unreadMessages, profileViews });
 }

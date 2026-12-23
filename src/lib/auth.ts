@@ -83,6 +83,14 @@ export async function getCurrentUser() {
     return null;
   }
 
+  // "Active recently" on profiles. One small write every ten minutes at most.
+  const profile = session.user.candidate;
+  if (profile && (!profile.lastActiveAt || Date.now() - profile.lastActiveAt.getTime() > 10 * 60_000)) {
+    const now = new Date();
+    await prisma.candidateProfile.update({ where: { id: profile.id }, data: { lastActiveAt: now }, select: { id: true } }).catch(() => null);
+    profile.lastActiveAt = now;
+  }
+
   return session.user;
 }
 

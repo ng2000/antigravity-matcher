@@ -123,6 +123,14 @@ model CandidateProfile {
   fatherOccupation String?
   motherOccupation String?
   siblingsCount    Int     @default(1)
+
+  // Horoscope (all optional). Birth time and place are shown only after a match.
+  birthTime  String? // HH:MM, 24-hour
+  birthPlace String?
+  manglik    String? // Yes | No | Partial | Don't know
+  gotra      String?
+  rashi      String?
+  nakshatra  String?
   diet             String  @default("Vegetarian") // Vegetarian | Non-Vegetarian | Eggetarian | Vegan | Jain
   drinking         String  @default("No") // No | Occasionally | Yes
   smoking          String  @default("No") // No | Occasionally | Yes
@@ -144,6 +152,8 @@ model CandidateProfile {
   completionScore    Int       @default(80)
   // Null until the member finishes onboarding; incomplete profiles are never shown to others.
   onboardedAt        DateTime?
+  // Updated at most every few minutes while the member uses the app.
+  lastActiveAt       DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -164,6 +174,8 @@ model CandidateProfile {
   blocksReceived    Block[]            @relation("Blocked")
   passesMade        Pass[]             @relation("PassOwner")
   passesReceived    Pass[]             @relation("PassTarget")
+  viewsMade         ProfileView[]      @relation("Viewer")
+  viewsReceived     ProfileView[]      @relation("Viewed")
 
   @@index([profileStatus, gender, dateOfBirth])
   @@index([gender, city, religion, community])
@@ -276,6 +288,20 @@ model Pass {
 
   @@unique([ownerId, targetId])
   @@index([targetId])
+}
+
+/// One row per pair: who opened whose full profile, and when they last did.
+model ProfileView {
+  id       String   @id @default(cuid())
+  viewerId String
+  viewedId String
+  viewedAt DateTime @default(now())
+
+  viewer CandidateProfile @relation("Viewer", fields: [viewerId], references: [id], onDelete: Cascade)
+  viewed CandidateProfile @relation("Viewed", fields: [viewedId], references: [id], onDelete: Cascade)
+
+  @@unique([viewerId, viewedId])
+  @@index([viewedId, viewedAt])
 }
 
 model BureauNote {

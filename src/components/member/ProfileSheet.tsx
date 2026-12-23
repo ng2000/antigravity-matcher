@@ -231,6 +231,13 @@ export function ProfileSheet({
             <h4 className={heading}>Family and lifestyle</h4>
             <Facts rows={[["Family", `${c.familyType}, ${c.familyValues.toLowerCase()} values`], ["Father", c.fatherOccupation], ["Mother", c.motherOccupation], ["Siblings", c.siblingsCount === 0 ? "None" : String(c.siblingsCount)], ["Diet", c.diet], ["Drinking", c.drinking], ["Smoking", c.smoking]]} />
           </section>
+          {(c.rashi || c.nakshatra || c.manglik || c.gotra || c.birthTime || c.birthPlace) && (
+            <section>
+              <h4 className={heading}>Horoscope</h4>
+              <Facts rows={[["Rashi", c.rashi], ["Nakshatra", c.nakshatra], ["Manglik", c.manglik], ["Gotra", c.gotra], ["Birth time", c.birthTime], ["Birth place", c.birthPlace]]} />
+              {!c.birthTime && !c.birthPlace && c.interest?.status !== "ACCEPTED" && !preview && <p className="mt-2 text-sm text-stone-500">Birth time and place, if added, are shared after you both say yes.</p>}
+            </section>
+          )}
 
           <div className="flex flex-wrap gap-1 border-t border-stone-200 pt-4">
             <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata PDF</Button>
