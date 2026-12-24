@@ -96,7 +96,7 @@ export function InstallCard() {
         <h2 className="font-semibold">Add Sutra to your home screen</h2>
         {offer === "ios" ? (
           <p className="mt-1 text-sm text-stone-600">
-            Tap Share <Share className="inline h-4 w-4 align-text-bottom" aria-hidden="true" />, then Add to Home Screen.
+            Tap Share <Share className="inline h-4 w-4 align-text-bottom" aria-hidden="true" />, then Add to Home Screen. On an iPhone, notifications work after you add Sutra to the home screen.
           </p>
         ) : (
           <Button variant="secondary" className="mt-2" onClick={install}>Install</Button>

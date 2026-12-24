@@ -27,6 +27,7 @@ async function main() {
   await prisma.rateLimit.deleteMany();
   await prisma.passwordResetToken.deleteMany();
   await prisma.supportRequest.deleteMany();
+  await prisma.pushSubscription.deleteMany();
   await prisma.bureauNote.deleteMany();
   await prisma.shortlist.deleteMany();
   await prisma.interest.deleteMany();

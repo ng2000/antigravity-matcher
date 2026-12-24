@@ -63,3 +63,37 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// A notification carries nothing, so the phone asks what it is for. These four lines are the only
+// words it ever shows: no name, no message, no profile detail.
+const LINES = {
+  interest: "You have a new interest on Sutra.",
+  match: "You have a new match on Sutra.",
+  message: "You have a new message on Sutra.",
+};
+const OTHER_LINE = "Something new is waiting for you on Sutra.";
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    fetch("/api/me/summary?push=1", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : {}))
+      .catch(() => ({}))
+      .then(({ notice }) =>
+        self.registration.showNotification(LINES[notice] || OTHER_LINE, {
+          tag: "sutra",
+          renotify: true,
+          icon: "/icons/icon-192.png",
+          data: { url: notice === "message" ? "/dashboard?tab=chats" : "/dashboard?tab=interests" },
+        })
+      )
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((open) => (open.length ? open[0].focus() : self.clients.openWindow(event.notification.data.url)))
+  );
+});

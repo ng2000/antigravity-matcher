@@ -14,6 +14,7 @@ export default function PrivacyPage() {
         <li>Profile details you enter: date of birth, religion, community, location, education, work, income, family, lifestyle, preferences and photos. Some of this is sensitive, and you choose to share it so that suitable people can find you.</li>
         <li>Activity: interests, saved and passed profiles, messages, blocks and reports.</li>
         <li>Technical records needed for security, such as sign-in sessions and IP addresses used to limit repeated attempts.</li>
+        <li>A phone which turns notifications on is remembered, so that short alerts with no names can be sent to it. Turning them off or signing out removes it.</li>
       </ul>
       <h2>Who can see it</h2>
       <ul>

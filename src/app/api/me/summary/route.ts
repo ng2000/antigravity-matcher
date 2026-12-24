@@ -2,13 +2,15 @@ import { NextResponse } from "next/server";
 import { fail } from "@/lib/api";
 import { getSessionMember } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { NOTICE_WINDOW } from "@/lib/push";
 import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 
-/** Badge counts for the member navigation. */
-export async function GET() {
-  const user = await getSessionMember();
+/** Badge counts for the member navigation, and what a notification that just arrived was for. */
+export async function GET(req: Request) {
+  // A phone woken by a notification asks too, and that is not the member using Sutra.
+  const user = await getSessionMember({ touch: !new URL(req.url).searchParams.has("push") });
   if (!user?.candidate) return fail(401, "Unauthorized");
   const me = user.candidate.id;
   const visible = { AND: [PUBLIC_PROFILE, notBlockedWith(me)] };
@@ -56,8 +58,14 @@ export async function GET() {
     orderBy: { updatedAt: "desc" },
     take: 100,
   });
+  const alert = await prisma.pushSubscription.findFirst({
+    where: { userId: user.id, lastSentAt: { gte: new Date(Date.now() - NOTICE_WINDOW) } },
+    orderBy: { lastSentAt: "desc" },
+    select: { lastKind: true },
+  });
   const matches = accepted.map(({ toCandidate: { userId, ...person } }) => ({ ...person, canChat: userId !== null }));
   return NextResponse.json({
+    notice: alert?.lastKind ?? null,
     pendingInterests,
     unreadMessages,
     profileViews,

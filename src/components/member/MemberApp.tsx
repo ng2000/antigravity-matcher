@@ -4,12 +4,13 @@ import { Bookmark, Heart, MessageCircle, Sparkles, UserRound } from "lucide-reac
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/branding";
 import { messageOf, request } from "@/lib/client";
+import { turnPushOn } from "@/lib/push-client";
 import { checklist, type FirstRunStep } from "@/lib/profile-tiers";
 import { firstName, voice } from "@/lib/voice";
 import { AppShell, ToastProvider } from "../AppShell";
 import { Photo, type PhotoReference } from "../PhotoGallery";
 import { Button, Sheet, useTab, useToast, useUrlState, useViewFocus, type SheetHandle } from "../ui";
-import { nextStepFor, stored, useNudges, type Opens } from "./Checklist";
+import { nextStepFor, PUSH_SNOOZE, stored, useNudges, type Opens } from "./Checklist";
 import { DetailsCheck } from "./DetailsCheck";
 import { ChatsView } from "./ChatsView";
 import { InterestsView } from "./InterestsView";
@@ -208,7 +209,15 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
   };
   const nudges = useNudges(profile.id);
   const photoCount = profile.photos?.length ?? 0;
-  const next = nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck, onOpen: openOnYou });
+  const turnOnAlerts = async () => {
+    try {
+      // Closed once the question is answered. Dismissing the browser's question leaves the card.
+      if ((await turnPushOn(profile.id)) !== "default") nudges.close("push", PUSH_SNOOZE);
+    } catch {
+      toast.error("Couldn't turn on notifications. Check your connection and try again.");
+    }
+  };
+  const next = nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck, onOpen: openOnYou, onTurnOn: turnOnAlerts });
   // A match with a bureau's client has no chat, so it is counted on Interests until seen there.
   const unseen = counts.newMatchIds.filter((m) => m.canChat || !seen.includes(m.id));
   const bureauNews = view === "accepted" && tab === "interests" ? 0 : unseen.filter((m) => !m.canChat).length;
@@ -254,7 +263,7 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     >
       {matchesSeen && (
         <div hidden={tab !== "matches"}>
-          <MatchesView key={matchesVersion} onScreen={tab === "matches"} looking={looking} next={next} onInterestSent={(c) => { if (photoCount === 0) nudges.interestSent(firstName(c.fullName)); }} strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />
+          <MatchesView key={matchesVersion} onScreen={tab === "matches"} looking={looking} next={next} onInterestSent={(c) => nudges.interestSent(firstName(c.fullName))} strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />
         </div>
       )}
       {tab === "saved" && <MatchesView scope="saved" {...shared} />}
