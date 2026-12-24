@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { normaliseBirth } from "../src/lib/birth";
 import { citiesMatching, sameCity } from "../src/lib/constants";
+import { ownContact, withBureauContact } from "../src/lib/client-contact";
+import { PUBLIC_PROFILE } from "../src/lib/visibility";
 import { activeInterest, canTransition, decideSend, strongestInterest } from "../src/lib/interest-rules";
 import { calcAge, createMatchScorer } from "../src/lib/matching";
 import { formatPhone, normalisePhone, PHONE_MESSAGE, whatsappDigits } from "../src/lib/phone";
@@ -474,4 +476,32 @@ test("others are not told that a member would rather not say the community", () 
   const seen = (viewerCandidateId: string) => (sanitizeCandidateForViewer(row, { viewerRole: "USER", viewerCandidateId }) as unknown as { community: string }).community;
   assert.equal(seen("b"), "");
   assert.equal(seen("a"), "Prefer not to say");
+});
+
+test("a bureau's client is public only while the bureau is approved and its account active", () => {
+  // Pending and rejected bureaus fail approvalStatus; a banned one fails the account's status.
+  assert.deepEqual(PUBLIC_PROFILE.OR, [
+    { userId: null, managedByBureau: { is: { approvalStatus: "APPROVED", user: { status: "ACTIVE" } } } },
+    { user: { is: { status: "ACTIVE" } } },
+  ]);
+});
+
+test("a client with no number of its own uses the bureau's current one", () => {
+  const bureau = { businessName: "Vivah", contactPhone: "+919811122334", contactEmail: "office@vivah.in" };
+  const client = { userId: null, contactPhone: null as string | null, contactEmail: null as string | null, managedByBureau: bureau };
+  const shown = withBureauContact(client);
+  assert.equal(shown.contactPhone, "+919811122334");
+  assert.equal(shown.contactEmail, "office@vivah.in");
+  assert.deepEqual(shown.managedByBureau, { businessName: "Vivah" }, "the nested bureau keeps no contact details");
+  assert.equal(withBureauContact({ ...client, contactPhone: "+919000000001" }).contactPhone, "+919000000001");
+  assert.equal(withBureauContact({ ...client, managedByBureau: { ...bureau, contactPhone: "Not provided" } }).contactPhone, null);
+  assert.equal(withBureauContact({ ...client, userId: "u1" }).contactPhone, null, "a member never takes a bureau's number");
+  // The bureau's own number typed again is not stored; a different one is.
+  assert.deepEqual(ownContact({ contactPhone: "+91 98111 22334", contactEmail: "Office@Vivah.in" }, bureau), { contactPhone: null, contactEmail: null });
+  assert.equal(ownContact({ contactPhone: "+919000000001" }, bureau).contactPhone, "+919000000001");
+});
+
+test("a decline can be undone by the person who declined, not by the sender", () => {
+  assert.equal(canTransition("DECLINED", "PENDING", "recipient"), true);
+  assert.equal(canTransition("DECLINED", "PENDING", "sender"), false);
 });

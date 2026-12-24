@@ -8,6 +8,7 @@ import { getCurrentUser, logAudit } from "@/lib/auth";
 import { refuseLoosening } from "@/lib/profile-rules";
 import { profileCopies } from "@/lib/admin-rules";
 import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
+import { clearCopiedContacts } from "@/lib/client-contact";
 
 export const runtime = "nodejs";
 
@@ -66,7 +67,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       email: true,
       phone: true,
       candidate: { select: { id: true, userId: true, hideContactInfo: true, visibleToBureaus: true, managedByLabel: true, contactEmail: true, contactPhone: true } },
-      bureau: { select: { id: true } },
+      bureau: { select: { id: true, contactPhone: true, contactEmail: true } },
     },
   });
   if (!existing) return NextResponse.json({ error: "Account not found." }, { status: 404 });
@@ -110,7 +111,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       }
 
       if (existing.bureau && (data.bureau || data.email || data.phone !== undefined)) {
-        await tx.bureauProfile.update({
+        const saved = await tx.bureauProfile.update({
           where: { id: existing.bureau.id },
           data: {
             ...data.bureau,
@@ -118,6 +119,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
             ...(data.phone ? { contactPhone: data.phone } : {}),
           },
         });
+        await clearCopiedContacts(tx, existing.bureau.id, existing.bureau, saved);
       }
 
       if (data.status && data.status !== "ACTIVE") {

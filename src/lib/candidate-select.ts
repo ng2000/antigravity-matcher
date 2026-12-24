@@ -59,7 +59,8 @@ export const CARD_SELECT = {
   hideContactInfo: true,
   contactPhone: true,
   contactEmail: true,
-  managedByBureau: { select: { id: true, businessName: true, city: true, approvalStatus: true } },
+  // The bureau's contacts are only for withBureauContact(), which takes them off again.
+  managedByBureau: { select: { id: true, businessName: true, city: true, approvalStatus: true, contactPhone: true, contactEmail: true } },
   photos: {
     select: { id: true, sortOrder: true, isPrimary: true },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
@@ -71,6 +72,6 @@ export const PROFILE_SELECT = {
   ...CARD_SELECT,
   profileStatus: true,
   managedByBureau: {
-    select: { id: true, businessName: true, city: true, contactPhone: true, approvalStatus: true },
+    select: { id: true, businessName: true, city: true, contactPhone: true, contactEmail: true, approvalStatus: true },
   },
 } satisfies Prisma.CandidateProfileSelect;

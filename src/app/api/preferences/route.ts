@@ -3,6 +3,7 @@ import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { ownClient } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 
@@ -10,6 +11,7 @@ const prefSchema = z.object({
   id: z.string().optional(),
   label: z.string().min(1).max(120).optional(),
   forClientName: z.string().max(120).nullable().optional(),
+  forClientId: z.string().max(60).nullable().optional(),
   gender: z.enum(["Male", "Female", "Any"]).optional(),
   minAge: z.number().int().min(18).max(75).optional(),
   maxAge: z.number().int().min(18).max(80).optional(),
@@ -64,6 +66,10 @@ export async function PUT(req: Request) {
   }
 
   const d = parsed.data;
+  // Only a bureau's brief is for a client, and only for one of its own.
+  if (d.forClientId && !(user.bureau && (await ownClient(user.bureau.id, d.forClientId)))) {
+    return NextResponse.json({ error: "Client not found." }, { status: 404 });
+  }
   const payload = {
     label: d.label || `${user.candidate.fullName}'s Preferences`,
     gender: d.gender ?? "Any",
@@ -104,9 +110,13 @@ export async function POST(req: Request) {
   }
 
   const d = parsed.data;
+  const client = d.forClientId ? await ownClient(user.bureau.id, d.forClientId) : null;
+  if (d.forClientId && !client) return NextResponse.json({ error: "Client not found." }, { status: 404 });
   const payload = {
     label: d.label?.trim() || "Saved Search Preset",
-    forClientName: d.forClientName ?? null,
+    // The name follows the chosen client. A request that says nothing keeps the stored one.
+    forClientId: d.forClientId,
+    forClientName: client?.fullName ?? d.forClientName ?? null,
     bureauId: user.bureau.id,
     gender: d.gender ?? "Any",
     minAge: d.minAge ?? 22,

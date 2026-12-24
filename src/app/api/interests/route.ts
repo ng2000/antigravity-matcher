@@ -3,6 +3,7 @@ import { z } from "zod";
 import { fail, readJson } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { withBureauContact } from "@/lib/client-contact";
 import { canTransition, decideSend, strongestInterest } from "@/lib/interest-rules";
 import { calcAge } from "@/lib/matching";
 import { contactPersonFor } from "@/lib/privacy";
@@ -29,7 +30,7 @@ const OTHER_SELECT = {
   user: { select: { fullName: true } },
   contactPhone: true,
   contactEmail: true,
-  managedByBureau: { select: { businessName: true } },
+  managedByBureau: { select: { businessName: true, contactPhone: true, contactEmail: true } },
   photos: {
     select: { id: true, sortOrder: true, isPrimary: true },
     orderBy: [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }],
@@ -70,6 +71,7 @@ export async function GET() {
       const sent = i.fromCandidateId === me;
       const other = sent ? i.toCandidate : i.fromCandidate;
       const accepted = i.status === "ACCEPTED";
+      const contact = withBureauContact(other);
       return {
         id: i.id,
         status: i.status,
@@ -93,8 +95,8 @@ export async function GET() {
           managedByLabel: other.managedByLabel,
           managedByBureau: other.managedByBureau?.businessName ?? null,
           canChat: other.userId !== null,
-          contactPhone: accepted ? other.contactPhone : null,
-          contactEmail: accepted ? other.contactEmail : null,
+          contactPhone: accepted ? contact.contactPhone : null,
+          contactEmail: accepted ? contact.contactEmail : null,
           contactPerson: contactPersonFor(other, other.user?.fullName, { matched: accepted, privileged: false }),
         },
       };
@@ -107,6 +109,9 @@ export async function GET() {
       select: {
         id: true, profileCode: true, fullName: true, city: true, contactPhone: true, contactEmail: true,
         managedByBureauId: true, managedByLabel: true, user: { select: { fullName: true } },
+        userId: true, visibleToBureaus: true, dateOfBirth: true, profession: true, education: true, religion: true,
+        community: true, avatarTone: true, blurPhotos: true, photos: OTHER_SELECT.photos,
+        managedByBureau: { select: { contactPhone: true, contactEmail: true } },
       },
     };
     const own = user.bureau.id;
@@ -144,13 +149,26 @@ export async function GET() {
       rows.filter((row) => !blocked.has(`${row.fromCandidateId} ${row.toCandidateId}`)).map((row) => {
         const accepted = row.status === "ACCEPTED";
         // The account holder's name never leaves as it is stored: only contactPerson, after a match.
-        const hide = ({ user: account, managedByLabel, managedByBureauId, ...p }: Party) => {
+        const hide = (party: Party) => {
+          const {
+            user: account, managedByLabel, managedByBureauId, userId, visibleToBureaus, dateOfBirth, profession,
+            education, religion, community, avatarTone, blurPhotos, photos, managedByBureau, contactPhone,
+            contactEmail, ...p
+          } = party;
           // A bureau that is not approved sees no one else's contact details.
           const matched = accepted && (approved || managedByBureauId === own);
+          const contact = withBureauContact({ userId, contactPhone, contactEmail, managedByBureau });
+          // The facts on the card follow the person's own answer on bureau visibility. Someone who
+          // said no is a name, a city and a profile ID, as before.
+          const open = approved && managedByBureauId !== own && visibleToBureaus;
           return {
             ...p,
-            ...(matched ? {} : { contactPhone: null, contactEmail: null }),
+            contactPhone: matched ? contact.contactPhone : null,
+            contactEmail: matched ? contact.contactEmail : null,
             contactPerson: contactPersonFor({ ...p, managedByLabel }, account?.fullName, { matched, privileged: false }),
+            ...(open
+              ? { age: calcAge(dateOfBirth), profession, education, religion, community: shownCommunity(community), avatarTone, blurPhotos, photos }
+              : {}),
           };
         };
         return { ...row, fromCandidate: hide(row.fromCandidate), toCandidate: hide(row.toCandidate) };

@@ -33,11 +33,11 @@ export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
 
 const REASONS = ["Fake or misleading profile", "Inappropriate photos or messages", "Asking for money", "Already married", "Under legal marriage age", "Something else"];
 
-export function ReportSheet({ person, onClose, onBlocked }: { person: { id: string; fullName: string }; onClose: () => void; onBlocked: () => void }) {
+export function ReportSheet({ person, onClose, onBlocked, canBlock = true }: { person: { id: string; fullName: string }; onClose: () => void; onBlocked: () => void; /** A bureau reports but has no one to block. */ canBlock?: boolean }) {
   const toast = useToast();
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
-  const [block, setBlock] = useState(true);
+  const [block, setBlock] = useState(canBlock);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(e: React.FormEvent) {
@@ -70,9 +70,11 @@ export function ReportSheet({ person, onClose, onBlocked }: { person: { id: stri
         <Field label="Details (optional)">
           {(id) => <textarea id={id} rows={3} maxLength={1000} className="input" value={details} onChange={(e) => setDetails(e.target.value)} />}
         </Field>
-        <label className="flex items-center gap-3 text-[15px]">
-          <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="h-4 w-4 accent-primary" /> Also block this person
-        </label>
+        {canBlock && (
+          <label className="flex items-center gap-3 text-[15px]">
+            <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="h-4 w-4 accent-primary" /> Also block this person
+          </label>
+        )}
         <FormError message={error} />
         <Button type="submit" variant="danger" busy={busy} className="w-full">Send report</Button>
       </form>
@@ -513,6 +515,11 @@ export function ProfileSheet({
               {/* The sheet closes first, so the chat opens on the right history entry. */}
               <InterestButton c={c} actions={{ ...actions, onMessage: (id) => sheet.current?.close(() => actions.onMessage(id)) }} className="flex-1" />
             </div>
+          {c.managedByBureau && !c.interest && (
+            <p className="mt-2 text-sm text-stone-600">
+              Represented by {c.managedByBureau.businessName}. If you send an interest, the bureau sees your {viewer?.profile.visibleToBureaus ? "profile and photos" : "name, city and profile ID"}.
+            </p>
+          )}
           </div>
         ))
       }

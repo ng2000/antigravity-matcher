@@ -1,26 +1,45 @@
 "use client";
 
-import { Bookmark, Building2, ClipboardList, Heart, Mail, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, StickyNote, Trash2, Users } from "lucide-react";
+import { Bookmark, Building2, ClipboardList, Heart, Mail, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, StickyNote, Trash2, Users, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { CITIES, DIETS, PIPELINE_STAGES, RELIGIONS } from "@/lib/constants";
+import { CITIES, COMMUNITY_CHOICES, DIETS, EDUCATIONS, MARITAL_STATUSES, maritalStatusLabel, MOTHER_TONGUES, PIPELINE_STAGES, RELIGIONS } from "@/lib/constants";
 import { formatIncome } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
 import { AccountSettings } from "../AccountSettings";
 import { AppShell, PageTitle, SignOutButton, ToastProvider } from "../AppShell";
 import { Photo } from "../PhotoGallery";
-import { ProfileSheet } from "../member/ProfileSheet";
+import { ProfileSheet, ReportSheet } from "../member/ProfileSheet";
+import { HEIGHTS } from "../member/ProfileFields";
 import { Button, EmptyState, ErrorState, Field, FormError, Segmented, SelectField, Sheet, TextField, useTab, useToast } from "../ui";
-import { BriefEditor, type Brief } from "./BriefEditor";
+import { BriefEditor, briefFor, briefStart, type Brief } from "./BriefEditor";
 import { ClientEditor } from "./ClientEditor";
-import type { BureauCandidate, BureauInfo, FollowUp, Introduction, Party } from "./types";
+import type { BureauCandidate, BureauInfo, FollowUp, Introduction, OtherParty, Party } from "./types";
 
 const TABS = ["directory", "clients", "introductions", "followups", "bureau"] as const;
-const EMPTY = { gender: "", city: "", religion: "", diet: "", minAge: "", maxAge: "", minIncome: "" };
+const EMPTY = {
+  gender: "", city: "", religion: "", community: "", diet: "", maritalStatus: "", motherTongue: "", education: "",
+  minAge: "", maxAge: "", minHeight: "", maxHeight: "", minIncome: "", verified: "", withPhoto: "",
+};
 type Filters = typeof EMPTY;
 
 const stageOf = (key: string) => PIPELINE_STAGES.find((s) => s.key === key) ?? PIPELINE_STAGES[0];
 const role = (gender: string) => (gender === "Female" ? "Bride" : "Groom");
+
+const firstWord = (name: string) => name.trim().split(/\s+/)[0];
+
+/** "Introduced Kavya, waiting": what already stands between a listed person and a client. */
+function introductionLabel(i: NonNullable<BureauCandidate["introductions"]>[number]) {
+  const name = firstWord(i.clientName);
+  if (i.status === "ACCEPTED") return `Matched with ${name}`;
+  if (i.status === "DECLINED") return i.sent ? `Introduced ${name}, declined` : `${name} declined`;
+  return i.sent ? `Introduced ${name}, waiting` : `Interested in ${name}`;
+}
+
+function updatedAgo(at: string) {
+  const days = Math.floor((Date.now() - new Date(at).getTime()) / 86_400_000);
+  return days <= 0 ? "Updated today" : days === 1 ? "Updated 1 day ago" : `Updated ${days} days ago`;
+}
 
 function Pill({ className, children }: { className: string; children: React.ReactNode }) {
   return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${className}`}>{children}</span>;
@@ -46,13 +65,17 @@ function PersonRow({ c, onOpen, children }: { c: BureauCandidate; onOpen: () => 
           <span className="block text-sm text-stone-500">{facts}</span>
         </span>
       </button>
-      {(ranked || c.bureauNote) && (
+      {(ranked || c.bureauNote || c.guna || Boolean(c.introductions?.length) || c.profileStatus === "HIDDEN" || c.profileStatus === "SUSPENDED") && (
         <span className="flex flex-wrap items-center gap-2">
+          {c.profileStatus === "HIDDEN" && <Pill className="bg-stone-100 text-stone-700">Hidden from members</Pill>}
+          {c.profileStatus === "SUSPENDED" && <Pill className="bg-rose-100 text-rose-700">Restricted by Sutra</Pill>}
+          {c.introductions?.map((i) => <Pill key={`${i.clientId}:${i.sent}`} className="bg-blue-100 text-blue-700">{introductionLabel(i)}</Pill>)}
+          {c.guna && <Pill className="bg-emerald-50 text-emerald-700">Guna {c.guna.total} of {c.guna.max}</Pill>}
           {ranked && <Pill className="bg-amber-100 text-amber-900">Fits {met} of {c.criteria.length}</Pill>}
           {c.bureauNote && <Pill className={stageOf(c.bureauNote.pipelineStage).color}>{stageOf(c.bureauNote.pipelineStage).label}</Pill>}
         </span>
       )}
-      <span className="flex items-center gap-1.5">{children}</span>
+      <span className="flex flex-wrap items-center gap-1.5">{children}</span>
     </li>
   );
 }
@@ -86,8 +109,15 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   const [open, setOpen] = useState<BureauCandidate | null>(null);
   const [editing, setEditing] = useState<BureauCandidate | "new" | null>(null);
   const [deleting, setDeleting] = useState<BureauCandidate | null>(null);
-  const [briefEditor, setBriefEditor] = useState<Brief | "new" | null>(null);
-  const [noteFor, setNoteFor] = useState<{ id: string; fullName: string; pipelineStage: string; note: string } | null>(null);
+  const [briefEditor, setBriefEditor] = useState<{ brief: Brief | null; client: BureauCandidate | null } | null>(null);
+  const [deletingBrief, setDeletingBrief] = useState<Brief | null>(null);
+  /** The client the directory is being searched for. */
+  const [forClientId, setForClientId] = useState("");
+  const [includeMine, setIncludeMine] = useState(false);
+  const [reporting, setReporting] = useState<BureauCandidate | null>(null);
+  /** A client whose match is fixed, offered to be hidden. */
+  const [offerHide, setOfferHide] = useState<BureauCandidate | null>(null);
+  const [noteFor, setNoteFor] = useState<{ id: string; fullName: string; pipelineStage: string; note: string; forClientId: string; was: string | null } | null>(null);
   const [introTo, setIntroTo] = useState<BureauCandidate | null>(null);
   const [introFrom, setIntroFrom] = useState("");
   const [introNote, setIntroNote] = useState("");
@@ -98,6 +128,8 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   const noteChanged = Boolean(noteFor) && JSON.stringify(noteFor) !== noteStart.current;
   const [busy, setBusy] = useState<string | null>(null);
   const [introTab, setIntroTab] = useState<"received" | "sent">("received");
+  /** The introduction whose sender's profile is open, so it can be answered there. */
+  const [answering, setAnswering] = useState<Introduction | null>(null);
   // A failure in the note or introduction sheet shows inside that sheet.
   const [sheetError, setSheetError] = useState("");
 
@@ -117,6 +149,8 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
     if (q) params.set("q", q);
     if (briefId) params.set("presetId", briefId);
     if (savedOnly) params.set("scope", "shortlist");
+    if (includeMine) params.set("includeMine", "1");
+    if (forClientId) params.set("forClientId", forClientId);
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
     try {
       const data = await request<{ candidates: BureauCandidate[]; nextPage: number | null; totalCandidates: number }>(`/api/candidates?${params}`);
@@ -135,7 +169,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
       setError(messageOf(err));
       setState(page === 1 ? "error" : "ready");
     }
-  }, [approved, q, briefId, savedOnly, filters, toast]);
+  }, [approved, q, briefId, savedOnly, includeMine, forClientId, filters, toast]);
   useEffect(() => {
     void loadDirectory();
   }, [loadDirectory]);
@@ -187,17 +221,36 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
       toast(shortlisted ? "Saved." : "Removed from saved.");
     });
 
-  const answer = (item: Introduction, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN") =>
+  const setStatus = async (id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN" | "PENDING") => {
+    await request("/api/interests", { method: "PATCH", json: { id, status } });
+    await loadSide();
+  };
+  const answer = (item: Introduction, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN" | "PENDING") =>
     act(`${item.id}:${status}`, async () => {
-      await request("/api/interests", { method: "PATCH", json: { id: item.id, status } });
-      toast({ ACCEPTED: "Accepted. Contact details are now shared both ways.", DECLINED: "Declined.", WITHDRAWN: "Introduction withdrawn." }[status]);
-      await loadSide();
+      await setStatus(item.id, status);
+      const said = { ACCEPTED: "Accepted. Contact details are now shared both ways.", DECLINED: "Declined.", WITHDRAWN: "Introduction withdrawn.", PENDING: "Back to waiting. Accept or decline it when you are ready." }[status];
+      // Undo is run later, from the toast, so it does not go through act()'s busy guard.
+      toast(said, status === "DECLINED" ? { label: "Undo", run: () => void setStatus(item.id, "PENDING").catch((err) => toast.error(messageOf(err))) } : undefined);
+    });
+
+  const closeProfile = () => {
+    setOpen(null);
+    setAnswering(null);
+  };
+  const openById = (id: string, item: Introduction | null = null) =>
+    act(`open:${id}`, async () => {
+      const { candidate } = await request<{ candidate: BureauCandidate }>(`/api/candidates/${id}`);
+      setAnswering(item);
+      setOpen(candidate);
     });
 
   function startIntro(c: BureauCandidate) {
     const options = (clients ?? []).filter((x) => x.gender !== c.gender);
     setOpen(null);
-    setIntroFrom((current) => (options.some((x) => x.id === current) ? current : options[0]?.id ?? ""));
+    setIntroFrom((current) => {
+      const wanted = forClientId || current;
+      return options.some((x) => x.id === wanted) ? wanted : options[0]?.id ?? "";
+    });
     setIntroNote("");
     setSheetError("");
     setIntroTo(c);
@@ -205,14 +258,50 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
 
   const noteEditor = (c: BureauCandidate) => {
     setSheetError("");
-    setNoteFor({ id: c.id, fullName: c.fullName, pipelineStage: c.bureauNote?.pipelineStage ?? "SHORTLISTED", note: c.bureauNote?.note ?? "" });
+    const note = followUps.find((f) => f.candidate.id === c.id) ?? c.bureauNote;
+    setNoteFor({ id: c.id, fullName: c.fullName, pipelineStage: note?.pipelineStage ?? "SHORTLISTED", note: note?.note ?? "", forClientId: note?.forClientId ?? (c.id === forClientId ? "" : forClientId), was: note?.pipelineStage ?? null });
   };
+
+  const forClient = clients?.find((c) => c.id === forClientId);
+  const clearClient = () => {
+    setForClientId("");
+    setBriefId("");
+    setFilters((f) => ({ ...f, gender: "" }));
+  };
+
+  const findMatches = (c: BureauCandidate) =>
+    act(`find:${c.id}`, async () => {
+      let found = briefFor(briefs, c, clients ?? []);
+      if (!found) {
+        const { preset } = await request<{ preset: Brief }>("/api/preferences", { method: "POST", json: briefStart(c) });
+        found = preset;
+        setBriefs((list) => [preset, ...list]);
+      }
+      setBriefId(found.id);
+      setForClientId(c.id);
+      setIntroFrom(c.id);
+      setQuery("");
+      setSavedOnly(false);
+      setFilters({ ...EMPTY, gender: found.gender && found.gender !== "Any" ? found.gender : c.gender === "Male" ? "Female" : "Male" });
+      go("directory");
+    });
+
+  const pause = (c: BureauCandidate, profileStatus: "HIDDEN" | "ACTIVE", done?: () => void) =>
+    act(`pause:${c.id}`, async () => {
+      await request("/api/candidates", { method: "PATCH", json: { id: c.id, profileStatus } });
+      toast(profileStatus === "HIDDEN" ? `${c.fullName} is hidden from members.` : `${c.fullName} is visible to members again.`);
+      done?.();
+      await loadClients();
+      void loadDirectory();
+    });
 
   const waiting = received.filter((r) => r.status === "PENDING").length;
   const isMine = (c: BureauCandidate) => c.managedByBureauId === bureau.id;
   const activeFilters = Object.values(filters).filter(Boolean).length;
   const brief = briefs.find((b) => b.id === briefId);
   const introOptions = introTo ? (clients ?? []).filter((c) => c.gender !== introTo.gender) : [];
+  // One introduction for a pair: a second try shows the one that exists.
+  const existingIntro = introTo?.introductions?.find((i) => i.clientId === introFrom);
   const nav = [
     { key: "directory", label: "Directory", icon: Search },
     { key: "clients", label: "Clients", icon: Users },
@@ -221,12 +310,29 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
     { key: "bureau", label: "Bureau", icon: Building2 },
   ] as const;
 
-  const introCard = (item: Introduction, mine: Party, other: Party, direction: "received" | "sent") => (
+  const introCard = (item: Introduction, mine: Party, other: OtherParty, direction: "received" | "sent") => {
+    // The server sends the facts only for someone who is open to bureaus.
+    const open = other.age !== undefined;
+    const ownOther = (clients ?? []).some((c) => c.id === other.id);
+    const facts = open ? [other.profession, other.education, other.religion, other.community].filter(Boolean).join(", ") : "";
+    return (
     <li key={item.id} className="card flex flex-col gap-3 p-5">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold">{other.fullName} <span className="text-sm font-normal text-stone-500">{other.profileCode}, {other.city}</span></p>
+        <div className="min-w-0">
+          {open ? (
+            <button type="button" onClick={() => openById(other.id, item)} className="flex items-center gap-3 text-left">
+              <span className="relative h-20 w-16 shrink-0 overflow-hidden rounded-xl"><Photo photo={other.photos?.[0]} name={other.fullName} tone={other.avatarTone} locked={other.blurPhotos && item.status !== "ACCEPTED"} /></span>
+              <span className="min-w-0">
+                <span className="block font-semibold">{other.fullName}, {other.age}</span>
+                <span className="block text-sm text-stone-600">{other.city}. {facts}</span>
+                <span className="block text-sm text-stone-500">{other.profileCode}</span>
+              </span>
+            </button>
+          ) : (
+            <p className="font-semibold">{other.fullName} <span className="text-sm font-normal text-stone-500">{other.profileCode}, {other.city}</span></p>
+          )}
           <p className="text-[15px] text-stone-600">{direction === "received" ? "is interested in your client" : "introduced to your client"} <strong className="font-semibold text-stone-900">{mine.fullName}</strong></p>
+          {!open && approved && !ownOther && <p className="text-sm text-stone-500">This member has not opened their profile to bureaus.</p>}
         </div>
         <Pill className={{ ACCEPTED: "bg-emerald-50 text-emerald-700", PENDING: "bg-amber-100 text-amber-900" }[item.status] ?? "bg-stone-100 text-stone-600"}>{{ ACCEPTED: "Matched", PENDING: "Waiting", DECLINED: "Declined", WITHDRAWN: "Withdrawn" }[item.status] ?? item.status}</Pill>
       </div>
@@ -238,18 +344,31 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         </div>
       )}
       {item.status === "PENDING" && (
-        <div className="mt-auto flex gap-2">
+        <div className="mt-auto space-y-2">
           {direction === "received" ? (
-            <>
-              <Button variant="secondary" className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:DECLINED`} onClick={() => answer(item, "DECLINED")}>Decline</Button>
-              <Button className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:ACCEPTED`} onClick={() => answer(item, "ACCEPTED")}>Accept</Button>
-            </>
+            answerButtons(item)
           ) : (
             <Button variant="secondary" disabled={busy !== null} busy={busy === `${item.id}:WITHDRAWN`} onClick={() => answer(item, "WITHDRAWN")}>Withdraw</Button>
           )}
         </div>
       )}
+      {item.status === "DECLINED" && direction === "received" && (
+        <div className="mt-auto">
+          <Button variant="secondary" disabled={busy !== null} busy={busy === `${item.id}:PENDING`} onClick={() => answer(item, "PENDING")}>Reconsider</Button>
+        </div>
+      )}
     </li>
+    );
+  };
+
+  const answerButtons = (item: Introduction, after?: () => void) => (
+    <div className="space-y-2">
+      <p className="text-sm text-stone-600">Accepting shares phone and email both ways.</p>
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:DECLINED`} onClick={() => { after?.(); void answer(item, "DECLINED"); }}>Decline</Button>
+        <Button className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:ACCEPTED`} onClick={() => { after?.(); void answer(item, "ACCEPTED"); }}>Accept</Button>
+      </div>
+    </div>
   );
 
   return (
@@ -263,7 +382,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
 
       {tab === "directory" && (
         <>
-          <PageTitle title="Directory" action={<Button variant="secondary" onClick={() => setBriefEditor("new")}><Plus className="h-4 w-4" aria-hidden="true" /> New brief</Button>}>
+          <PageTitle title="Directory" action={<Button variant="secondary" onClick={() => setBriefEditor({ brief: null, client: null })}><Plus className="h-4 w-4" aria-hidden="true" /> New brief</Button>}>
             Members and clients who are open to introductions.
           </PageTitle>
           {approved && (
@@ -278,35 +397,43 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 text-[15px]">
                   Rank for
-                  <select value={briefId} onChange={(e) => setBriefId(e.target.value)} className="max-w-[220px] rounded-lg border border-stone-300 bg-surface px-2 py-1.5">
+                  <select value={briefId} onChange={(e) => {
+                    setBriefId(e.target.value);
+                    const id = briefs.find((b) => b.id === e.target.value)?.forClientId;
+                    setForClientId(id && clients?.some((c) => c.id === id) ? id : "");
+                  }} className="max-w-[220px] rounded-lg border border-stone-300 bg-surface px-2 py-1.5">
                     <option value="">Newest first</option>
                     {briefs.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
                   </select>
                 </label>
                 {brief && (
                   <>
-                    <Button variant="quiet" onClick={() => setBriefEditor(brief)}><Pencil className="h-4 w-4" aria-hidden="true" /> Edit brief</Button>
-                    <Button variant="quiet" disabled={busy !== null} onClick={() => act("brief", async () => {
-                      await request(`/api/preferences?id=${encodeURIComponent(brief.id)}`, { method: "DELETE" });
-                      setBriefs((list) => list.filter((b) => b.id !== brief.id));
-                      setBriefId("");
-                      toast("Brief deleted.");
-                    })}><Trash2 className="h-4 w-4" aria-hidden="true" /> Delete brief</Button>
+                    <Button variant="quiet" onClick={() => setBriefEditor({ brief, client: null })}><Pencil className="h-4 w-4" aria-hidden="true" /> Edit brief</Button>
+                    <Button variant="quiet" disabled={busy !== null} onClick={() => setDeletingBrief(brief)}><Trash2 className="h-4 w-4" aria-hidden="true" /> Delete brief</Button>
                   </>
                 )}
                 <label className="flex items-center gap-2 text-[15px]"><input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} className="h-4 w-4 accent-primary" /> Saved only</label>
+                <label className="flex items-center gap-2 text-[15px]"><input type="checkbox" checked={includeMine} onChange={(e) => setIncludeMine(e.target.checked)} className="h-4 w-4 accent-primary" /> Include my clients</label>
                 <p className="ml-auto text-sm text-stone-600" aria-live="polite">{state === "ready" && `${total} ${total === 1 ? "profile" : "profiles"}`}</p>
               </div>
+              {forClient && (
+                <p className="inline-flex items-center gap-1 rounded-full bg-brand-100 py-1 pl-4 pr-1 text-[15px] font-medium">
+                  Matches for {forClient.fullName}
+                  <button type="button" className="icon-btn" onClick={clearClient} aria-label={`Clear matches for ${forClient.fullName}`}><X className="h-4 w-4" aria-hidden="true" /></button>
+                </p>
+              )}
             </div>
           )}
-          {!approved ? (
+          {bureau.approvalStatus === "REJECTED" ? (
+            <EmptyState title="The directory is closed">Your bureau wasn&apos;t approved, so members can&apos;t see your clients. Contact support if you think this is a mistake.</EmptyState>
+          ) : !approved ? (
             <EmptyState title="The directory opens after review" action={<Button onClick={() => go("clients")}>Add clients meanwhile</Button>}>Adding your registration number under Bureau helps us review you faster.</EmptyState>
           ) : state === "loading" && people.length === 0 ? (
             <div role="status" aria-label="Loading directory" className="card h-80 animate-pulse bg-stone-200/60" />
           ) : state === "error" ? (
             <ErrorState message={error} onRetry={() => loadDirectory()} />
           ) : people.length === 0 ? (
-            <EmptyState title={savedOnly ? "Nothing saved yet" : "No one fits this search"} action={<Button onClick={() => { setQuery(""); setFilters(EMPTY); setSavedOnly(false); }}>Show everyone</Button>}>{savedOnly ? "Save profiles with the bookmark to collect them here." : "Try fewer filters or a different spelling."}</EmptyState>
+            <EmptyState title={savedOnly ? "Nothing saved yet" : "No one fits this search"} action={<Button onClick={() => { setQuery(""); clearClient(); setFilters(EMPTY); setSavedOnly(false); }}>Show everyone</Button>}>{savedOnly ? "Save profiles with the bookmark to collect them here." : "Try fewer filters or a different spelling."}</EmptyState>
           ) : (
             <>
               <ul className={`card divide-y divide-stone-200 ${state === "loading" ? "opacity-50" : ""}`} aria-busy={state === "loading"}>
@@ -336,7 +463,11 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
               {clients.map((c) => (
                 <PersonRow key={c.id} c={c} onOpen={() => setOpen(c)}>
                   <Button variant="secondary" onClick={() => setEditing(c)}><Pencil className="h-4 w-4" aria-hidden="true" /> Edit</Button>
-                  <Button disabled={!approved} onClick={() => { setIntroFrom(c.id); setFilters({ ...EMPTY, gender: c.gender === "Male" ? "Female" : "Male" }); setBriefId(briefs.find((b) => b.forClientName === c.fullName)?.id ?? ""); go("directory"); }}>Find matches</Button>
+                  {c.profileStatus !== "SUSPENDED" && (
+                    <Button variant="secondary" disabled={busy !== null} busy={busy === `pause:${c.id}`} onClick={() => pause(c, c.profileStatus === "HIDDEN" ? "ACTIVE" : "HIDDEN")}>{c.profileStatus === "HIDDEN" ? "Show again" : "Pause"}</Button>
+                  )}
+                  <Button variant="secondary" onClick={() => setBriefEditor({ brief: briefFor(briefs, c, clients) ?? null, client: c })}>What they are looking for</Button>
+                  <Button disabled={!approved || busy !== null} busy={busy === `find:${c.id}`} onClick={() => findMatches(c)}>Find matches</Button>
                   <button type="button" className="icon-btn" onClick={() => setDeleting(c)} aria-label={`Delete ${c.fullName}`} title="Delete"><Trash2 className="h-5 w-5" /></button>
                 </PersonRow>
               ))}
@@ -370,15 +501,21 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
                 <section key={stage.key} className="card p-4">
                   <h2 className="flex items-center justify-between"><Pill className={stage.color}>{stage.label}</Pill><span className="text-sm text-stone-500">{items.length}</span></h2>
                   <ul className="mt-2 divide-y divide-stone-200">
-                    {items.map((f) => (
-                      <li key={f.id}>
-                        <button type="button" onClick={() => setNoteFor({ id: f.candidate.id, fullName: f.candidate.fullName, pipelineStage: f.pipelineStage, note: f.note })} className="w-full py-3 text-left">
-                          <span className="block font-semibold">{f.candidate.fullName}</span>
-                          <span className="block text-sm text-stone-500">{f.candidate.profileCode}, {f.candidate.city}</span>
-                          {f.note && <span className="mt-1 line-clamp-3 block whitespace-pre-line text-[15px] text-stone-700">{f.note}</span>}
-                        </button>
-                      </li>
-                    ))}
+                    {items.map((f) => {
+                      const client = clients?.find((c) => c.id === f.forClientId);
+                      return (
+                        <li key={f.id} className="py-3">
+                          <button type="button" onClick={() => openById(f.candidate.id)} className="link min-h-[44px] text-left font-semibold">{f.candidate.fullName}</button>
+                          <p className="text-sm text-stone-500">{f.candidate.profileCode}, {f.candidate.city}</p>
+                          {client && <p className="text-sm text-stone-600">For {client.fullName}</p>}
+                          {f.note && <p className="mt-1 line-clamp-3 whitespace-pre-line text-[15px] text-stone-700">{f.note}</p>}
+                          <p className="mt-1 flex items-center justify-between gap-2 text-sm text-stone-500">
+                            {updatedAgo(f.updatedAt)}
+                            <button type="button" className="link min-h-[44px]" aria-label={`Edit follow-up for ${f.candidate.fullName}`} onClick={() => { setSheetError(""); setNoteFor({ id: f.candidate.id, fullName: f.candidate.fullName, pipelineStage: f.pipelineStage, note: f.note, forClientId: f.forClientId ?? "", was: f.pipelineStage }); }}>Edit</button>
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               ))}
@@ -393,19 +530,21 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         <ProfileSheet
           c={open}
           bureauName={bureau.businessName}
-          onClose={() => setOpen(null)}
-          footer={
+          onClose={closeProfile}
+          footer={answering?.status === "PENDING" && received.some((r) => r.id === answering.id) ? answerButtons(answering, closeProfile) : (
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="secondary" onClick={() => { noteEditor(open); setOpen(null); }}><StickyNote className="h-4 w-4" aria-hidden="true" /> Follow-up</Button>
-              {isMine(open) ? <Button onClick={() => { setEditing(open); setOpen(null); }}>Edit client</Button> : <Button onClick={() => startIntro(open)}>Introduce a client</Button>}
+              {!isMine(open) && <Button variant="quiet" onClick={() => setReporting(open)}>Report</Button>}
+              <Button variant="secondary" onClick={() => { noteEditor(open); closeProfile(); }}><StickyNote className="h-4 w-4" aria-hidden="true" /> Follow-up</Button>
+              {isMine(open) ? <Button onClick={() => { setEditing(open); closeProfile(); }}>Edit client</Button> : <Button onClick={() => startIntro(open)}>Introduce a client</Button>}
             </div>
-          }
+          )}
         />
       )}
       {editing && (
         <ClientEditor
           key={editing === "new" ? "new" : editing.id}
           client={editing === "new" ? null : editing}
+          bureau={bureau}
           onClose={() => { setEditing(null); void loadClients().catch(() => {}); }}
           onSaved={async (id, isNew) => {
             const list = await loadClients().catch(() => null);
@@ -425,6 +564,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
                 await request(`/api/candidates/${deleting.id}`, { method: "DELETE" });
                 toast("Client deleted.");
                 setDeleting(null);
+                if (deleting.id === forClientId) clearClient();
                 void loadSide();
                 void loadDirectory();
               })}>Delete client</Button>
@@ -434,14 +574,21 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
       )}
       {briefEditor && (
         <BriefEditor
-          brief={briefEditor === "new" ? null : briefEditor}
-          clientNames={(clients ?? []).map((c) => c.fullName)}
+          brief={briefEditor.brief}
+          client={briefEditor.client}
+          clients={clients ?? []}
           onClose={() => setBriefEditor(null)}
           onSaved={(b) => {
             setBriefs((list) => [b, ...list.filter((x) => x.id !== b.id)]);
             setBriefEditor(null);
-            if (briefId === b.id) void loadDirectory();
-            else setBriefId(b.id);
+            // Saved from a client's row, the brief waits there for "Find matches".
+            if (briefEditor.client) return;
+            const id = b.forClientId ?? "";
+            if (briefId === b.id && forClientId === id) void loadDirectory();
+            else {
+              setBriefId(b.id);
+              setForClientId(id);
+            }
           }}
         />
       )}
@@ -450,18 +597,33 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
           <form className="space-y-4 p-5" onSubmit={(e) => {
             e.preventDefault();
             void act("note", async () => {
-              const { id, pipelineStage, note } = noteFor;
-              await request("/api/bureau/notes", { method: "PUT", json: { candidateId: id, pipelineStage, note } });
-              setPeople((list) => list.map((c) => (c.id === id ? { ...c, bureauNote: { pipelineStage, note } } : c)));
+              const { id, pipelineStage, note, was } = noteFor;
+              const clientId = noteFor.forClientId || null;
+              await request("/api/bureau/notes", { method: "PUT", json: { candidateId: id, pipelineStage, note, forClientId: clientId } });
+              setPeople((list) => list.map((c) => (c.id === id ? { ...c, bureauNote: { pipelineStage, note, forClientId: clientId } } : c)));
               setNoteFor(null);
               toast("Follow-up saved.");
+              // The client to take off the market: the one the note is for, or the person themself.
+              const fixed = clients?.find((c) => c.id === (clientId ?? id));
+              if (pipelineStage === "FINALIZED" && was !== "FINALIZED" && fixed?.profileStatus === "ACTIVE") setOfferHide(fixed);
               await loadSide();
             }, setSheetError);
           }}>
             <SelectField label="Stage" value={noteFor.pipelineStage} options={PIPELINE_STAGES.map((s) => ({ value: s.key, label: s.label }))} onChange={(pipelineStage) => setNoteFor({ ...noteFor, pipelineStage })} />
+            <SelectField label="For which client? (optional)" placeholder="No one in particular" value={noteFor.forClientId} options={(clients ?? []).filter((c) => c.id !== noteFor.id).map((c) => ({ value: c.id, label: `${c.fullName}, ${c.age}, ${c.city}` }))} onChange={(forClientId) => setNoteFor({ ...noteFor, forClientId })} />
             <Field label="Private note" hint="Only your bureau can read this.">{(id) => <textarea id={id} rows={5} maxLength={1000} className="input" value={noteFor.note} onChange={(e) => setNoteFor({ ...noteFor, note: e.target.value })} />}</Field>
             <FormError message={sheetError} />
             <Button type="submit" busy={busy === "note"} className="w-full">Save follow-up</Button>
+            {noteFor.was && (
+              <Button variant="quiet" className="w-full" busy={busy === "remove-note"} onClick={() => act("remove-note", async () => {
+                const { id } = noteFor;
+                await request(`/api/bureau/notes?candidateId=${encodeURIComponent(id)}`, { method: "DELETE" });
+                setPeople((list) => list.map((c) => (c.id === id ? { ...c, bureauNote: null } : c)));
+                setNoteFor(null);
+                toast("Follow-up removed.");
+                await loadSide();
+              }, setSheetError)}>Remove</Button>
+            )}
           </form>
         </Sheet>
       )}
@@ -478,28 +640,79 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
               void act("intro", async () => {
                 const { interest, matched } = await request<{ interest: { status: string }; matched: boolean }>("/api/interests", { method: "POST", json: { fromCandidateId: introFrom, toCandidateId: introTo.id, note: introNote.trim() || undefined } });
                 toast(matched ? "It's a match: they had already shown interest." : interest.status === "ACCEPTED" ? "These two are already matched." : `Introduction sent to ${introTo.fullName}.`);
+                const sentTo = introTo.id;
+                const client = introOptions.find((c) => c.id === introFrom);
+                if (client) {
+                  setPeople((list) => list.map((c) => (c.id === sentTo ? { ...c, introductions: [...(c.introductions ?? []).filter((i) => i.clientId !== client.id), { clientId: client.id, clientName: client.fullName, status: interest.status, sent: true }] } : c)));
+                }
                 setIntroTo(null);
                 await loadSide();
               }, setSheetError);
             }}>
               <SelectField label="Your client" value={introFrom} options={introOptions.map((c) => ({ value: c.id, label: `${c.fullName}, ${c.age}, ${c.city}` }))} onChange={setIntroFrom} />
+              {existingIntro ? (
+                <div className="space-y-3 rounded-xl bg-stone-100 p-4">
+                  <p className="text-[15px]">{introductionLabel(existingIntro)}. There is nothing new to send.</p>
+                  <Button variant="secondary" onClick={() => { setIntroTab(existingIntro.sent ? "sent" : "received"); setIntroTo(null); go("introductions"); }}>See introductions</Button>
+                </div>
+              ) : (
+              <>
               <Field label="Message (optional)" hint="They see your bureau's name with it.">{(id) => <textarea id={id} rows={4} maxLength={400} className="input" value={introNote} onChange={(e) => setIntroNote(e.target.value)} placeholder="Why you think these two would get along" />}</Field>
               <FormError message={sheetError} />
               <Button type="submit" busy={busy === "intro"} className="w-full">{busy !== "intro" && <Send className="h-4 w-4" aria-hidden="true" />} Send introduction</Button>
+              </>
+              )}
             </form>
           )}
         </Sheet>
       )}
+      {deletingBrief && (
+        <Sheet title="Delete this brief?" size="sm" onClose={() => setDeletingBrief(null)}>
+          <div className="space-y-5 p-5">
+            <p className="text-stone-700">{deletingBrief.label} is removed for good.</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setDeletingBrief(null)}>Cancel</Button>
+              <Button variant="danger" busy={busy === "brief"} onClick={() => act("brief", async () => {
+                await request(`/api/preferences?id=${encodeURIComponent(deletingBrief.id)}`, { method: "DELETE" });
+                setBriefs((list) => list.filter((b) => b.id !== deletingBrief.id));
+                if (deletingBrief.id === briefId) setBriefId("");
+                setDeletingBrief(null);
+                toast("Brief deleted.");
+              })}>Delete brief</Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+      {offerHide && (
+        <Sheet title="Match fixed" size="sm" onClose={() => setOfferHide(null)}>
+          <div className="space-y-5 p-5">
+            <p className="text-stone-700">Members can still see {offerHide.fullName} and send interests. You can show the profile again from Clients.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={() => setOfferHide(null)}>Not now</Button>
+              <Button busy={busy === `pause:${offerHide.id}`} onClick={() => pause(offerHide, "HIDDEN", () => setOfferHide(null))}>Hide {offerHide.fullName} from members now</Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+      {reporting && <ReportSheet person={reporting} canBlock={false} onClose={() => setReporting(null)} onBlocked={() => {}} />}
       {draft && (
         <Sheet title="Filters" onClose={() => setDraft(null)} footer={<div className="flex justify-between"><Button variant="quiet" onClick={() => setDraft(EMPTY)}>Clear all</Button><Button onClick={() => { setFilters(draft); setDraft(null); }}>Show profiles</Button></div>}>
           <div className="grid grid-cols-2 gap-4 p-5">
             <SelectField label="Looking for" placeholder="Anyone" value={draft.gender} options={[{ value: "Female", label: "Brides" }, { value: "Male", label: "Grooms" }]} onChange={(gender) => setDraft({ ...draft, gender })} />
             <SelectField label="City" placeholder="Any" value={draft.city} options={CITIES} onChange={(city) => setDraft({ ...draft, city })} />
             <SelectField label="Religion" placeholder="Any" value={draft.religion} options={RELIGIONS} onChange={(religion) => setDraft({ ...draft, religion })} />
+            <SelectField label="Community" placeholder="Any" value={draft.community} options={COMMUNITY_CHOICES} onChange={(community) => setDraft({ ...draft, community })} />
+            <SelectField label="Marital status" placeholder="Any" value={draft.maritalStatus} options={MARITAL_STATUSES.map((s) => ({ value: s, label: maritalStatusLabel(s) }))} onChange={(maritalStatus) => setDraft({ ...draft, maritalStatus })} />
+            <SelectField label="Mother tongue" placeholder="Any" value={draft.motherTongue} options={MOTHER_TONGUES.filter((t) => t !== "Other")} onChange={(motherTongue) => setDraft({ ...draft, motherTongue })} />
+            <SelectField label="Education" placeholder="Any" value={draft.education} options={EDUCATIONS} onChange={(education) => setDraft({ ...draft, education })} />
             <SelectField label="Diet" placeholder="Any" value={draft.diet} options={DIETS} onChange={(diet) => setDraft({ ...draft, diet })} />
+            <SelectField label="Shortest height" placeholder="Any" value={draft.minHeight} options={HEIGHTS} onChange={(minHeight) => setDraft({ ...draft, minHeight })} />
+            <SelectField label="Tallest height" placeholder="Any" value={draft.maxHeight} options={HEIGHTS} onChange={(maxHeight) => setDraft({ ...draft, maxHeight })} />
             <TextField label="Youngest age" type="number" inputMode="numeric" min={18} max={100} value={draft.minAge} onChange={(minAge) => setDraft({ ...draft, minAge })} />
             <TextField label="Oldest age" type="number" inputMode="numeric" min={18} max={100} value={draft.maxAge} onChange={(maxAge) => setDraft({ ...draft, maxAge })} />
             <TextField label="Minimum income in lakhs" type="number" inputMode="numeric" min={0} value={draft.minIncome} onChange={(minIncome) => setDraft({ ...draft, minIncome })} className="col-span-2" />
+            <label className="flex min-h-[44px] items-center gap-2 text-[15px]"><input type="checkbox" checked={draft.verified === "1"} onChange={(e) => setDraft({ ...draft, verified: e.target.checked ? "1" : "" })} className="h-4 w-4 accent-primary" /> Reviewed only</label>
+            <label className="flex min-h-[44px] items-center gap-2 text-[15px]"><input type="checkbox" checked={draft.withPhoto === "1"} onChange={(e) => setDraft({ ...draft, withPhoto: e.target.checked ? "1" : "" })} className="h-4 w-4 accent-primary" /> With photo</label>
           </div>
         </Sheet>
       )}
