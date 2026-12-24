@@ -1,30 +1,31 @@
-# Sutra Mobile App Wrapper (Android & iOS)
+# Sutra on phones
 
-This folder wraps the responsive **Sutra** web application (`D:\Project 1 antigravity`) into an installable native mobile app using **Capacitor**.
+Both options show the live website, so a web release updates them at once. There is no separate mobile backend.
 
-## Option 1 — Instant Install (No SDK Needed)
-The main web app is already configured as a **Progressive Web App (PWA)**:
-- On **Android (Chrome)**: Open the deployed HTTPS Sutra URL and tap **Install** on the banner (or menu → *Add to Home Screen*).
-- On **iPhone (Safari)**: Open the URL, tap **Share**, then **Add to Home Screen**.
+## Install from the browser (nothing to build)
 
-## Option 2 — Build a Native Android APK / Play Store AAB
-> Compiling an `.apk` or `.aab` requires **Java JDK 17+** and **Android Studio / Android SDK** (not currently installed on this PC).
+- **Android (Chrome):** open the site and tap **Install**, or menu, *Add to Home screen*.
+- **iPhone (Safari):** open the site, tap **Share**, then *Add to Home Screen*. Notifications on iPhone work only after this.
 
-Once Android Studio is installed:
-1. Deploy your Sutra Next.js app to an HTTPS host (or note your PC's LAN IP for local testing).
-2. In `mobile/`, run:
-   ```powershell
-   npm install
-   $env:SUTRA_APP_URL="https://your-deployed-sutra-url.com"
-   npx cap sync android
-   npx cap open android
-   ```
-   *(For the Android Emulator pointing at your PC's `localhost:3000`, the default `http://10.0.2.2:3000` already works.)*
-3. In Android Studio, click **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+## Android app (Capacitor)
 
-## Option 3 — iOS App (macOS + Xcode required)
+This folder wraps the live site in a native Android app. It opens the production address unless `SUTRA_APP_URL` is set. The app ID is `app.sutra.matchmaking`.
+
+You need Android Studio and JDK 17 (the project's Gradle 8.2 does not run on JDK 21, so pick 17 as the Gradle JDK).
+
 ```bash
+cd mobile
 npm install
-SUTRA_APP_URL="https://your-deployed-sutra-url.com" npx cap add ios
-npx cap open ios
+npx cap sync android
+npx cap open android      # then Build, Build APK(s) or App Bundle(s)
 ```
+
+To load a site on your own computer instead, set the address before `cap sync`: `http://10.0.2.2:3000` for the emulator, or `http://<your PC's address>:3000` for a phone on the same Wi-Fi. Run `cap sync` again without it before a release build.
+
+- A Play Store release also needs a signing key and a developer account. Neither has been set up. Keep the signing key out of git.
+- Links to other sites open in the browser (`allowNavigation` in `capacitor.config.ts`).
+- Web notifications have not been tested inside this wrapper.
+
+## iOS app
+
+Not created yet. On a Mac with Xcode: `npm install @capacitor/ios@6`, `npx cap add ios`, `npx cap open ios`.
