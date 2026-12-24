@@ -24,6 +24,9 @@ Sutra version 2 is live at https://sutra-matchmaking-platform.vercel.app. All 23
 
 - **Rare stall.** On the live site, a request now and then waits 10 to 20 seconds and then succeeds. The database shows no slow queries and the server logs no error. The cause is not known. Slow steps are now logged (`[slow]` and `[page]` in the runtime logs) so the next one can be traced.
 - Deleting a photo cannot be undone.
+- Real delivery of notifications to a phone has not been tested; everything up to the outgoing request has.
+- Tapping a notification while Sutra is already open brings it to the front but does not move to Interests or Chats.
+- Members with no phone number on their profile cannot recover a forgotten password until Resend is set up.
 
 ## Not built
 

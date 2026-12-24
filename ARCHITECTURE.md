@@ -93,7 +93,7 @@ Request notes:
 | Password | bcrypt cost 10. 8 to 72 characters (an admin creating an account or resetting a password may use up to 128). |
 | Suspended or banned account | Sessions stop working at once. Suspending also deletes them. |
 | Sign-out everywhere else | `DELETE /api/account/sessions`, and automatically on password change. |
-| Password reset | Ends all sessions of that account. |
+| Password reset | Ends all sessions of that account and removes its notification subscriptions. A password change or "Sign out other devices" does the same for every phone except the one in use. |
 | Last active | `lastActiveAt` is written at most once in 10 minutes. |
 
 Sign-up creates an account with role `USER` or `BUREAU` only. A new bureau is `PENDING`. An `ADMIN` can create any role.
@@ -363,7 +363,7 @@ Statuses: `PENDING`, `ACCEPTED`, `DECLINED`, `WITHDRAWN`.
 | Yes | Emails a one-hour, single-use link |
 | No | Saves a `SupportRequest`. The admin calls the phone on the profile, then sets a new password with "Confirmed by a call" ticked. A member with no phone on the profile cannot be reset. |
 
-`/contact` also creates a `SupportRequest`. The reply never says whether an account exists. Before an account is deleted, its open reports are copied to the audit log.
+`/contact` also creates a `SupportRequest`. The reply never says whether an account exists. Before a profile is deleted (by its owner, its bureau or an administrator), the reasons and number of its open reports are copied to the audit log. Chat messages attached to them are not kept.
 
 ## Rate limits
 
