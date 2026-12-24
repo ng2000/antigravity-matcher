@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { BIRTH_MESSAGES, BIRTH_STATUSES, isValidBand } from "@/lib/birth";
-import { minimumAge } from "@/lib/constants";
-import { calcAge } from "@/lib/matching";
+import { ageProblem } from "@/lib/date-of-birth";
 
 export const dateSchema = z
   .string()
@@ -12,17 +11,7 @@ export const dateSchema = z
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && date <= new Date();
   }, "Enter a valid date of birth.");
 
-/** Legal marriageable age in India: 21 for grooms, 18 for brides. */
-export function ageProblem(dateOfBirth: string, gender: string): string | null {
-  const age = calcAge(dateOfBirth);
-  if (age < minimumAge(gender)) {
-    return gender === "Male"
-      ? "Grooms must be 21 or older. Check the year of birth."
-      : "Brides must be 18 or older. Check the year of birth.";
-  }
-  if (age > 90) return "Check the year of birth.";
-  return null;
-}
+export { ageProblem };
 
 export function newProfileCode(): string {
   return `SUT-${randomBytes(4).toString("hex").toUpperCase()}`;

@@ -1,16 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { CITIES, CITY_STATE, MANAGED_BY } from "@/lib/constants";
-import { Button, PasswordField, Segmented, SelectField, TextField, FormError } from "../ui";
+import { APP_NAME } from "@/lib/branding";
+import { CITIES, CITY_STATE } from "@/lib/constants";
+import { Button, PasswordField, SelectField, TextField, FormError } from "../ui";
+import { SignUpFlow } from "./SignUpFlow";
 
 export type AuthMode = "login" | "register" | "bureau";
 
 export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
   const [mode, setMode] = useState(initialMode);
-  const [form, setForm] = useState({ fullName: "", email: "", password: "", managedByLabel: "Self", gender: "", dateOfBirth: "", businessName: "", licenseNumber: "", city: "", state: "", phone: "" });
+  const [form, setForm] = useState({ fullName: "", email: "", password: "", businessName: "", licenseNumber: "", city: "", state: "", phone: "" });
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -22,52 +24,38 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
     window.history.replaceState(null, "", next === "login" ? "/login" : `/login?mode=register${next === "bureau" ? "&as=bureau" : ""}`);
   }
 
+  // The sign-up screens title themselves, one per step.
+  useEffect(() => {
+    if (mode !== "register") document.title = `${mode === "login" ? "Sign in" : "Register your bureau"} | ${APP_NAME}`;
+  }, [mode]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (mode === "register" && !form.gender) {
-      setError("Choose whether this profile is for a bride or a groom.");
-      return;
-    }
     setBusy(true);
     setError("");
     try {
-      const { email, password } = form;
-      const { fullName, managedByLabel, gender, dateOfBirth, businessName, licenseNumber, city, state, phone } = form;
+      const { email, password, fullName, businessName, licenseNumber, city, state, phone } = form;
       const { redirectTo } = await request<{ redirectTo: string }>(mode === "login" ? "/api/auth/login" : "/api/auth/register", {
         method: "POST",
-        json:
-          mode === "login"
-            ? { email, password }
-            : mode === "register"
-              ? { role: "USER", fullName, email, password, managedByLabel, gender, dateOfBirth, acceptTerms: terms }
-              : { role: "BUREAU", fullName, email, password, businessName, licenseNumber, city, state, phone, acceptTerms: terms },
+        json: mode === "login" ? { email, password } : { role: "BUREAU", fullName, email, password, businessName, licenseNumber, city, state, phone, acceptTerms: terms },
       });
-      window.location.assign(redirectTo);
+      // Replaced, so that Back from the workspace never returns here.
+      window.location.replace(redirectTo);
     } catch (err) {
       setError(messageOf(err));
       setBusy(false);
     }
   }
 
-  const relative = form.managedByLabel !== "Self";
+  if (mode === "register") return <SignUpFlow onSignIn={() => change("login")} onBureau={() => change("bureau")} />;
+
   return (
     <>
-      <h1 className="font-serif text-4xl">{{ login: "Welcome back", register: "Create a profile", bureau: "Register your bureau" }[mode]}</h1>
+      <h1 className="font-serif text-4xl">{mode === "login" ? "Welcome back" : "Register your bureau"}</h1>
       <p className="mt-2 text-stone-600">
         {mode === "login" ? <>New to Sutra? <button type="button" className="link" onClick={() => change("register")}>Create a profile</button></> : <>Already registered? <button type="button" className="link" onClick={() => change("login")}>Sign in</button></>}
       </p>
       <form onSubmit={submit} className="mt-7 space-y-4">
-        {mode === "register" && (
-          <>
-            <SelectField label="Who are you creating this for?" value={form.managedByLabel} onChange={(managedByLabel) => set({ managedByLabel })} options={MANAGED_BY.map((value) => ({ value, label: { Self: "Myself", Parent: "My son or daughter", Sibling: "My brother or sister", Relative: "A relative", Friend: "A friend" }[value] ?? value }))} />
-            <div>
-              <p className="label">Profile is for a</p>
-              <Segmented label="Profile is for a" value={form.gender} onChange={(gender) => set({ gender })} options={[{ value: "Female", label: "Bride" }, { value: "Male", label: "Groom" }]} />
-            </div>
-            <TextField label={relative ? "Their full name" : "Full name"} value={form.fullName} onChange={(fullName) => set({ fullName })} required minLength={2} maxLength={100} autoComplete={relative ? "off" : "name"} />
-            <TextField label={relative ? "Their date of birth" : "Date of birth"} type="date" value={form.dateOfBirth} onChange={(dateOfBirth) => set({ dateOfBirth })} required hint="Brides must be 18 or older and grooms 21 or older. Others see only the age." />
-          </>
-        )}
         {mode === "bureau" && (
           <>
             <TextField label="Bureau name" value={form.businessName} onChange={(businessName) => set({ businessName })} required minLength={2} maxLength={120} autoComplete="organization" />
@@ -80,23 +68,22 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
             <TextField label="Registration number (optional)" value={form.licenseNumber} onChange={(licenseNumber) => set({ licenseNumber })} maxLength={100} hint="Helps us review your bureau faster." />
           </>
         )}
-        <TextField label={mode === "register" && relative ? "Your email" : "Email"} type="email" value={form.email} onChange={(email) => set({ email })} required maxLength={254} autoComplete="username" />
+        <TextField label="Email" type="email" value={form.email} onChange={(email) => set({ email })} required maxLength={254} autoComplete="username" />
         <PasswordField label="Password" value={form.password} onChange={(password) => set({ password })} required minLength={mode === "login" ? undefined : 8} maxLength={mode === "login" ? 200 : 72} hint={mode === "login" ? undefined : "At least 8 characters."} autoComplete={mode === "login" ? "current-password" : "new-password"} />
-        {mode !== "login" && (
+        {mode === "bureau" && (
           <label className="flex items-start gap-3 text-[15px] text-stone-700">
             <input type="checkbox" required checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-primary" />
             <span>
-              {mode === "register" ? (relative ? "They know about this profile and are looking to marry. " : "I'm looking to marry. ") : "I have my clients' consent to share their details. "}
+              {"I have my clients' consent to share their details. "}
               I accept the <Link className="link" href="/terms" target="_blank">terms</Link> and <Link className="link" href="/privacy" target="_blank">privacy policy</Link>.
             </span>
           </label>
         )}
         <FormError message={error} />
-        <Button type="submit" busy={busy} className="min-h-[48px] w-full text-base">{{ login: "Sign in", register: "Create profile", bureau: "Register bureau" }[mode]}</Button>
+        <Button type="submit" busy={busy} className="min-h-[48px] w-full text-base">{mode === "login" ? "Sign in" : "Register bureau"}</Button>
       </form>
       <p className="mt-6 text-center text-[15px] text-stone-600">
         {mode === "login" && <Link href="/forgot-password" className="link">Forgot your password?</Link>}
-        {mode === "register" && <>Marriage bureau? <button type="button" className="link" onClick={() => change("bureau")}>Register here</button></>}
         {mode === "bureau" && <>Looking for a match yourself? <button type="button" className="link" onClick={() => change("register")}>Create a profile</button></>}
       </p>
     </>

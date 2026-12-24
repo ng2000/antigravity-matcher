@@ -690,6 +690,11 @@ export function useStepHistory(flow: string, initial: string | null = null) {
           window.history.pushState({ flow, depth: depth() + 1 }, "", addressWith("step", to, extra));
         });
       },
+      /** Puts another step in place of this one, for an address that is out of order. */
+      replace(to: string) {
+        setStep(to);
+        window.history.replaceState({ flow, depth: depth() }, "", addressWith("step", to));
+      },
       /** A step opened by "Change" returns to where it came from. */
       returnFrom: () => window.history.back(),
       back(previous: string) {

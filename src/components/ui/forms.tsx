@@ -311,11 +311,14 @@ export function DateOfBirthField({
   error,
   autoFill = false,
   className,
+  initialParts,
 }: {
   /** "YYYY-MM-DD", or "" until the three boxes make a real date. */
   value: string;
   /** `problem` is the message to show if the screen's button is pressed now. */
-  onChange: (value: string, problem: string) => void;
+  onChange: (value: string, problem: string, parts: DateParts) => void;
+  /** A half-typed date to start from, for a screen that keeps what was typed. */
+  initialParts?: DateParts;
   label?: string;
   hint?: string;
   error?: string;
@@ -323,7 +326,7 @@ export function DateOfBirthField({
   autoFill?: boolean;
   className?: string;
 }) {
-  const [parts, setParts] = useState<DateParts>(() => partsOf(value));
+  const [parts, setParts] = useState<DateParts>(() => initialParts ?? partsOf(value));
   const { id, aria, messages } = useFieldMessages(hint, error);
   // A date set from outside replaces what is in the boxes; typing does not come back here.
   useEffect(() => {
@@ -349,7 +352,7 @@ export function DateOfBirthField({
                 const next = { ...parts, [box.key]: e.target.value.replace(/\D/g, "").slice(0, box.max) };
                 setParts(next);
                 const read = readDate(next);
-                onChange(read.iso, read.error);
+                onChange(read.iso, read.error, next);
               }}
             />
           </label>
@@ -399,7 +402,23 @@ export function PasswordField({
  * for a quiet button beside it, or two children and `equal` for two choices of the same weight.
  * Give the page the `pad-actions` class so nothing sits behind the bar.
  */
-export function StickyActions({ children, back, equal = false }: { children: React.ReactNode; back?: React.ReactNode; equal?: boolean }) {
+export function StickyActions({
+  children,
+  back,
+  equal = false,
+  above,
+  below,
+  className = "",
+}: {
+  children: React.ReactNode;
+  back?: React.ReactNode;
+  equal?: boolean;
+  /** A message that belongs to no field, directly above the buttons. */
+  above?: React.ReactNode;
+  /** A line under the buttons. */
+  below?: React.ReactNode;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
   useLayoutEffect(() => {
@@ -416,11 +435,13 @@ export function StickyActions({ children, back, equal = false }: { children: Rea
     };
   }, [id]);
   return (
-    <div ref={ref} className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+    <div ref={ref} className={`no-print fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 ${className}`}>
+      {above && <div className="mx-auto mb-3 max-w-xl">{above}</div>}
       <div className={`mx-auto max-w-xl gap-2 ${equal ? "grid grid-cols-2" : "flex items-center [&>*:last-child]:flex-1"}`}>
         {!equal && back}
         {children}
       </div>
+      {below && <p className="mx-auto mt-2 max-w-xl text-center text-xs text-stone-600">{below}</p>}
     </div>
   );
 }

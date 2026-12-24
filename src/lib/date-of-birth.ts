@@ -1,4 +1,7 @@
 /** The Day, Month and Year boxes of DateOfBirthField, turned into "YYYY-MM-DD" or a reason. */
+import { minimumAge } from "@/lib/constants";
+import { calcAge } from "@/lib/matching";
+
 export interface DateParts {
   day: string;
   month: string;
@@ -26,4 +29,16 @@ export function readDate({ day, month, year }: DateParts): { iso: string; error:
 export function echoDate(iso: string, age: number) {
   const date = new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return `${date}. Age ${age}.`;
+}
+
+/** Legal marriageable age in India: 21 for grooms, 18 for brides. */
+export function ageProblem(dateOfBirth: string, gender: string): string | null {
+  const age = calcAge(dateOfBirth);
+  if (age < minimumAge(gender)) {
+    return gender === "Male"
+      ? "Grooms must be 21 or older. Check the year of birth."
+      : "Brides must be 18 or older. Check the year of birth.";
+  }
+  if (age > 90) return "Check the year of birth.";
+  return null;
 }

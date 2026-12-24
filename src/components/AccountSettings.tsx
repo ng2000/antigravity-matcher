@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { messageOf, request } from "@/lib/client";
-import { Button, PasswordField, Segmented, Sheet, useToast, FormError } from "./ui";
+import { useRouter } from "next/navigation";
+import { messageOf, request, RequestError } from "@/lib/client";
+import { Button, PasswordField, Segmented, Sheet, useToast, FormError, TextField } from "./ui";
 
 type Theme = "system" | "light" | "dark";
 
@@ -11,8 +12,45 @@ function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 
-export function AccountSettings({ email, role }: { email: string; role: "USER" | "BUREAU" | "ADMIN" }) {
+export interface ChangedEmail {
+  email: string;
+  contactEmail: string;
+}
+
+/** A new sign-in email, confirmed with the password. Used by Settings and by first run. */
+export function ChangeEmailSheet({ onClose, onChanged }: { onClose: () => void; onChanged: (result: ChangedEmail) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ field?: string; message: string } | null>(null);
+  return (
+    <Sheet title="Change email" size="sm" onClose={onClose}>
+      <form className="space-y-4 p-5" noValidate onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          onChanged(await request<ChangedEmail>("/api/account", { method: "PATCH", json: { email, password } }));
+          onClose();
+        } catch (err) {
+          setError({ field: err instanceof RequestError ? err.field : undefined, message: messageOf(err) });
+          setBusy(false);
+        }
+      }}>
+        <TextField label="New email" type="email" autoComplete="email" maxLength={254} value={email} onChange={setEmail} error={error?.field === "email" ? error.message : undefined} />
+        <PasswordField label="Password" autoComplete="current-password" value={password} onChange={setPassword} error={error?.field === "password" ? error.message : undefined} />
+        <FormError message={error && !error.field ? error.message : ""} />
+        <Button type="submit" busy={busy} className="w-full">Change email</Button>
+      </form>
+    </Sheet>
+  );
+}
+
+export function AccountSettings({ email, role, onEmailChanged }: { email: string; role: "USER" | "BUREAU" | "ADMIN"; onEmailChanged?: (result: ChangedEmail) => void }) {
   const toast = useToast();
+  const router = useRouter();
+  const [signedInAs, setSignedInAs] = useState(email);
+  const [changingEmail, setChangingEmail] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   const [dialog, setDialog] = useState<"password" | "delete" | null>(null);
   const [current, setCurrent] = useState("");
@@ -60,13 +98,14 @@ export function AccountSettings({ email, role }: { email: string; role: "USER" |
       <section className="card space-y-5 p-5">
         <div>
           <h2 className="text-lg font-semibold">Account</h2>
-          <p className="text-sm text-stone-600">Signed in as {email}</p>
+          <p className="text-sm text-stone-600">Signed in as {signedInAs}</p>
         </div>
         <div className="max-w-sm">
           <p className="label">Appearance</p>
           <Segmented label="Appearance" value={theme} onChange={chooseTheme} options={[{ value: "system", label: "Automatic" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         </div>
         <div className="flex flex-wrap gap-2">
+          {role === "USER" && <Button variant="secondary" onClick={() => setChangingEmail(true)}>Change email</Button>}
           <Button variant="secondary" onClick={() => open("password")}>Change password</Button>
           <Button variant="secondary" onClick={async () => {
             try {
@@ -80,6 +119,17 @@ export function AccountSettings({ email, role }: { email: string; role: "USER" |
         </div>
       </section>
 
+      {changingEmail && (
+        <ChangeEmailSheet
+          onClose={() => setChangingEmail(false)}
+          onChanged={(result) => {
+            setSignedInAs(result.email);
+            onEmailChanged?.(result);
+            // The page was rendered with the old address.
+            router.refresh();
+          }}
+        />
+      )}
       {dialog === "password" && (
         <Sheet title="Change password" size="sm" onClose={() => open(null)}>
           <form className="space-y-4 p-5" onSubmit={(e) => {

@@ -1,5 +1,7 @@
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { fail, readJson } from "@/lib/api";
 import { destroySession, getCurrentUser, logAudit } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +9,48 @@ import { rateLimit } from "@/lib/rate-limit";
 import { deletePhotos } from "@/lib/storage";
 
 export const runtime = "nodejs";
+
+const emailChange = z.object({
+  email: z.string().trim().toLowerCase().email("Enter an email address like name@example.com.").max(254, "Enter an email address like name@example.com."),
+  password: z.string({ error: "That password isn't correct." }).max(200, "That password isn't correct."),
+});
+
+/** Changes the sign-in email, so that a mistyped one can be corrected. Members only. */
+export async function PATCH(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return fail(401, "Unauthorized");
+  if (user.role !== "USER") return fail(403, "Only members can change the sign-in email here.");
+  const parsed = emailChange.safeParse(await readJson(req));
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return fail(400, issue.message, undefined, { field: issue.path[0]?.toString() });
+  }
+  const limited = await rateLimit(`password-check:${user.id}`, 5, 15 * 60);
+  if (limited) return limited;
+  const { email, password } = parsed.data;
+  if (!(await bcrypt.compare(password, user.passwordHash))) {
+    return fail(400, "That password isn't correct.", undefined, { field: "password" });
+  }
+
+  try {
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { email, emailVerified: false } }),
+      // The contact email follows only if the member never set a different one.
+      prisma.candidateProfile.updateMany({ where: { userId: user.id, contactEmail: { equals: user.email, mode: "insensitive" } }, data: { contactEmail: email } }),
+      // A reset link already sent to the old address must stop working.
+      prisma.passwordResetToken.deleteMany({ where: { userId: user.id } }),
+    ]);
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return fail(409, "An account with this email already exists.", undefined, { field: "email" });
+    }
+    console.error("Email change error:", err);
+    return fail(500, "Something went wrong on our side. Try again shortly.");
+  }
+  await logAudit({ actorUserId: user.id, actorRole: user.role, action: "EMAIL_CHANGED", entityType: "User", entityId: user.id, summary: "A member changed their sign-in email." });
+  const profile = await prisma.candidateProfile.findFirst({ where: { userId: user.id }, select: { contactEmail: true } });
+  return NextResponse.json({ email, contactEmail: profile?.contactEmail ?? email });
+}
 
 /** Permanently deletes the signed-in account, its profile, photos and conversations. */
 export async function DELETE(req: Request) {

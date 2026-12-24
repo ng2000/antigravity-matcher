@@ -231,7 +231,7 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
             <Switch label="Let verified marriage bureaus find me" disabled={saving !== ""} description="Approved bureaus can suggest introductions. You decide on each one." checked={profile.visibleToBureaus} onChange={(visibleToBureaus) => toggle({ visibleToBureaus })} />
           </section>
           <BlockedList />
-          <AccountSettings email={email} role="USER" />
+          <AccountSettings email={email} role="USER" onEmailChanged={({ contactEmail }) => onProfile({ ...profile, contactEmail })} />
           <p className="flex flex-wrap gap-x-5 gap-y-2 px-1 text-sm"><Link className="link" href="/safety">Safety advice</Link><Link className="link" href="/privacy">Privacy policy</Link><Link className="link" href="/terms">Terms of use</Link></p>
         </div>
       )}
