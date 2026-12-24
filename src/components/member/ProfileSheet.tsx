@@ -64,7 +64,7 @@ export function ReportSheet({ person, onClose, onBlocked, canBlock = true, fromC
         <fieldset className="space-y-1">
           <legend className="label">What&apos;s wrong?</legend>
           {REASONS.map((r) => (
-            <label key={r} className="flex min-h-[40px] items-center gap-3 text-[15px]">
+            <label key={r} className="flex min-h-[44px] items-center gap-3 text-[15px]">
               <input type="radio" name="reason" required value={r} checked={reason === r} onChange={() => setReason(r)} className="h-4 w-4 accent-primary" /> {r}
             </label>
           ))}
@@ -78,7 +78,7 @@ export function ReportSheet({ person, onClose, onBlocked, canBlock = true, fromC
           </label>
         )}
         {canBlock && (
-          <label className="flex items-center gap-3 text-[15px]">
+          <label className="flex min-h-[44px] items-center gap-3 text-[15px]">
             <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="h-4 w-4 accent-primary" /> Also block this person
           </label>
         )}
@@ -316,7 +316,7 @@ export function ProfileBody({
       <div className="space-y-7 p-5 sm:p-6">
         <div>
           <div className="flex items-start justify-between gap-3">
-            {!edit && !c.photos?.length && <span className="relative h-24 w-24 shrink-0 overflow-hidden rounded-full"><Photo name={c.fullName} tone={c.avatarTone} /></span>}
+            {!edit && !c.photos?.length && <span className="relative h-24 w-24 shrink-0 overflow-hidden rounded-full"><Photo name={c.fullName} tone={c.avatarTone} alt="" /></span>}
             <h3 className="min-w-0 flex-1 self-center break-words font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
             {edit && <EditLink what="name and date of birth" onClick={edit.name} />}
           </div>
@@ -364,7 +364,8 @@ export function ProfileBody({
             <ul className="grid gap-x-5 gap-y-2 text-[15px] sm:grid-cols-2">
               {c.criteria.map((x) => (
                 <li key={x.key} className="flex items-start gap-2">
-                  {x.met ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-label="Fits" /> : <Minus className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-label="Differs" />}
+                  {x.met ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" /> : <Minus className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-hidden="true" />}
+                  <span className="sr-only">{x.met ? "Fits" : "Differs"}</span>
                   <span className={x.met ? "" : "text-stone-500"}>{x.label}: {x.value}</span>
                 </li>
               ))}

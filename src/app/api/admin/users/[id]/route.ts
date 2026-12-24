@@ -50,7 +50,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   const parsed = schema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid update." },
+      { error: parsed.error.issues[0]?.message || "Invalid update.", field: parsed.error.issues[0]?.path.join(".") },
       { status: 400 }
     );
   }
@@ -81,10 +81,10 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   }
 
   if (existing.bureau && data.phone !== undefined && (data.phone ?? "").length < 6) {
-    return NextResponse.json({ error: "A bureau account needs a phone number." }, { status: 400 });
+    return NextResponse.json({ error: "A bureau account needs a phone number.", field: "phone" }, { status: 400 });
   }
   if (existing.candidate && data.phone && data.phone !== existing.phone && !normalisePhone(data.phone)) {
-    return NextResponse.json({ error: PHONE_MESSAGE }, { status: 400 });
+    return NextResponse.json({ error: PHONE_MESSAGE, field: "phone" }, { status: 400 });
   }
   const copies = existing.candidate && profileCopies(existing, data, existing.candidate);
 
@@ -183,7 +183,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     return NextResponse.json({ user: updatedUser });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
+      return NextResponse.json({ error: "An account with this email already exists.", field: "email" }, { status: 409 });
     }
     console.error("Admin user update failed:", error);
     return NextResponse.json({ error: "Could not update the account." }, { status: 500 });

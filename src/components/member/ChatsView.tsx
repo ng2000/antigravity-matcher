@@ -8,7 +8,7 @@ import { messageOf, request, RequestError } from "@/lib/client";
 import { normalisePhone } from "@/lib/phone";
 import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
-import { Button, EmptyState, ErrorState, Sheet, Spinner, useToast, type SheetHandle } from "../ui";
+import { Button, EmptyState, ErrorState, Sheet, Spinner, useToast, type SheetHandle, LoadingStatus } from "../ui";
 import { BlockSheet, EndMatchSheet, ProfileSheet, ReportSheet } from "./ProfileSheet";
 import type { Candidate, ChatMessage, Thread } from "./types";
 
@@ -236,7 +236,7 @@ function Conversation({ thread, myId, onBack, onLeave, onClosedByOther, onActivi
       <header className="flex items-center gap-2 border-b border-stone-200 px-2 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] lg:px-4">
         <button type="button" onClick={onBack} className="icon-btn lg:hidden" aria-label="Back to chats"><ArrowLeft className="h-5 w-5" /></button>
         <button type="button" onClick={viewProfile} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left hover:bg-stone-100">
-          <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full"><Photo photo={thread.photos[0]} name={thread.fullName} tone={thread.avatarTone} /></span>
+          <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full"><Photo photo={thread.photos[0]} name={thread.fullName} tone={thread.avatarTone} alt="" /></span>
           <span className="min-w-0">
             <span className="flex font-semibold"><span className="truncate">{thread.fullName}</span><span className="shrink-0">, {thread.age}</span></span>
             <span className="block truncate text-sm text-stone-600">
@@ -417,17 +417,20 @@ export function ChatsView({ myId, activeId, onOpen, onChanged, onBrowse, onImmer
     void load();
   };
   if (!threads) {
-    return error ? <ErrorState message={error} onRetry={load} /> : <div role="status" aria-label="Loading chats" className="card mt-5 h-72 animate-pulse bg-stone-200/60" />;
+    return <><LoadingStatus text={error ? "" : "Loading chats"} />{error ? <ErrorState message={error} onRetry={load} /> : <div aria-hidden="true" className="card mt-5 h-72 animate-pulse bg-stone-200/60" />}</>;
   }
   if (threads.length === 0 && !active) {
     return (
       <>
+        <LoadingStatus text="" />
         <PageTitle title="Chats" />
         <EmptyState title="No conversations yet" action={<Button onClick={onBrowse}>Browse profiles</Button>}>A chat opens when you and someone else both say yes.</EmptyState>
       </>
     );
   }
   return (
+    <>
+    <LoadingStatus text="" />
     <div className="lg:card lg:grid lg:h-[calc(100dvh-4rem)] lg:grid-cols-[320px_minmax(0,1fr)] lg:overflow-hidden">
       <div className={`lg:flex lg:min-h-0 lg:flex-col lg:border-r lg:border-stone-200 ${active ? "hidden" : ""}`}>
         <h1 className="mb-4 font-serif text-3xl lg:mb-0 lg:px-5 lg:py-4">Chats</h1>
@@ -435,7 +438,7 @@ export function ChatsView({ myId, activeId, onOpen, onChanged, onBrowse, onImmer
           {threads.map((t) => (
             <li key={t.candidateId}>
               <button type="button" onClick={() => onOpen(t.candidateId)} aria-current={t.candidateId === activeId ? "true" : undefined} className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-stone-100 ${t.candidateId === activeId ? "bg-brand-50" : ""}`}>
-                <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full"><Photo photo={t.photos[0]} name={t.fullName} tone={t.avatarTone} /></span>
+                <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full"><Photo photo={t.photos[0]} name={t.fullName} tone={t.avatarTone} alt="" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="truncate font-semibold">{t.fullName}</span>
@@ -456,5 +459,6 @@ export function ChatsView({ myId, activeId, onOpen, onChanged, onBrowse, onImmer
         <div className="hidden items-center justify-center text-stone-500 lg:flex">Choose a conversation to read it here.</div>
       )}
     </div>
+    </>
   );
 }

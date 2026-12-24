@@ -17,11 +17,11 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return fail(401, "Unauthorized");
   const parsed = schema.safeParse(await readJson(req));
-  if (!parsed.success) return fail(400, parsed.error.issues[0]?.message || "Check both passwords.");
+  if (!parsed.success) return fail(400, parsed.error.issues[0]?.message || "Check both passwords.", undefined, { field: parsed.error.issues[0]?.path.join(".") });
   const limited = await rateLimit(`password-check:${user.id}`, 5, 15 * 60);
   if (limited) return limited;
   if (!(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
-    return fail(400, "Your current password isn't correct.");
+    return fail(400, "Your current password isn't correct.", undefined, { field: "currentPassword" });
   }
   await prisma.user.update({
     where: { id: user.id },

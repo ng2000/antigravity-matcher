@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Share, X } from "lucide-react";
 import { Button } from "./ui";
+import { paintThemeColor } from "@/lib/theme-color";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -31,6 +32,12 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
   const [ios, setIos] = useState(false);
   // Hidden until the browser has been asked, so a snoozed card never flashes.
   const [snoozed, setSnoozed] = useState(true);
+
+  useEffect(() => {
+    try {
+      paintThemeColor(window.localStorage.getItem("sutra-theme"));
+    } catch {}
+  }, []);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {

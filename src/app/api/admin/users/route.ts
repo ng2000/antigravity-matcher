@@ -38,10 +38,10 @@ const createUserSchema = z.object({
   planTier: z.enum(["STARTER", "AGENCY_PRO"]).optional(),
 }).superRefine((data, ctx) => {
   if (data.role === "USER" && !data.managedByLabel) {
-    ctx.addIssue({ code: "custom", message: "Choose who the profile is for." });
+    ctx.addIssue({ code: "custom", path: ["managedByLabel"], message: "Choose who the profile is for." });
   }
   if (data.role === "USER" && data.managedByLabel && data.managedByLabel !== "Self" && !data.accountName) {
-    ctx.addIssue({ code: "custom", message: "Enter the account holder's own name." });
+    ctx.addIssue({ code: "custom", path: ["accountName"], message: "Enter the account holder's own name." });
   }
   const needsCommunity = communityRule(data.religion) === "required" && !data.community;
   if (data.role === "USER" && (!data.gender || !data.dateOfBirth || !data.city || !data.religion || needsCommunity)) {
@@ -49,7 +49,7 @@ const createUserSchema = z.object({
   }
   if (data.role === "USER" && data.gender && data.dateOfBirth) {
     const problem = ageProblem(data.dateOfBirth, data.gender);
-    if (problem) ctx.addIssue({ code: "custom", message: problem });
+    if (problem) ctx.addIssue({ code: "custom", path: ["dateOfBirth"], message: problem });
   }
   if (data.role === "BUREAU" && (!data.city || !data.state || !data.phone)) {
     ctx.addIssue({ code: "custom", message: "Bureau accounts require a phone, city, and state." });
@@ -148,7 +148,7 @@ export async function POST(req: Request) {
   const parsed = createUserSchema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid user details." },
+      { error: parsed.error.issues[0]?.message || "Invalid user details.", field: parsed.error.issues[0]?.path.join(".") },
       { status: 400 }
     );
   }
@@ -156,11 +156,11 @@ export async function POST(req: Request) {
   const data = parsed.data;
   const email = data.email.trim().toLowerCase();
   if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) {
-    return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
+    return NextResponse.json({ error: "An account with this email already exists.", field: "email" }, { status: 409 });
   }
 
   if (data.role === "USER" && data.phone && !normalisePhone(data.phone)) {
-    return NextResponse.json({ error: PHONE_MESSAGE }, { status: 400 });
+    return NextResponse.json({ error: PHONE_MESSAGE, field: "phone" }, { status: 400 });
   }
   // A relative's account carries its holder's name, not the name on the profile.
   const holder = data.role === "USER" && data.managedByLabel !== "Self" ? data.accountName! : data.fullName;
@@ -283,7 +283,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ user: account }, { status: 201 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
+      return NextResponse.json({ error: "An account with this email already exists.", field: "email" }, { status: 409 });
     }
     console.error("Admin user creation failed:", error);
     return NextResponse.json({ error: "Could not create the account." }, { status: 500 });

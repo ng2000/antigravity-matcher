@@ -7,7 +7,7 @@ import { shownCommunity } from "@/lib/profile-tiers";
 import { firstName } from "@/lib/voice";
 import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
-import { Button, EmptyState, ErrorState, Segmented, useToast } from "../ui";
+import { Button, EmptyState, ErrorState, LoadingStatus, Segmented, useToast } from "../ui";
 import { ContactActions } from "./ContactActions";
 import { AcceptSheet, EndMatchSheet, ProfileSheet, type ProfileActions } from "./ProfileSheet";
 import type { Candidate, InterestItem } from "./types";
@@ -174,7 +174,7 @@ export function InterestsView({
     const p = item.otherCandidate;
     return (
       <button type="button" onClick={() => openProfile(p.id)} disabled={busy !== null} className="flex items-center gap-4 text-left">
-        <span className="relative h-24 w-20 shrink-0 overflow-hidden rounded-xl"><Photo photo={p.photos[0]} name={p.fullName} tone={p.avatarTone} locked={p.blurPhotos && item.status !== "ACCEPTED"} /></span>
+        <span className="relative h-24 w-20 shrink-0 overflow-hidden rounded-xl"><Photo photo={p.photos[0]} name={p.fullName} tone={p.avatarTone} locked={p.blurPhotos && item.status !== "ACCEPTED"} alt="" /></span>
         <span className="min-w-0">
           <span className="flex text-lg font-semibold"><span className="truncate">{p.fullName}</span><span className="shrink-0">, {p.age}</span></span>
           <span className="block text-stone-600">{[p.profession, p.city].filter(Boolean).join(", ")}</span>
@@ -187,6 +187,7 @@ export function InterestsView({
 
   return (
     <>
+      <LoadingStatus text={items ? "" : "Loading interests"} />
       <PageTitle title="Interests" />
       {viewCount !== null &&
         (viewCount > 0 ? (
@@ -213,7 +214,7 @@ export function InterestsView({
       {tab === "received" && blocked && list.length > 0 && <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{blocked}</p>}
 
       {!items ? (
-        <div role="status" aria-label="Loading interests" className="space-y-3">{[0, 1].map((i) => <div key={i} className="card h-36 animate-pulse bg-stone-200/60" />)}</div>
+        <div aria-hidden="true" className="space-y-3">{[0, 1].map((i) => <div key={i} className="card h-36 animate-pulse bg-stone-200/60" />)}</div>
       ) : list.length === 0 ? (
         <EmptyState title={{ received: "No interests waiting", sent: "You haven't sent an interest yet", accepted: "No accepted interests yet" }[tab]} action={<Button onClick={onBrowse}>Browse profiles</Button>}>
           {{ received: "When someone is interested in you, you'll decide here. A photo and a full profile bring more replies.", sent: "Send an interest from any profile. If they accept, you can talk.", accepted: "When you and someone else both say yes, their contact details appear here." }[tab]}

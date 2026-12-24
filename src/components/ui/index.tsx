@@ -29,6 +29,11 @@ export function Button({ variant = "primary", busy = false, className = "", chil
   );
 }
 
+/** Always in the page, so that the words written into it while something loads are announced. */
+export function LoadingStatus({ text }: { text: string }) {
+  return <p role="status" className="sr-only">{text}</p>;
+}
+
 /** "Contact Sutra" inside a message becomes a link to the contact page. */
 export function withContactLink(message: string): React.ReactNode {
   const [before, ...rest] = message.split("Contact Sutra");
@@ -327,12 +332,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <span className="flex items-center gap-4">
                 <span>{withContactLink(toast.text)}</span>
                 {toast.action && (
-                  <button type="button" className="-my-1 min-h-[36px] shrink-0 rounded-lg px-2 font-semibold text-marigold-soft underline underline-offset-4" onClick={() => { const action = toast.action; dismiss(); action?.run(); }}>
+                  <button type="button" className="-my-1 min-h-[44px] shrink-0 rounded-lg px-2 font-semibold text-marigold-soft underline underline-offset-4" onClick={() => { const action = toast.action; dismiss(); action?.run(); }}>
                     {toast.action.label}
                   </button>
                 )}
                 {toast.error && (
-                  <button type="button" className="-my-1 min-h-[36px] shrink-0 rounded-lg px-2 font-semibold text-marigold-soft underline underline-offset-4" onClick={dismiss}>Close</button>
+                  <button type="button" className="-my-1 min-h-[44px] shrink-0 rounded-lg px-2 font-semibold text-marigold-soft underline underline-offset-4" onClick={dismiss}>Close</button>
                 )}
               </span>
             )}
