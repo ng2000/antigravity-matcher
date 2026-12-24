@@ -296,7 +296,7 @@ export async function PATCH(req: Request) {
       return fail(403, HIDDEN_SENDER);
     }
     if (existing.toCandidate.profileStatus === "SUSPENDED") {
-      return fail(403, "Sutra has restricted this profile, so it can't accept interests. Contact support.");
+      return fail(403, "Sutra has restricted this profile, so it can't accept interests. Contact Sutra.");
     }
     const sender = await prisma.candidateProfile.count({ where: { AND: [{ id: existing.fromCandidateId }, PUBLIC_PROFILE] } });
     if (!sender || (await isBlockedPair(existing.fromCandidateId, existing.toCandidateId))) {

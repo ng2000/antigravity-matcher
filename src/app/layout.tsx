@@ -16,13 +16,14 @@ export const viewport: Viewport = {
 };
 
 const description =
-  "A matrimonial service for people who are serious about marriage. Your contact details stay private until you both say yes.";
+  "Free matrimony for people who are serious about marriage. Your contact details stay private until you both say yes.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
   title: { default: `${APP_NAME}: matrimony, at your own pace`, template: `%s | ${APP_NAME}` },
   description,
-  openGraph: { title: `${APP_NAME}: matrimony, at your own pace`, description, siteName: APP_NAME, type: "website", locale: "en_IN", images: ["/icons/icon-512.png"] },
+  openGraph: { title: `${APP_NAME}: matrimony, at your own pace`, description, siteName: APP_NAME, type: "website", locale: "en_IN" },
+  twitter: { card: "summary_large_image" },
   appleWebApp: { capable: true, statusBarStyle: "default", title: APP_NAME },
   icons: {
     icon: [

@@ -5,7 +5,6 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CREATED_BY_LABEL } from "@/lib/constants";
 import { safeJsonArray } from "@/lib/matching";
-import { SUPPORT_EMAIL } from "@/lib/branding";
 import { formatPhone } from "@/lib/phone";
 import { factRows, gunaPrompt } from "@/lib/profile-tiers";
 import { firstName } from "@/lib/voice";
@@ -113,7 +112,7 @@ export function BlockSheet({ person, onClose, onBlocked }: { person: { id: strin
 }
 
 /** Where "Contact Sutra" goes. */
-export const CONTACT_HREF = SUPPORT_EMAIL ? `mailto:${SUPPORT_EMAIL}` : "/safety";
+export const CONTACT_HREF = "/contact";
 
 /** Accepting outside the Received list: what is shared is said before it happens. */
 export function AcceptSheet({ name, bureau, onClose, onAccept }: { name: string; bureau?: string | null; onClose: () => void; onAccept: () => void }) {

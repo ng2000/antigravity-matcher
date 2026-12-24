@@ -169,13 +169,15 @@ export async function POST(request: Request) {
     // The photo is saved whatever happens here; the dashboard corrects a missed score on its next load.
     await refreshCompletionScore(candidateId).catch((error) => console.error("Could not update the completion score.", error));
 
+    // The log names the profile by its code, which a person can look up.
+    const logged = await prisma.candidateProfile.findUnique({ where: { id: candidateId }, select: { profileCode: true } });
     await logAudit({
       actorUserId: user.id,
       actorRole: user.role,
       action: "PROFILE_PHOTO_UPLOADED",
       entityType: "CandidatePhoto",
       entityId: photo.id,
-      summary: `Uploaded a profile photo for candidate ${candidateId}.`,
+      summary: `Uploaded a profile photo for ${logged?.profileCode ?? "a removed profile"}.`,
     });
 
     return NextResponse.json({ photo, askVisibility }, { status: 201 });

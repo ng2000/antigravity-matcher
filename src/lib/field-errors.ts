@@ -54,6 +54,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   hideContactInfo: "Choose yes or no.",
   businessName: "Enter the business name, 2 to 120 characters.",
   licenseNumber: "Keep the licence number under 100 characters.",
+  resolutionNote: "Keep the note to 500 characters or fewer.",
   description: "Keep the description under 2,000 characters.",
 };
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { APP_NAME, SUPPORT_EMAIL } from "@/lib/branding";
+import { APP_NAME } from "@/lib/branding";
 import { Logo } from "../ui/Logo";
+import { FooterContact } from "./SiteFrame";
 
 export function AuthFrame({ children }: { children: React.ReactNode }) {
   return (
@@ -25,7 +26,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
           {[["/safety", "Safety"], ["/privacy", "Privacy"], ["/terms", "Terms"]].map(([href, label]) => (
             <Link key={href} href={href} className="inline-flex min-h-[44px] items-center hover:underline">{label}</Link>
           ))}
-          {SUPPORT_EMAIL && <a href={`mailto:${SUPPORT_EMAIL}`} className="inline-flex min-h-[44px] items-center hover:underline">Contact</a>}
+          <FooterContact className="inline-flex min-h-[44px] items-center hover:underline" />
         </nav>
       </main>
     </div>

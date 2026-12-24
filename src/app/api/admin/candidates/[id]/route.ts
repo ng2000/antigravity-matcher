@@ -13,6 +13,9 @@ import { getCurrentUser, logAudit } from "@/lib/auth";
 import { refreshCompletionScore } from "@/lib/completion";
 import { safeJsonArray } from "@/lib/matching";
 import { ageProblem, dateSchema, profileFields, refuseLoosening } from "@/lib/profile-rules";
+import { PROFILE_SELECT } from "@/lib/candidate-select";
+import { calcAge } from "@/lib/matching";
+import { contactPersonFor, sanitizeCandidateForViewer } from "@/lib/privacy";
 
 export const runtime = "nodejs";
 
@@ -126,8 +129,27 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
   });
   if (!candidate) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
 
-  const owner = await prisma.candidateProfile.findUnique({ where: { id: candidate.id }, select: { userId: true } });
+  const owner = await prisma.candidateProfile.findUnique({ where: { id: candidate.id }, select: { userId: true, user: { select: { fullName: true, email: true } } } });
+  // What the review reads: the profile as a member gets it before a match, through the same sanitizer.
+  const own = await prisma.candidateProfile.findUniqueOrThrow({ where: { id: candidate.id }, select: PROFILE_SELECT });
+  const { user: account, ...profile } = own;
   return NextResponse.json({
+    review: {
+      asMembers: {
+        ...sanitizeCandidateForViewer(profile, { viewerRole: "USER", hasMutualMatch: false }),
+        managedByBureau: own.managedByBureau,
+        contactPerson: contactPersonFor(own, account?.fullName, { matched: false, privileged: false }),
+        age: calcAge(own.dateOfBirth),
+        matchScore: 0,
+        criteria: [],
+        shortlisted: false,
+        interest: null,
+        guna: null,
+      },
+      account: owner?.user ?? null,
+      bureau: own.managedByBureau?.businessName ?? null,
+      reports: await prisma.report.count({ where: { reportedCandidateId: candidate.id } }),
+    },
     candidate: { isMember: Boolean(owner?.userId), ...withoutCoordinates(candidate), hobbies: safeJsonArray(candidate.hobbies) },
     horoscope: await horoscopeView(candidate),
   });

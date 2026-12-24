@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { MemberApp } from "@/components/member/MemberApp";
 import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
 import { computeCompletionScore } from "@/lib/matching";
+import { loginAddress } from "@/lib/next-path";
 import { prisma } from "@/lib/prisma";
 import { horoscopeView } from "@/lib/horoscope-fill";
 import { withoutCoordinates } from "@/lib/privacy";
@@ -16,7 +17,7 @@ const one = (value: string | string[] | undefined) => (typeof value === "string"
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Partial<Address>> }) {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect(loginAddress("/dashboard", await searchParams));
   if (user.role !== "USER") redirect(dashboardPathForRole(user.role));
   if (!user.candidate) redirect("/login");
 

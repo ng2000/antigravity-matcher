@@ -5,10 +5,10 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Sutra Matrimony",
     short_name: "Sutra",
     description: "Matrimony for people who are serious about marriage.",
-    start_url: "/",
+    id: "/",
+    start_url: "/dashboard",
     scope: "/",
     display: "standalone",
-    orientation: "portrait",
     background_color: "#3d0f2f",
     theme_color: "#3d0f2f",
     categories: ["lifestyle", "social"],
@@ -31,6 +31,10 @@ export default function manifest(): MetadataRoute.Manifest {
         type: "image/png",
         purpose: "maskable",
       },
+    ],
+    screenshots: [
+      { src: "/screenshots/matches.png", sizes: "585x1266", type: "image/png", form_factor: "narrow", label: "Matches" },
+      { src: "/screenshots/profile.png", sizes: "585x1266", type: "image/png", form_factor: "narrow", label: "A profile" },
     ],
     shortcuts: [
       { name: "Interests", url: "/dashboard?tab=interests", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },

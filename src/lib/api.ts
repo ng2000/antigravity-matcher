@@ -9,7 +9,7 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
 }
 
 /** `extra` tells a form which control, and which step, the message belongs to. */
-export function fail(status: number, error: string, headers?: HeadersInit, extra?: { field?: string; step?: string }) {
+export function fail(status: number, error: string, headers?: HeadersInit, extra?: { field?: string; step?: string; support?: boolean }) {
   return NextResponse.json({ error, ...extra }, { status, headers });
 }
 

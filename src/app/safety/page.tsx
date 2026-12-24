@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { ContactLine, DocumentPage } from "@/components/site/SiteFrame";
+import { APP_URL } from "@/lib/branding";
 
-export const metadata: Metadata = { title: "Safety advice" };
+export const metadata: Metadata = { title: "Safety advice", alternates: { canonical: `${APP_URL}/safety` } };
 
 export default function SafetyPage() {
   return (

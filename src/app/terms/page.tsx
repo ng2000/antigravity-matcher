@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { ContactLine, DocumentPage } from "@/components/site/SiteFrame";
+import { APP_URL } from "@/lib/branding";
 
-export const metadata: Metadata = { title: "Terms of use" };
+export const metadata: Metadata = { title: "Terms of use", alternates: { canonical: `${APP_URL}/terms` } };
 
 export default function TermsPage() {
   return (

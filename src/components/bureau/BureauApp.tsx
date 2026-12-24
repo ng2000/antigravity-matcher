@@ -256,7 +256,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
     <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={go} userName={userName} context={bureau.businessName} email={email} headerAction={<SignOutButton email={email} />}>
       {!approved && (
         <p role="status" className="mb-5 rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900">
-          {bureau.approvalStatus === "REJECTED" ? "Your bureau wasn't approved, so the directory is closed to you. Contact support if you think this is a mistake." : "We're reviewing your bureau. You can add clients now. Members see them, and the directory opens, once you're approved."}
+          {bureau.approvalStatus === "REJECTED" ? <>Your bureau wasn&apos;t approved, so the directory is closed to you. <a href="/contact" className="underline underline-offset-4">Contact Sutra</a> if you think this is a mistake.</> : "We're reviewing your bureau. You can add clients now. Members see them, and the directory opens, once you're approved."}
         </p>
       )}
       {sideError && tab !== "directory" && tab !== "bureau" && <div className="mb-5"><ErrorState message={sideError} onRetry={loadSide} /></div>}

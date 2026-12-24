@@ -1,3 +1,5 @@
+import { loginAddress } from "./next-path";
+
 /** A refusal from the server. `field` and `step` say where the answer that needs fixing is. */
 export class RequestError extends Error {
   constructor(message: string, readonly status: number, readonly field?: string, readonly step?: string) {
@@ -51,7 +53,8 @@ export async function request<T = Record<string, unknown>>(
     clearTimeout(timer);
   }
   if (res.status === 401 && !url.startsWith("/api/auth/")) {
-    window.location.assign("/login");
+    // Back to the same page after signing in again. The server accepts only workspace addresses.
+    window.location.assign(loginAddress(window.location.pathname, Object.fromEntries(new URLSearchParams(window.location.search))));
   }
   if (!res.ok) throw new RequestError(data.error || "Something went wrong on our side. Try again shortly.", res.status, data.field, data.step);
   return data as T;

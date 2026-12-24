@@ -29,6 +29,13 @@ export function Button({ variant = "primary", busy = false, className = "", chil
   );
 }
 
+/** "Contact Sutra" inside a message becomes a link to the contact page. */
+export function withContactLink(message: string): React.ReactNode {
+  const [before, ...rest] = message.split("Contact Sutra");
+  if (rest.length === 0) return message;
+  return <>{before}<a href="/contact" className="underline underline-offset-4">Contact Sutra</a>{rest.join("Contact Sutra")}</>;
+}
+
 /** Form error that brings itself into view, since forms often scroll. */
 export function FormError({ message, className = "" }: { message: string; className?: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
@@ -36,7 +43,7 @@ export function FormError({ message, className = "" }: { message: string; classN
     if (message) ref.current?.scrollIntoView({ block: "nearest" });
   }, [message]);
   if (!message) return null;
-  return <p ref={ref} role="alert" className={`rounded-xl bg-rose-50 px-4 py-3 text-[15px] text-rose-700 ${className}`}>{message}</p>;
+  return <p ref={ref} role="alert" className={`rounded-xl bg-rose-50 px-4 py-3 text-[15px] text-rose-700 ${className}`}>{withContactLink(message)}</p>;
 }
 
 /** `close` removes the sheet's history entry first; `then` runs once that is done. */
@@ -318,7 +325,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           >
             {toast && (
               <span className="flex items-center gap-4">
-                {toast.text}
+                <span>{withContactLink(toast.text)}</span>
                 {toast.action && (
                   <button type="button" className="-my-1 min-h-[36px] shrink-0 rounded-lg px-2 font-semibold text-marigold-soft underline underline-offset-4" onClick={() => { const action = toast.action; dismiss(); action?.run(); }}>
                     {toast.action.label}
@@ -551,7 +558,7 @@ export function Switch({
     <label htmlFor={id} className="flex cursor-pointer items-start justify-between gap-4 py-3">
       <span>
         <span id={`${id}-l`} className="block text-sm font-semibold text-stone-900">{label}</span>
-        {description && <span id={`${id}-d`} className="mt-0.5 block text-sm text-stone-600">{description}</span>}
+        {description && <span id={`${id}-d`} className="mt-0.5 block text-sm text-stone-600">{withContactLink(description)}</span>}
       </span>
       <button
         id={id}
@@ -590,7 +597,7 @@ export function EmptyState({ title, children, action }: { title: string; childre
 export function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="card flex flex-col items-center gap-4 px-6 py-12 text-center">
-      <p className="max-w-md text-sm text-stone-700">{message}</p>
+      <p className="max-w-md text-sm text-stone-700">{withContactLink(message)}</p>
       <Button variant="secondary" onClick={onRetry}>Try again</Button>
     </div>
   );

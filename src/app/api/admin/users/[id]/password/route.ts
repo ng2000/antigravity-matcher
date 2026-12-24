@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { profilePhone } from "@/lib/support";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
   if (!target) return NextResponse.json({ error: "Account not found." }, { status: 404 });
   // An email or a date of birth does not prove who is asking; only a call to the stored number does.
   const member = target.role === "USER";
-  if (member && !target.candidate?.contactPhone?.trim()) {
+  if (member && !profilePhone(target.candidate?.contactPhone)) {
     return NextResponse.json({ error: "No phone on profile. Do not reset on these details alone." }, { status: 400 });
   }
   if (member && !parsed.data.confirmedByCall) {
@@ -44,6 +45,8 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       data: { passwordHash },
     }),
     prisma.session.deleteMany({ where: { userId: target.id } }),
+    // A reset link asked for earlier must not undo this.
+    prisma.passwordResetToken.deleteMany({ where: { userId: target.id } }),
   ]);
 
   await logAudit({
