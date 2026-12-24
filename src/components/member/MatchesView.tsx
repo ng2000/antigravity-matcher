@@ -298,7 +298,7 @@ export function MatchesView({
 
   return (
     <>
-      <PageTitle title={saved ? "Saved profiles" : "Matches"} action={!saved && <button type="button" onClick={onEditPreferences} className="link">Edit partner preferences</button>}>
+      <PageTitle title={saved ? "Saved profiles" : "Matches"} action={!saved && <button type="button" onClick={onEditPreferences} className="link">Partner preferences</button>}>
         {saved ? "Only you can see who you've saved." : undefined}
       </PageTitle>
 
@@ -424,8 +424,8 @@ export function MatchesView({
             <SelectField label="Diet" placeholder="Any" value={draft.diet} options={DIETS} onChange={(diet) => setDraft({ ...draft, diet })} />
             <SelectField label="Youngest age" placeholder="From your preferences" value={draft.minAge} options={AGES} onChange={(minAge) => setDraft({ ...draft, minAge, maxAge: draft.maxAge && minAge && Number(draft.maxAge) < Number(minAge) ? minAge : draft.maxAge })} />
             <SelectField label="Oldest age" placeholder="From your preferences" value={draft.maxAge} options={AGES} onChange={(maxAge) => setDraft({ ...draft, maxAge, minAge: draft.minAge && maxAge && Number(draft.minAge) > Number(maxAge) ? maxAge : draft.minAge })} />
-            <SelectField label="Shortest height" placeholder="Any" value={draft.minHeight} options={HEIGHTS} onChange={(minHeight) => setDraft({ ...draft, minHeight })} />
-            <SelectField label="Tallest height" placeholder="Any" value={draft.maxHeight} options={HEIGHTS} onChange={(maxHeight) => setDraft({ ...draft, maxHeight })} />
+            <SelectField label="Shortest height" placeholder="Any" value={draft.minHeight} options={HEIGHTS} onChange={(minHeight) => setDraft({ ...draft, minHeight, maxHeight: draft.maxHeight && minHeight && Number(draft.maxHeight) < Number(minHeight) ? minHeight : draft.maxHeight })} />
+            <SelectField label="Tallest height" placeholder="Any" value={draft.maxHeight} options={HEIGHTS} onChange={(maxHeight) => setDraft({ ...draft, maxHeight, minHeight: draft.minHeight && maxHeight && Number(draft.minHeight) > Number(maxHeight) ? maxHeight : draft.minHeight })} />
             <SelectField label="Education" placeholder="Any" value={draft.education} options={EDUCATIONS} onChange={(education) => setDraft({ ...draft, education })} />
             <SelectField label="Yearly income" placeholder="Any" value={draft.minIncome} options={INCOMES} onChange={(minIncome) => setDraft({ ...draft, minIncome })} />
             <SelectField label="Manglik" placeholder="Any" value={draft.manglik} options={MANGLIK_OPTIONS} onChange={(manglik) => setDraft({ ...draft, manglik })} />

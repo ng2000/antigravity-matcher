@@ -8,6 +8,7 @@ import { firstName, voice } from "@/lib/voice";
 import { AppShell, ToastProvider } from "../AppShell";
 import { Photo, type PhotoReference } from "../PhotoGallery";
 import { Button, Sheet, useTab, useToast, type SheetHandle } from "../ui";
+import { afterSheets } from "../ui/sheet-stack";
 import { nextStepFor, stored, useNudges, type Opens } from "./Checklist";
 import { DetailsCheck } from "./DetailsCheck";
 import { ChatsView } from "./ChatsView";
@@ -100,6 +101,23 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     return () => clearInterval(timer);
   }, [refresh]);
 
+  // Partner preferences is a screen, not a tab: it lights the tab it was opened from and returns there.
+  const [prefFrom, setPrefFrom] = useState<(typeof TABS)[number]>("matches");
+  const leaveGuard = useRef<((leave: () => void) => void) | null>(null);
+  /** Changes the address and lets useTab re-read it. */
+  const move = (to: (typeof TABS)[number], how: "pushState" | "replaceState", state: unknown = null) =>
+    afterSheets(() => {
+      window.history[how](state, "", to === "matches" ? window.location.pathname : `${window.location.pathname}?tab=${to}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      window.scrollTo(0, 0);
+    });
+  const openPreferences = () => move("preferences", "pushState", { from: tab });
+  useEffect(() => {
+    if (tab !== "preferences") return;
+    const from = (window.history.state as { from?: (typeof TABS)[number] } | null)?.from;
+    setPrefFrom(from && TABS.includes(from) ? from : "matches");
+  }, [tab]);
+
   const message = (id: string) => {
     setMatch(null);
     setChatId(id);
@@ -122,13 +140,20 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     { key: "you", label: "You", icon: UserRound, dot: checkWaiting || (photoCount === 0 && !nudges.closed("photo")) },
   ] as const;
 
-  const shared = { onEditPreferences: () => go("preferences"), onBrowse: () => go("matches"), onMessage: message, onMatched: setMatch, onChanged: refresh, hidden: profile.profileStatus !== "ACTIVE" };
+  const shared = { onEditPreferences: openPreferences, onBrowse: () => go("matches"), onMessage: message, onMatched: setMatch, onChanged: refresh, hidden: profile.profileStatus !== "ACTIVE" };
   return (
     <ViewerContext.Provider value={{ profile, openBirth: () => openOnYou("birth") }}>
     <AppShell<(typeof TABS)[number]>
       nav={nav}
-      active={tab === "preferences" ? "matches" : tab}
-      onNavigate={(key) => { if (key === "chats") setChatId(null); go(key); }}
+      active={tab === "preferences" ? prefFrom : tab}
+      onNavigate={(key) => {
+        if (key === "chats") setChatId(null);
+        // Replaces the preferences entry, so Back does not reopen the form.
+        if (tab === "preferences") {
+          if (leaveGuard.current) leaveGuard.current(() => move(key, "replaceState"));
+          else move(key, "replaceState");
+        } else go(key);
+      }}
       userName={profile.fullName}
       context={profile.profileCode}
       immersive={tab === "chats" && chatId !== null}
@@ -137,8 +162,8 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
       {tab === "saved" && <MatchesView key="saved" saved {...shared} />}
       {tab === "interests" && <InterestsView onMessage={message} onMatched={setMatch} onChanged={refresh} onBrowse={() => go("matches")} />}
       {tab === "chats" && <ChatsView myId={profile.id} activeId={chatId} onOpen={setChatId} onChanged={refresh} onBrowse={() => go("matches")} />}
-      {tab === "preferences" && <PreferencesView preference={preference} myGender={profile.gender} onSaved={(p) => { setPreference(p); go("matches"); }} onBack={() => window.history.back()} />}
-      {tab === "you" && <YouView profile={profile} email={email} onProfile={setProfile} onPreferences={() => go("preferences")} checkWaiting={checkWaiting} onCheck={onCheck} open={youOpen} onOpened={() => setYouOpen(null)} />}
+      {tab === "preferences" && <PreferencesView preference={preference} me={profile} onSaved={setPreference} onBack={() => move(prefFrom, "replaceState")} guard={leaveGuard} />}
+      {tab === "you" && <YouView profile={profile} email={email} onProfile={setProfile} onPreferences={openPreferences} checkWaiting={checkWaiting} onCheck={onCheck} open={youOpen} onOpened={() => setYouOpen(null)} />}
       {match && <MatchMoment me={profile} person={match} onMessage={() => message(match.id)} onClose={() => setMatch(null)} onAddPhone={() => openOnYou("contact")} />}
     </AppShell>
     </ViewerContext.Provider>
