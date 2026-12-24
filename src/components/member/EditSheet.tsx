@@ -6,6 +6,7 @@ import { aboutDraft } from "@/lib/profile-tiers";
 import { voice } from "@/lib/voice";
 import { Button, FormError, Sheet, SheetCancel, useToast } from "../ui";
 import { focusFirstError } from "./BirthDetails";
+import { savedMessage } from "./Checklist";
 import { draftPayload, profileDraft, requiredFor, SECTIONS, SectionFields, sectionTitle, tierOf, validateDraft, type Errors, type FieldKey, type SectionKey } from "./ProfileFields";
 import type { MyProfile } from "./types";
 
@@ -51,7 +52,7 @@ export function EditSheet({ section, profile, onSaved, onClose, fields, startDra
       // The account carries the profile's name only when the member made it for themselves.
       const holder = saved.managedByLabel === "Self" ? saved.fullName : draft.accountName.trim();
       onSaved({ ...saved, horoscope, ...(holder ? { accountName: holder } : {}) });
-      toast("Saved.");
+      toast(savedMessage(profile, saved));
       onClose();
     } catch (err) {
       setRefused({ message: messageOf(err), field: err instanceof RequestError ? err.field : undefined });

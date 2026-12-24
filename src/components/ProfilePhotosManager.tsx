@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ArrowRight, ArrowLeft, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
 import { messageOf, request } from "@/lib/client";
 import { PhotoGallery, PhotoReference } from "./PhotoGallery";
@@ -42,7 +42,13 @@ export function ProfilePhotosManager({
   onState,
   onBlur,
   questionError,
+  onPhotos,
+  ref,
 }: {
+  /** The list as it now stands, once loaded. */
+  onPhotos?: (photos: PhotoReference[]) => void;
+  /** Opens the photo picker from elsewhere on the page. */
+  ref?: React.Ref<{ pick: () => void }>;
   name: string;
   tone?: string;
   candidateId?: string;
@@ -71,6 +77,19 @@ export function ProfilePhotosManager({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const section = useRef<HTMLElement>(null);
+  useImperativeHandle(ref, () => ({
+    pick() {
+      section.current?.scrollIntoView({ block: "start" });
+      inputRef.current?.click();
+    },
+  }));
+  const loaded = useRef(false);
+  const report = useRef(onPhotos);
+  report.current = onPhotos;
+  useEffect(() => {
+    if (loaded.current) report.current?.(photos);
+  }, [photos]);
 
   const loadPhotos = useCallback(async () => {
     setIsLoading(true);
@@ -80,6 +99,7 @@ export function ProfilePhotosManager({
       const response = await fetch(`/api/profile/photos${query}`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not load your photos.");
+      loaded.current = true;
       setPhotos(data.photos ?? []);
       setMaxPhotos(data.maxPhotos ?? 6);
     } catch (loadError) {
@@ -272,7 +292,7 @@ export function ProfilePhotosManager({
   );
 
   return (
-    <section className={step ? "space-y-4" : "card space-y-4 p-5"} aria-labelledby={step ? undefined : "profile-photos-heading"} aria-label={step ? "Photos" : undefined}>
+    <section ref={section} className={step ? "space-y-4" : "card scroll-mt-20 space-y-4 p-5"} aria-labelledby={step ? undefined : "profile-photos-heading"} aria-label={step ? "Photos" : undefined}>
       {step && input}
       {!step && (
       <div className="flex flex-wrap items-start justify-between gap-3">

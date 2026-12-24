@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { canManageCandidatePhotos } from "@/lib/candidate-photo-access";
+import { refreshCompletionScore } from "@/lib/completion";
 
 export const runtime = "nodejs";
 
@@ -156,6 +157,8 @@ export async function POST(request: Request) {
       });
       return { photo, askVisibility: count > 0 };
     });
+    // The photo is saved whatever happens here; the dashboard corrects a missed score on its next load.
+    await refreshCompletionScore(candidateId).catch((error) => console.error("Could not update the completion score.", error));
 
     await logAudit({
       actorUserId: user.id,

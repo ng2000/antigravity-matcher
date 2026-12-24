@@ -34,7 +34,10 @@ export function ChoiceGroup({
   size = "chip",
   className,
   selectOnMove = true,
+  hideLabel = false,
 }: {
+  /** The label is read out but not drawn, when the text above already says it. */
+  hideLabel?: boolean;
   label: string;
   hint?: string;
   error?: string;
@@ -51,7 +54,7 @@ export function ChoiceGroup({
   const roving = useRovingFocus(items.length, items.findIndex((o) => o.value === value), selectOnMove ? (index) => onChange(items[index].value) : undefined);
   return (
     <div className={className}>
-      <p id={id} className="label">{label}</p>
+      <p id={id} className={hideLabel ? "sr-only" : "label"}>{label}</p>
       <div role="radiogroup" aria-labelledby={id} {...aria} className={size === "card" ? "grid gap-2" : "flex flex-wrap gap-2"}>
         {items.map((o, index) => {
           const on = o.value === value;

@@ -1,7 +1,7 @@
 "use client";
 
 import { Bookmark, Layers, LayoutGrid, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, COMMUNITIES, DIETS, EDUCATIONS, MANGLIK_OPTIONS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
 import { activeLabel, formatHeightShort } from "@/lib/matching";
@@ -9,6 +9,7 @@ import { shownCommunity } from "@/lib/profile-tiers";
 import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { Button, EmptyState, ErrorState, SelectField, Sheet, Switch, useToast } from "../ui";
+import { NextStepCard, type NextStep } from "./Checklist";
 import { InterestButton, ProfileSheet, type ProfileActions } from "./ProfileSheet";
 import { HEIGHTS } from "./ProfileFields";
 import { SwipeDeck } from "./SwipeDeck";
@@ -95,7 +96,12 @@ export function MatchesView({
   onChanged,
   strip,
   onCloseStrip,
+  next = null,
+  onInterestSent,
 }: {
+  /** The one card for what to do next. */
+  next?: NextStep | null;
+  onInterestSent?: (c: Candidate) => void;
   /** First session only: what the starting preference shows. */
   strip?: Started | null;
   onCloseStrip?: () => void;
@@ -210,6 +216,7 @@ export function MatchesView({
           onMatched({ ...c, interest: link });
         } else {
           toast(`Interest sent to ${c.fullName}.`);
+          onInterestSent?.(c);
         }
         onChanged();
       }),
@@ -270,6 +277,25 @@ export function MatchesView({
     if (deckNeedsMore && nextPage) void load(nextPage);
   }, [deckNeedsMore, nextPage, load]);
 
+  // In the swipe view the card is one line, and is left out when it would leave the profile card
+  // under 300 px of the screen, whatever else (the first-session strip included) is above it.
+  const slot = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(true);
+  const measure = useCallback(() => {
+    if (!results.current) return;
+    const used = slot.current?.offsetHeight ? slot.current.offsetHeight + 16 : 0;
+    const top = results.current.getBoundingClientRect().top + window.scrollY - used;
+    const bottomBar = window.matchMedia("(min-width: 1024px)").matches ? 0 : 60;
+    // The line itself with its margin, then the buttons under the profile card.
+    setRoom(window.innerHeight - top - 72 - 76 - bottomBar >= 300);
+  }, []);
+  useLayoutEffect(measure);
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+
   return (
     <>
       <PageTitle title={saved ? "Saved profiles" : "Matches"} action={!saved && <button type="button" onClick={onEditPreferences} className="link">Edit partner preferences</button>}>
@@ -285,6 +311,12 @@ export function MatchesView({
           <button type="button" onClick={onCloseStrip} className="icon-btn shrink-0" aria-label="Hide this note">
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
+        </div>
+      )}
+
+      {next && !saved && (!deck || room) && (
+        <div ref={slot} className="mb-4">
+          <NextStepCard step={next} line={deck} />
         </div>
       )}
 
@@ -335,6 +367,7 @@ export function MatchesView({
         </div>
       )}
 
+      <div ref={results}>
       {state === "loading" && items.length === 0 ? (
         <div role="status" aria-label="Loading profiles" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => <div key={i} className="card aspect-[4/6] animate-pulse bg-stone-200/60" />)}
@@ -367,6 +400,7 @@ export function MatchesView({
           )}
         </>
       )}
+      </div>
 
       {open && <ProfileSheet c={open} actions={actions} onClose={() => setOpenId(null)} />}
 

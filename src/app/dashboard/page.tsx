@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { MemberApp } from "@/components/member/MemberApp";
 import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
+import { computeCompletionScore } from "@/lib/matching";
 import { prisma } from "@/lib/prisma";
 import { horoscopeView } from "@/lib/horoscope-fill";
 import { withoutCoordinates } from "@/lib/privacy";
@@ -24,6 +25,22 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   });
   // Worked out without any outside lookup, so the horoscope can be drawn before the first save.
   const horoscope = await horoscopeView(candidate);
+  // Two stored values are corrected when the code now works them out differently: the score (rows
+  // from before the checklist hold the old formula, and ranking reads the column), and rashi,
+  // nakshatra and manglik once the birth question is answered, so no typed value stays. When the
+  // place cannot be resolved without the outside lookup, the object carries the stored values.
+  const corrected: { completionScore?: number; rashi?: string | null; nakshatra?: string | null; manglik?: string | null } = {};
+  const completionScore = computeCompletionScore(candidate, photos.length);
+  if (completionScore !== candidate.completionScore) corrected.completionScore = completionScore;
+  if (candidate.birthTimeStatus) {
+    for (const key of ["rashi", "nakshatra", "manglik"] as const) {
+      if ((horoscope[key] ?? null) !== (candidate[key] ?? null)) corrected[key] = horoscope[key] ?? null;
+    }
+  }
+  if (Object.keys(corrected).length > 0) {
+    await prisma.candidateProfile.update({ where: { id: candidate.id }, data: corrected });
+    Object.assign(candidate, corrected);
+  }
   // First run opens the step in the address, unless it is ahead of the first answer still missing.
   const asked = (await searchParams).step;
   const gap = missingForLive(candidate)[0]?.step;

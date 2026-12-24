@@ -1,16 +1,21 @@
 "use client";
 
-import { Ban, Bookmark, Building2, Check, FileText, Flag, Heart, Mail, MessageCircle, Minus, Phone, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { Ban, Bookmark, Building2, Check, FileText, Flag, Heart, Mail, MessageCircle, Minus, Phone, ShieldCheck, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CREATED_BY_LABEL } from "@/lib/constants";
 import { safeJsonArray } from "@/lib/matching";
 import { formatPhone } from "@/lib/phone";
-import { factRows } from "@/lib/profile-tiers";
+import { factRows, gunaPrompt } from "@/lib/profile-tiers";
+import { firstName } from "@/lib/voice";
 import { BiodataModal } from "../BiodataModal";
 import { PhotoCarousel } from "../PhotoGallery";
-import { Button, Field, FormError, Sheet, useToast } from "../ui";
-import type { Candidate } from "./types";
+import { Button, Field, FormError, Sheet, useToast, type SheetHandle } from "../ui";
+import { stored } from "./Checklist";
+import type { Candidate, MyProfile } from "./types";
+
+/** The member who is looking. Only the member workspace provides it, so bureaus see no prompt. */
+export const ViewerContext = createContext<{ profile: MyProfile; openBirth: () => void } | null>(null);
 
 export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
@@ -374,6 +379,40 @@ export function ProfileBody({
   );
 }
 
+/** Why there is no guna milan on a profile that shares its horoscope, and what would bring one. */
+function GunaPrompt({ profile, c, open }: { profile: MyProfile; c: Candidate; open: () => void }) {
+  const kind = c.guna ? null : gunaPrompt(profile, c);
+  const key = `sutra:birthStar:${profile.id}`;
+  // The question about the birth star is put once on this device, on whichever profile comes first.
+  const [asked] = useState(() => Boolean(stored(key)));
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    if (kind === "star") window.localStorage.setItem(key, "1");
+  }, [kind, key]);
+  const name = firstName(c.fullName);
+  if (!kind) return null;
+  if (kind === "star") {
+    if (asked || closed) return null;
+    return (
+      <section className="flex items-start gap-2 rounded-2xl bg-brand-100 py-2 pl-4 pr-1 text-[15px]">
+        <div className="min-w-0 flex-1 py-1">
+          <p>Guna milan needs your nakshatra.</p>
+          <button type="button" className="link min-h-[44px]" onClick={open}>Do you know the birth star?</button>
+        </div>
+        <button type="button" className="icon-btn shrink-0" aria-label="Hide this note" onClick={() => setClosed(true)}>
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </section>
+    );
+  }
+  return (
+    <section className="space-y-3 rounded-2xl bg-brand-100 p-4 text-[15px]">
+      <p>{kind === "share" ? `Share your horoscope to see guna milan with ${name}.` : `Add your birth time and share your horoscope to see guna milan with ${name}.`}</p>
+      <Button onClick={open}>{kind === "share" ? "Share it" : "Add birth details"}</Button>
+    </section>
+  );
+}
+
 export function ProfileSheet({
   c,
   actions,
@@ -390,9 +429,12 @@ export function ProfileSheet({
 }) {
   const [dialog, setDialog] = useState<"report" | "block" | "biodata" | null>(null);
   const matched = c.interest?.status === "ACCEPTED";
+  const viewer = useContext(ViewerContext);
+  const sheet = useRef<SheetHandle>(null);
   const locked = c.blurPhotos && !matched && !(bureauName && c.contactUnlocked);
   return (
     <Sheet
+      ref={sheet}
       title={c.profileCode}
       size="lg"
       onClose={onClose}
@@ -409,6 +451,7 @@ export function ProfileSheet({
       }
     >
       <ProfileBody c={c} matched={matched} locked={locked} bureauName={bureauName}>
+          {viewer && <GunaPrompt key={c.id} profile={viewer.profile} c={c} open={() => sheet.current?.close(viewer.openBirth)} />}
           <div className="flex flex-wrap gap-1 border-t border-stone-200 pt-4">
             <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata</Button>
             {actions && (

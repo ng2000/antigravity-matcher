@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { canManageCandidatePhotos } from "@/lib/candidate-photo-access";
+import { refreshCompletionScore } from "@/lib/completion";
 
 export const runtime = "nodejs";
 
@@ -99,6 +100,7 @@ export async function DELETE(
       })
     ),
   ]);
+  await refreshCompletionScore(photo.candidateId).catch((error) => console.error("Could not update the completion score.", error));
 
   await logAudit({
     actorUserId: user.id,

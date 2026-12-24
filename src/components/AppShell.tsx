@@ -11,6 +11,8 @@ export interface NavItem<T extends string> {
   label: string;
   icon: LucideIcon;
   badge?: number;
+  /** Something here is waiting, with no number to show. */
+  dot?: boolean;
 }
 
 export function useSignOut() {
@@ -32,6 +34,10 @@ function Badge({ count, className = "" }: { count?: number; className?: string }
       <span className="sr-only"> new</span>
     </span>
   );
+}
+
+function Dot({ className = "" }: { className?: string }) {
+  return <span data-dot aria-hidden="true" className={`h-2.5 w-2.5 rounded-full bg-marigold ${className}`} />;
 }
 
 /** Sidebar on desktop, bottom bar on phones. Shared by the member, bureau and admin workspaces. */
@@ -63,7 +69,7 @@ export function AppShell<T extends string>({
       <aside className="on-plum no-print fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-plum px-4 py-6 text-white lg:flex">
         <div className="px-2"><Logo light /></div>
         <nav aria-label="Main" className="mt-9 space-y-1">
-          {nav.map(({ key, label, icon: Icon, badge }) => (
+          {nav.map(({ key, label, icon: Icon, badge, dot }) => (
             <button
               key={key}
               type="button"
@@ -76,6 +82,7 @@ export function AppShell<T extends string>({
               <Icon className={`h-5 w-5 ${active === key ? "text-marigold" : ""}`} aria-hidden="true" />
               <span className="flex-1">{label}</span>
               <Badge count={badge} />
+              {dot && <Dot />}
             </button>
           ))}
         </nav>
@@ -103,7 +110,7 @@ export function AppShell<T extends string>({
         aria-label="Main"
         className={`no-print fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden ${immersive ? "hidden" : "flex"}`}
       >
-        {nav.map(({ key, label, icon: Icon, badge }) => (
+        {nav.map(({ key, label, icon: Icon, badge, dot }) => (
           <button
             key={key}
             type="button"
@@ -116,6 +123,7 @@ export function AppShell<T extends string>({
             <span className={`relative rounded-full px-4 py-0.5 ${active === key ? "bg-brand-100" : ""}`}>
               <Icon className="h-5 w-5" aria-hidden="true" />
               <Badge count={badge} className="absolute -right-1 -top-1.5" />
+              {dot && <Dot className="absolute right-2 top-0" />}
             </span>
             <span className="max-w-full truncate px-0.5">{label}</span>
           </button>

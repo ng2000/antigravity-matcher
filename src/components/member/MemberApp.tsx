@@ -3,16 +3,19 @@
 import { Bookmark, Heart, MessageCircle, Sparkles, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "@/lib/client";
-import type { FirstRunStep } from "@/lib/profile-tiers";
-import { voice } from "@/lib/voice";
+import { checklist, type FirstRunStep } from "@/lib/profile-tiers";
+import { firstName, voice } from "@/lib/voice";
 import { AppShell, ToastProvider } from "../AppShell";
 import { Photo, type PhotoReference } from "../PhotoGallery";
-import { Sheet, useTab, useToast } from "../ui";
+import { Button, Sheet, useTab, useToast, type SheetHandle } from "../ui";
+import { nextStepFor, stored, useNudges, type Opens } from "./Checklist";
+import { DetailsCheck } from "./DetailsCheck";
 import { ChatsView } from "./ChatsView";
 import { InterestsView } from "./InterestsView";
 import { MatchesView } from "./MatchesView";
 import { Onboarding } from "./Onboarding";
 import { PreferencesView } from "./PreferencesView";
+import { ViewerContext } from "./ProfileSheet";
 import { YouView } from "./YouView";
 import type { MyProfile, Preference, Started } from "./types";
 
@@ -25,7 +28,8 @@ interface Person {
   managedByBureau?: unknown;
 }
 
-function MatchMoment({ me, person, onMessage, onClose }: { me: MyProfile; person: Person; onMessage: () => void; onClose: () => void }) {
+function MatchMoment({ me, person, onMessage, onClose, onAddPhone }: { me: MyProfile; person: Person; onMessage: () => void; onClose: () => void; onAddPhone: () => void }) {
+  const sheet = useRef<SheetHandle>(null);
   const canChat = !person.managedByBureau;
   // Photos may have been added since the page loaded.
   const [myPhotos, setMyPhotos] = useState(me.photos);
@@ -33,7 +37,7 @@ function MatchMoment({ me, person, onMessage, onClose }: { me: MyProfile; person
     request<{ photos: PhotoReference[] }>("/api/profile/photos").then((d) => setMyPhotos(d.photos)).catch(() => {});
   }, []);
   return (
-    <Sheet title="It's a match" hideHeader size="sm" onClose={onClose}>
+    <Sheet ref={sheet} title="It's a match" hideHeader size="sm" onClose={onClose}>
       <div className="on-plum bg-plum px-6 pb-8 pt-10 text-center text-white">
         <div className="relative mx-auto h-36 w-72 max-w-full">
           <svg viewBox="0 0 288 144" className="absolute inset-0 h-full w-full" aria-hidden="true">
@@ -44,6 +48,12 @@ function MatchMoment({ me, person, onMessage, onClose }: { me: MyProfile; person
         </div>
         <p className="mt-4 font-serif text-3xl">You both said yes</p>
         <p className="mx-auto mt-2 max-w-xs text-white/85">{canChat ? `You and ${person.fullName} can now message each other and see contact details.` : `${person.fullName}'s contact details are now under Interests, in Matched.`}</p>
+        {!me.contactPhone && (
+          <div className="mt-4 rounded-xl bg-white/10 px-4 py-3 text-sm">
+            <p>Add a phone number so {firstName(person.fullName)}&apos;s family can call. Only your matches see it.</p>
+            <Button variant="secondary" className="mt-2" onClick={() => sheet.current?.close(onAddPhone)}>Add phone number</Button>
+          </div>
+        )}
         <div className="mt-6 flex flex-col gap-2">
           <button type="button" onClick={canChat ? onMessage : onClose} className="min-h-[46px] rounded-xl bg-marigold px-5 font-semibold text-plum-deep hover:bg-marigold-soft">{canChat ? `Message ${person.fullName.split(" ")[0]}` : "Done"}</button>
           {canChat && <button type="button" onClick={onClose} className="min-h-[42px] rounded-xl font-medium text-white/85 hover:text-white">Keep browsing</button>}
@@ -53,7 +63,7 @@ function MatchMoment({ me, person, onMessage, onClose }: { me: MyProfile; person
   );
 }
 
-function Workspace({ profile, setProfile, initialPreference, email, started }: { profile: MyProfile; setProfile: (p: MyProfile) => void; initialPreference: Preference | null; email: string; started: Started | null }) {
+function Workspace({ profile, setProfile, initialPreference, email, started, checkWaiting, onCheck }: { profile: MyProfile; setProfile: (p: Partial<MyProfile>) => void; initialPreference: Preference | null; email: string; started: Started | null; checkWaiting: boolean; onCheck: () => void }) {
   const [tab, go] = useTab(TABS, "matches");
   const [preference, setPreference] = useState(initialPreference);
   const [chatId, setChatId] = useState<string | null>(null);
@@ -95,16 +105,26 @@ function Workspace({ profile, setProfile, initialPreference, email, started }: {
     setChatId(id);
     go("chats");
   };
+  // What another screen asked You to open.
+  const [youOpen, setYouOpen] = useState<Opens | null>(null);
+  const openOnYou = (what: Opens) => {
+    setYouOpen(what);
+    go("you");
+  };
+  const nudges = useNudges(profile.id);
+  const photoCount = profile.photos?.length ?? 0;
+  const next = nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck, onOpen: openOnYou });
   const nav = [
     { key: "matches", label: "Matches", icon: Sparkles },
     { key: "interests", label: "Interests", icon: Heart, badge: counts.pendingInterests },
     { key: "chats", label: "Chats", icon: MessageCircle, badge: counts.unreadMessages },
     { key: "saved", label: "Saved", icon: Bookmark },
-    { key: "you", label: "You", icon: UserRound },
+    { key: "you", label: "You", icon: UserRound, dot: checkWaiting || (photoCount === 0 && !nudges.closed("photo")) },
   ] as const;
 
   const shared = { onEditPreferences: () => go("preferences"), onBrowse: () => go("matches"), onMessage: message, onMatched: setMatch, onChanged: refresh, hidden: profile.profileStatus !== "ACTIVE" };
   return (
+    <ViewerContext.Provider value={{ profile, openBirth: () => openOnYou("birth") }}>
     <AppShell<(typeof TABS)[number]>
       nav={nav}
       active={tab === "preferences" ? "matches" : tab}
@@ -113,14 +133,15 @@ function Workspace({ profile, setProfile, initialPreference, email, started }: {
       context={profile.profileCode}
       immersive={tab === "chats" && chatId !== null}
     >
-      {tab === "matches" && <MatchesView key="matches" strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />}
+      {tab === "matches" && <MatchesView key="matches" next={next} onInterestSent={(c) => { if (photoCount === 0) nudges.interestSent(firstName(c.fullName)); }} strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />}
       {tab === "saved" && <MatchesView key="saved" saved {...shared} />}
       {tab === "interests" && <InterestsView onMessage={message} onMatched={setMatch} onChanged={refresh} onBrowse={() => go("matches")} />}
       {tab === "chats" && <ChatsView myId={profile.id} activeId={chatId} onOpen={setChatId} onChanged={refresh} onBrowse={() => go("matches")} />}
       {tab === "preferences" && <PreferencesView preference={preference} myGender={profile.gender} onSaved={(p) => { setPreference(p); go("matches"); }} onBack={() => window.history.back()} />}
-      {tab === "you" && <YouView profile={profile} email={email} onProfile={setProfile} onPreferences={() => go("preferences")} />}
-      {match && <MatchMoment me={profile} person={match} onMessage={() => message(match.id)} onClose={() => setMatch(null)} />}
+      {tab === "you" && <YouView profile={profile} email={email} onProfile={setProfile} onPreferences={() => go("preferences")} checkWaiting={checkWaiting} onCheck={onCheck} open={youOpen} onOpened={() => setYouOpen(null)} />}
+      {match && <MatchMoment me={profile} person={match} onMessage={() => message(match.id)} onClose={() => setMatch(null)} onAddPhone={() => openOnYou("contact")} />}
     </AppShell>
+    </ViewerContext.Provider>
   );
 }
 
@@ -130,11 +151,34 @@ export function MemberApp({ initialProfile, initialPreference, email: initialEma
   const [email, setEmail] = useState(initialEmail);
   const [started, setStarted] = useState<Started | null>(null);
   // API responses don't include photos, so keep the ones already known.
-  const update = useCallback((next: MyProfile) => setProfile((p) => ({ ...p, ...next, photos: next.photos ?? p.photos })), []);
+  const update = useCallback((next: Partial<MyProfile>) => setProfile((p) => ({ ...p, ...next, photos: next.photos ?? p.photos })), []);
+  // Members from before the check existed see it before the tabs, once in a session until they confirm.
+  const waiting = Boolean(profile.onboardedAt) && !profile.detailsConfirmedAt;
+  const laterKey = `sutra:checkLater:${profile.id}`;
+  /** Null until the browser has been asked whether "Remind me later" was tapped. */
+  const [later, setLater] = useState<boolean | null>(null);
+  // Stays on for the result screen, after the profile itself counts as confirmed.
+  const [finishing, setFinishing] = useState(false);
+  useEffect(() => setLater(Boolean(stored(laterKey, "session"))), [laterKey]);
+  const checking = finishing || (waiting && later === false);
   return (
     <ToastProvider>
-      {profile.onboardedAt ? (
-        <Workspace profile={profile} setProfile={update} initialPreference={preference} email={email} started={started} />
+      {waiting && later === null ? null : checking ? (
+        <DetailsCheck
+          profile={profile}
+          onStart={() => setFinishing(true)}
+          onLater={() => {
+            window.sessionStorage.setItem(laterKey, "1");
+            setLater(true);
+          }}
+          onDone={(next) => {
+            update(next);
+            setFinishing(false);
+            window.scrollTo(0, 0);
+          }}
+        />
+      ) : profile.onboardedAt ? (
+        <Workspace profile={profile} setProfile={update} initialPreference={preference} email={email} started={started} checkWaiting={waiting} onCheck={() => setLater(false)} />
       ) : (
         <Onboarding
           profile={profile}
@@ -145,6 +189,8 @@ export function MemberApp({ initialProfile, initialPreference, email: initialEma
           onDone={(next, nextPreference, nextStarted) => {
             setPreference(nextPreference);
             setStarted(nextStarted);
+            // The next-step card starts from the second session.
+            window.sessionStorage.setItem(`sutra:firstSession:${profile.id}`, "1");
             update(next);
           }}
         />

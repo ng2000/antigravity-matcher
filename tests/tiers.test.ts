@@ -11,7 +11,7 @@ import {
 } from "../src/lib/constants";
 import { computeCompletionScore, formatHeight, formatHeightShort } from "../src/lib/matching";
 import {
-  aboutDraft, checklist, communityRule, factRows, firstRunStep, LIVE_REQUIREMENTS, lostRequirement, missingForLive, savedCleanUps, newProfileFacts, oldDefaultKeys, sharesHoroscope,
+  aboutDraft, checklist, communityRule, factRows, firstRunStep, gunaPrompt, LIVE_REQUIREMENTS, lostRequirement, missingForLive, savedCleanUps, newProfileFacts, oldDefaultKeys, sharesHoroscope,
   shownCommunity, stepNumber, stepsLeft, unconfirmedDefaults, withoutUnconfirmedDefaults, type TierProfile,
 } from "../src/lib/profile-tiers";
 import { firstName, voice } from "../src/lib/voice";
@@ -540,4 +540,19 @@ test("birth time: the boxes, the parts of the day and what a matched viewer read
   // Who is asked "Does your family use horoscopes for marriage?" first.
   assert.deepEqual(RELIGIONS.filter(usesHoroscopeGate), ["Muslim", "Christian", "Parsi", "Jewish", "Other", "No religion"]);
   assert.equal(usesHoroscopeGate(""), false);
+});
+
+test("gunaPrompt(): what a viewer with no guna milan is asked", () => {
+  const other: TierProfile = { rashi: "Mesha (Aries)", nakshatra: "Ashwini" };
+  const own = { rashi: "Mesha (Aries)", nakshatra: "Ashwini" };
+  assert.equal(gunaPrompt({ birthTimeStatus: "NOT_USED" }, other), null);
+  assert.equal(gunaPrompt({ birthTimeStatus: "EXACT", ...own, shareHoroscope: false }, other), "share");
+  assert.equal(gunaPrompt({ birthTimeStatus: "EXACT", ...own, shareHoroscope: true }, other), null);
+  assert.equal(gunaPrompt({ birthTimeStatus: "UNKNOWN" }, other), "star");
+  assert.equal(gunaPrompt({ birthTimeStatus: "ROUGH", rashi: "Mesha (Aries)" }, other), "star");
+  assert.equal(gunaPrompt({ birthTimeStatus: null }, other), "add");
+  // Values typed before the birth question was answered are not the member's calculated ones.
+  assert.equal(gunaPrompt({ birthTimeStatus: null, ...own, shareHoroscope: true }, other), "add");
+  // Nothing the viewer does would bring a score when the other side's own values are missing.
+  assert.equal(gunaPrompt({ birthTimeStatus: null }, { rashi: "Mesha (Aries)", nakshatra: null }), null);
 });

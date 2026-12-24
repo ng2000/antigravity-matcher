@@ -398,6 +398,21 @@ export function sharesHoroscope(profile: TierProfile): boolean {
   return Boolean(profile.shareHoroscope) && isBirthStatus(profile.birthTimeStatus) && profile.birthTimeStatus !== "NOT_USED";
 }
 
+/**
+ * What a profile that shares its horoscope asks of a viewer who sees no guna milan (spec 8.2).
+ * "share": the viewer has rashi and nakshatra and keeps them private. "star": the time is not
+ * known, or a rough time was left unsettled. "add": anyone else. Null: say nothing, because the
+ * viewer does not use horoscopes, or because nothing they do would bring a score.
+ */
+export function gunaPrompt(viewer: TierProfile, other: TierProfile): "share" | "star" | "add" | null {
+  if (!other.rashi || !other.nakshatra) return null;
+  const status = viewer.birthTimeStatus;
+  if (status === "NOT_USED") return null;
+  if (isBirthStatus(status) && viewer.rashi && viewer.nakshatra) return viewer.shareHoroscope ? null : "share";
+  if (status === "UNKNOWN" || status === "ROUGH") return "star";
+  return "add";
+}
+
 // ───────────────────────────── The checklist and its score ─────────────────────────────
 
 /** The about text counts as done from this many characters. It is never required. */
