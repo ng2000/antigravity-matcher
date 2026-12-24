@@ -138,23 +138,26 @@ export function InterestButton({ c, actions, className = "" }: { c: Candidate; a
   );
 }
 
-export function ProfileSheet({
+/**
+ * Photos and every section of a profile, as one reader sees it. The full profile and the member's
+ * preview of their own both draw it, so the preview cannot differ from what others get.
+ */
+export function ProfileBody({
   c,
-  actions,
-  onClose,
-  preview = false,
-  footer,
+  matched,
+  locked,
   bureauName,
+  children,
 }: {
   c: Candidate;
-  actions?: ProfileActions;
-  onClose: () => void;
-  preview?: boolean;
-  /** Replaces the member actions, e.g. in the bureau workspace. */
-  footer?: React.ReactNode;
+  /** Both have accepted: what arrives after a match is no longer promised. */
+  matched: boolean;
+  /** Show the blurred copies. */
+  locked: boolean;
   bureauName?: string;
+  /** The actions under the last section. */
+  children?: React.ReactNode;
 }) {
-  const [dialog, setDialog] = useState<"report" | "block" | "biodata" | null>(null);
   const hobbies = safeJsonArray(c.hobbies);
   const about = c.about.trim();
   // Facts with no answer, and "Prefer not to say", are left out, and so is a group with nothing in it.
@@ -162,11 +165,134 @@ export function ProfileSheet({
   const horoscope = facts.find((group) => group.key === "horoscope");
   const createdBy = CREATED_BY_LABEL[c.managedByLabel];
   const met = c.criteria.filter((x) => x.met).length;
-  const locked = c.blurPhotos && c.interest?.status !== "ACCEPTED" && !preview && !(bureauName && c.contactUnlocked);
   const heading = "mb-3 text-lg font-semibold";
   return (
+    <div className="sm:grid sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[62dvh] w-full sm:sticky sm:top-0 sm:max-h-none" />
+      <div className="space-y-7 p-5 sm:p-6">
+        <div>
+          <h3 className="font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
+          {(c.profession || c.city) && <p className="mt-1 text-stone-600">{[c.profession, c.city].filter(Boolean).join(", ")}</p>}
+          <div className="mt-3 flex flex-wrap gap-2 text-sm">
+            {c.verificationStatus === "VERIFIED" && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-700"><ShieldCheck className="h-4 w-4" aria-hidden="true" /> Reviewed by Sutra</span>
+            )}
+            {c.managedByBureau ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 font-medium text-amber-800"><Building2 className="h-4 w-4" aria-hidden="true" /> Represented by {c.managedByBureau.businessName}</span>
+            ) : (
+              createdBy && <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">{createdBy}</span>
+            )}
+          </div>
+        </div>
+
+        {c.contactUnlocked && (c.contactPhone || c.contactEmail || c.contactPerson) && (
+          <section className="rounded-2xl bg-emerald-50 p-4">
+            <h4 className="font-semibold text-emerald-800">Contact details</h4>
+            <div className="mt-2 space-y-1.5 text-[15px]">
+              {c.contactPhone && <a href={`tel:${c.contactPhone.replace(/\s/g, "")}`} className="flex items-center gap-2 font-medium"><Phone className="h-4 w-4" aria-hidden="true" /> {c.contactPhone}</a>}
+              {c.contactEmail && <a href={`mailto:${c.contactEmail}`} className="flex items-center gap-2 break-all font-medium"><Mail className="h-4 w-4 shrink-0" aria-hidden="true" /> {c.contactEmail}</a>}
+              {c.contactPerson && <p className="font-medium">Contact: {c.contactPerson.name} ({c.contactPerson.relation})</p>}
+            </div>
+          </section>
+        )}
+
+        {c.criteria.length > 1 && (
+          <section>
+            <h4 className={heading}>{bureauName ? `Fits ${met} of ${c.criteria.length} points in this brief` : `Fits ${met} of your ${c.criteria.length} preferences`}</h4>
+            <ul className="grid gap-x-5 gap-y-2 text-[15px] sm:grid-cols-2">
+              {c.criteria.map((x) => (
+                <li key={x.key} className="flex items-start gap-2">
+                  {x.met ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-label="Fits" /> : <Minus className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-label="Differs" />}
+                  <span className={x.met ? "" : "text-stone-500"}>{x.label}: {x.value}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {(about || hobbies.length > 0) && (
+          <section>
+            {/* With no about text there is nothing for an "About" heading to introduce. */}
+            <h4 className={heading}>{about ? "About" : "Interests"}</h4>
+            {about && <p className="whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>}
+            {hobbies.length > 0 && (
+              <ul className={`flex flex-wrap gap-2 ${about ? "mt-3" : ""}`}>
+                {hobbies.map((h) => <li key={h} className="rounded-full border border-stone-300 px-3 py-1 text-sm text-stone-700">{h}</li>)}
+              </ul>
+            )}
+          </section>
+        )}
+        {facts.filter((group) => group.key !== "horoscope").map((group) => (
+          <section key={group.key}>
+            <h4 className={heading}>{group.title}</h4>
+            <Facts rows={group.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />
+          </section>
+        ))}
+        {horoscope && (
+          <section>
+            <h4 className={heading}>{horoscope.title}</h4>
+            <Facts rows={horoscope.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />
+            {!horoscope.rows.some((row) => row.key === "birthTime" || row.key === "birthPlace") && !matched && <p className="mt-2 text-sm text-stone-500">Birth time and place, if added, are shared after you both say yes.</p>}
+          </section>
+        )}
+        {c.guna && (
+          <section>
+            <h4 className={heading}>Guna milan</h4>
+            <table className="w-full text-[15px]">
+              <caption className="sr-only">Ashtakoot guna milan between you and {c.fullName}</caption>
+              <thead>
+                <tr className="text-left text-sm text-stone-500">
+                  <th scope="col" className="pb-2 font-medium">Koota</th>
+                  <th scope="col" className="pb-2 text-right font-medium">Score</th>
+                  <th scope="col" className="pb-2 text-right font-medium">Out of</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-200">
+                {c.guna.kootas.map((k) => (
+                  <tr key={k.key}>
+                    <th scope="row" className="py-2 text-left font-normal text-stone-700">{k.label}</th>
+                    <td className="py-2 text-right font-medium tabular-nums text-stone-900">{k.score}</td>
+                    <td className="py-2 text-right tabular-nums text-stone-500">{k.max}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-stone-300">
+                  <th scope="row" className="pt-3 text-left font-semibold text-stone-900">Total</th>
+                  <td className="pt-3 text-right text-lg font-semibold tabular-nums text-brand-700">{c.guna.total}</td>
+                  <td className="pt-3 text-right font-medium tabular-nums text-stone-500">{c.guna.max}</td>
+                </tr>
+              </tfoot>
+            </table>
+            <p className="mt-2 text-sm text-stone-500">Worked out from both birth details with the Ashtakoot method. 18 or more is traditionally considered a match. Astrologers and traditions differ on some rules, so treat it as a guide.</p>
+          </section>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ProfileSheet({
+  c,
+  actions,
+  onClose,
+  footer,
+  bureauName,
+}: {
+  c: Candidate;
+  actions?: ProfileActions;
+  onClose: () => void;
+  /** Replaces the member actions, e.g. in the bureau workspace. */
+  footer?: React.ReactNode;
+  bureauName?: string;
+}) {
+  const [dialog, setDialog] = useState<"report" | "block" | "biodata" | null>(null);
+  const matched = c.interest?.status === "ACCEPTED";
+  const locked = c.blurPhotos && !matched && !(bureauName && c.contactUnlocked);
+  return (
     <Sheet
-      title={preview ? "How others see you" : c.profileCode}
+      title={c.profileCode}
       size="lg"
       onClose={onClose}
       footer={
@@ -181,108 +307,9 @@ export function ProfileSheet({
         ))
       }
     >
-      <div className="sm:grid sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[62dvh] w-full sm:sticky sm:top-0 sm:max-h-none" />
-        <div className="space-y-7 p-5 sm:p-6">
-          <div>
-            <h3 className="font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
-            {(c.profession || c.city) && <p className="mt-1 text-stone-600">{[c.profession, c.city].filter(Boolean).join(", ")}</p>}
-            <div className="mt-3 flex flex-wrap gap-2 text-sm">
-              {c.verificationStatus === "VERIFIED" && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-700"><ShieldCheck className="h-4 w-4" aria-hidden="true" /> Reviewed by Sutra</span>
-              )}
-              {c.managedByBureau ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 font-medium text-amber-800"><Building2 className="h-4 w-4" aria-hidden="true" /> Represented by {c.managedByBureau.businessName}</span>
-              ) : (
-                createdBy && <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">{createdBy}</span>
-              )}
-            </div>
-          </div>
-
-          {c.contactUnlocked && !preview && (c.contactPhone || c.contactEmail) && (
-            <section className="rounded-2xl bg-emerald-50 p-4">
-              <h4 className="font-semibold text-emerald-800">Contact details</h4>
-              <div className="mt-2 space-y-1.5 text-[15px]">
-                {c.contactPhone && <a href={`tel:${c.contactPhone.replace(/\s/g, "")}`} className="flex items-center gap-2 font-medium"><Phone className="h-4 w-4" aria-hidden="true" /> {c.contactPhone}</a>}
-                {c.contactEmail && <a href={`mailto:${c.contactEmail}`} className="flex items-center gap-2 break-all font-medium"><Mail className="h-4 w-4 shrink-0" aria-hidden="true" /> {c.contactEmail}</a>}
-              </div>
-            </section>
-          )}
-
-          {c.criteria.length > 1 && !preview && (
-            <section>
-              <h4 className={heading}>{bureauName ? `Fits ${met} of ${c.criteria.length} points in this brief` : `Fits ${met} of your ${c.criteria.length} preferences`}</h4>
-              <ul className="grid gap-x-5 gap-y-2 text-[15px] sm:grid-cols-2">
-                {c.criteria.map((x) => (
-                  <li key={x.key} className="flex items-start gap-2">
-                    {x.met ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-label="Fits" /> : <Minus className="mt-0.5 h-4 w-4 shrink-0 text-stone-400" aria-label="Differs" />}
-                    <span className={x.met ? "" : "text-stone-500"}>{x.label}: {x.value}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {(about || hobbies.length > 0) && (
-            <section>
-              {/* With no about text there is nothing for an "About" heading to introduce. */}
-              <h4 className={heading}>{about ? "About" : "Interests"}</h4>
-              {about && <p className="whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>}
-              {hobbies.length > 0 && (
-                <ul className={`flex flex-wrap gap-2 ${about ? "mt-3" : ""}`}>
-                  {hobbies.map((h) => <li key={h} className="rounded-full border border-stone-300 px-3 py-1 text-sm text-stone-700">{h}</li>)}
-                </ul>
-              )}
-            </section>
-          )}
-          {facts.filter((group) => group.key !== "horoscope").map((group) => (
-            <section key={group.key}>
-              <h4 className={heading}>{group.title}</h4>
-              <Facts rows={group.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />
-            </section>
-          ))}
-          {horoscope && (
-            <section>
-              <h4 className={heading}>{horoscope.title}</h4>
-              <Facts rows={horoscope.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />
-              {!horoscope.rows.some((row) => row.key === "birthTime" || row.key === "birthPlace") && c.interest?.status !== "ACCEPTED" && !preview && <p className="mt-2 text-sm text-stone-500">Birth time and place, if added, are shared after you both say yes.</p>}
-            </section>
-          )}
-          {c.guna && (
-            <section>
-              <h4 className={heading}>Guna milan</h4>
-              <table className="w-full text-[15px]">
-                <caption className="sr-only">Ashtakoot guna milan between you and {c.fullName}</caption>
-                <thead>
-                  <tr className="text-left text-sm text-stone-500">
-                    <th scope="col" className="pb-2 font-medium">Koota</th>
-                    <th scope="col" className="pb-2 text-right font-medium">Score</th>
-                    <th scope="col" className="pb-2 text-right font-medium">Out of</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-200">
-                  {c.guna.kootas.map((k) => (
-                    <tr key={k.key}>
-                      <th scope="row" className="py-2 text-left font-normal text-stone-700">{k.label}</th>
-                      <td className="py-2 text-right font-medium tabular-nums text-stone-900">{k.score}</td>
-                      <td className="py-2 text-right tabular-nums text-stone-500">{k.max}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-stone-300">
-                    <th scope="row" className="pt-3 text-left font-semibold text-stone-900">Total</th>
-                    <td className="pt-3 text-right text-lg font-semibold tabular-nums text-brand-700">{c.guna.total}</td>
-                    <td className="pt-3 text-right font-medium tabular-nums text-stone-500">{c.guna.max}</td>
-                  </tr>
-                </tfoot>
-              </table>
-              <p className="mt-2 text-sm text-stone-500">Worked out from both birth details with the Ashtakoot method. 18 or more is traditionally considered a match. Astrologers and traditions differ on some rules, so treat it as a guide.</p>
-            </section>
-          )}
-
+      <ProfileBody c={c} matched={matched} locked={locked} bureauName={bureauName}>
           <div className="flex flex-wrap gap-1 border-t border-stone-200 pt-4">
-            <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata PDF</Button>
+            <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata</Button>
             {actions && (
               <>
                 <Button variant="quiet" onClick={() => setDialog("report")}><Flag className="h-4 w-4" aria-hidden="true" /> Report</Button>
@@ -290,8 +317,7 @@ export function ProfileSheet({
               </>
             )}
           </div>
-        </div>
-      </div>
+      </ProfileBody>
       {dialog === "biodata" && <BiodataModal candidate={c} bureauBranding={bureauName} locked={locked} onClose={() => setDialog(null)} />}
       {dialog === "report" && <ReportSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}
       {dialog === "block" && <BlockSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}

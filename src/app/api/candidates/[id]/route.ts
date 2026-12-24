@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { gunaBetween } from "@/lib/horoscope-fill";
 import { getCurrentUser } from "@/lib/auth";
 import { calcAge, computeMatchScore } from "@/lib/matching";
-import { CARD_SELECT } from "@/lib/candidate-select";
+import { PROFILE_SELECT } from "@/lib/candidate-select";
 import { stateOfCity } from "@/lib/places";
 import { contactPersonFor, sanitizeCandidateForViewer } from "@/lib/privacy";
 import { withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
@@ -22,13 +22,7 @@ export async function GET(
 
   const candidate = await prisma.candidateProfile.findUnique({
     where: { id: (await context.params).id },
-    select: {
-      ...CARD_SELECT,
-      profileStatus: true,
-      managedByBureau: {
-        select: { id: true, businessName: true, city: true, contactPhone: true, approvalStatus: true },
-      },
-    },
+    select: PROFILE_SELECT,
   });
 
   if (!candidate) {

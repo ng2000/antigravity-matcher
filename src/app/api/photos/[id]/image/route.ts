@@ -7,7 +7,7 @@ import { getPhotoAccess } from "@/lib/photo-access";
 export const runtime = "nodejs";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const user = await getPhotoViewer();
@@ -40,8 +40,11 @@ export async function GET(
     return NextResponse.json({ error: "You cannot view this photo." }, { status: 403 });
   }
 
+  // Asking for the blurred copy can only reduce access, so it is honoured for everyone, the owner included.
+  const blurred = new URL(request.url).searchParams.get("v") === "blurred";
+
   try {
-    const image = await readPhoto(access.showOriginal ? photo.pathname : photo.previewPath);
+    const image = await readPhoto(access.showOriginal && !blurred ? photo.pathname : photo.previewPath);
     if (!image) {
       return NextResponse.json({ error: "Photo not found." }, { status: 404 });
     }

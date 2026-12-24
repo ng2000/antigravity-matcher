@@ -65,3 +65,12 @@ export const CARD_SELECT = {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   },
 } satisfies Prisma.CandidateProfileSelect;
+
+/** The columns of a full profile. The preview a member sees of their own profile reads the same ones. */
+export const PROFILE_SELECT = {
+  ...CARD_SELECT,
+  profileStatus: true,
+  managedByBureau: {
+    select: { id: true, businessName: true, city: true, contactPhone: true, approvalStatus: true },
+  },
+} satisfies Prisma.CandidateProfileSelect;

@@ -1,21 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, Eye, Pencil } from "lucide-react";
+import { ChevronRight, Eye, FileText, Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { birthTimeLabel, isBirthStatus } from "@/lib/birth";
 import { messageOf, request, RequestError } from "@/lib/client";
 import { calcAge, safeJsonArray } from "@/lib/matching";
 import { formatPhone } from "@/lib/phone";
-import { factRows, NOT_ADDED, pickFacts } from "@/lib/profile-tiers";
+import { factRows, NOT_ADDED, pickFacts, withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
 import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
+import { BiodataModal, type BiodataCandidate } from "../BiodataModal";
+import type { PhotoReference } from "../PhotoGallery";
 import { PageTitle } from "../AppShell";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
 import { Button, Segmented, Sheet, SheetCancel, Switch, useToast, FormError, type SheetHandle } from "../ui";
 import { BirthDetails, focusFirstError, horoscopeRows, type BirthBar } from "./BirthDetails";
 import { draftPayload, profileDraft, requiredFor, SECTION_KEYS, SECTIONS, SectionFields, sectionTitle, validateDraft, type Errors, type SectionKey } from "./ProfileFields";
-import { Facts, ProfileSheet } from "./ProfileSheet";
+import { ProfilePreview } from "./ProfilePreview";
+import { Facts } from "./ProfileSheet";
 import type { MyProfile } from "./types";
 
 /** Sections whose changes are the ones a reviewer vouched for. */
@@ -106,6 +109,26 @@ function horoscopeCard(profile: MyProfile): [string, React.ReactNode][] {
   ];
 }
 
+/**
+ * The member's own biodata. It is made to be handed to other families, so it states nothing the
+ * member did not choose: no default from the old sign-up, and no horoscope value that may have
+ * been typed before the birth question was answered.
+ */
+function ownBiodata(profile: MyProfile, photos: PhotoReference[]): BiodataCandidate {
+  const stated = withoutUnconfirmedDefaults({
+    ...profile,
+    userId: profile.userId ?? null,
+    detailsConfirmedAt: profile.detailsConfirmedAt ?? null,
+  });
+  return {
+    ...stated,
+    ...(profile.birthTimeStatus ? {} : { rashi: null, nakshatra: null, manglik: null }),
+    age: calcAge(profile.dateOfBirth),
+    photos,
+    contactUnlocked: true,
+  };
+}
+
 function BlockedList() {
   const toast = useToast();
   const [blocked, setBlocked] = useState<{ id: string; fullName: string; profileCode: string }[]>([]);
@@ -144,13 +167,22 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
   const toast = useToast();
   const [tab, setTab] = useState<"profile" | "settings">("profile");
   const [editing, setEditing] = useState<SectionKey | null>(null);
-  const [preview, setPreview] = useState<Awaited<ReturnType<typeof loadPreview>> | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [biodata, setBiodata] = useState<BiodataCandidate | null>(null);
+  const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState("");
   const hobbies = safeJsonArray(profile.hobbies);
 
-  async function loadPreview() {
-    const { photos } = await request<{ photos: { id: string; sortOrder: number }[] }>("/api/profile/photos");
-    return { ...profile, photos, age: calcAge(profile.dateOfBirth), matchScore: 0, criteria: [], shortlisted: false, interest: null, contactUnlocked: false };
+  async function openBiodata() {
+    setOpening(true);
+    try {
+      const { photos } = await request<{ photos: PhotoReference[] }>("/api/profile/photos");
+      setBiodata(ownBiodata(profile, photos));
+    } catch (err) {
+      toast.error(messageOf(err));
+    } finally {
+      setOpening(false);
+    }
   }
 
   async function toggle(change: Partial<MyProfile>) {
@@ -184,7 +216,17 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
 
   return (
     <>
-      <PageTitle title="You" action={<Button variant="secondary" onClick={async () => { try { setPreview(await loadPreview()); } catch (err) { toast.error(messageOf(err)); } }}><Eye className="h-4 w-4" aria-hidden="true" /> See what others see</Button>}>{profile.profileCode} · {review}</PageTitle>
+      <PageTitle
+        title="You"
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setPreview(true)}><Eye className="h-4 w-4" aria-hidden="true" /> See what others see</Button>
+            <Button variant="secondary" busy={opening} onClick={openBiodata}>{!opening && <FileText className="h-4 w-4" aria-hidden="true" />} Biodata</Button>
+          </div>
+        }
+      >
+        {profile.profileCode} · {review}
+      </PageTitle>
       <div className="mb-5 max-w-sm">
         <Segmented label="Section" value={tab} onChange={setTab} options={[{ value: "profile", label: "Profile" }, { value: "settings", label: "Settings" }]} />
       </div>
@@ -237,7 +279,8 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
       )}
       {editing === "birth" && <BirthSheet profile={profile} onSaved={(next) => onProfile({ ...profile, ...next })} onClose={() => setEditing(null)} />}
       {editing && editing !== "birth" && <EditSheet section={editing} profile={profile} onSaved={(next) => onProfile({ ...profile, ...next })} onClose={() => setEditing(null)} />}
-      {preview && <ProfileSheet c={preview} preview onClose={() => setPreview(null)} />}
+      {preview && <Sheet title="See what others see" size="lg" full history onClose={() => setPreview(false)}><ProfilePreview /></Sheet>}
+      {biodata && <BiodataModal candidate={biodata} contactSwitch onClose={() => setBiodata(null)} />}
     </>
   );
 }

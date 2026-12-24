@@ -7,7 +7,7 @@ import { CREATED_BY_LABEL } from "@/lib/constants";
 import { calcAge, formatHeight, safeJsonArray } from "@/lib/matching";
 import { factRows } from "@/lib/profile-tiers";
 import { Photo, type PhotoReference } from "./PhotoGallery";
-import { Button, Sheet } from "./ui";
+import { Button, Sheet, Switch } from "./ui";
 
 export interface BiodataCandidate {
   id: string;
@@ -92,14 +92,18 @@ export function BiodataModal({
   candidate: c,
   bureauBranding,
   locked = false,
+  contactSwitch = false,
   onClose,
 }: {
   candidate: BiodataCandidate;
   bureauBranding?: string | null;
   locked?: boolean;
+  /** The member's own biodata: they choose whether it carries their phone and email. */
+  contactSwitch?: boolean;
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [includeContact, setIncludeContact] = useState(true);
   const age = c.age ?? calcAge(c.dateOfBirth);
   const cover = [...(c.photos ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
   const hobbies = safeJsonArray(c.hobbies);
@@ -137,10 +141,15 @@ export function BiodataModal({
       footer={
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-stone-600">Choose “Save as PDF” in the print window to share it.</p>
-          <Button busy={busy} onClick={print}>{!busy && <Printer className="h-4 w-4" aria-hidden="true" />} Print or save</Button>
+          <Button className="shrink-0 whitespace-nowrap" busy={busy} onClick={print}>{!busy && <Printer className="h-4 w-4" aria-hidden="true" />} Print or save</Button>
         </div>
       }
     >
+      {contactSwitch && (
+        <div className="no-print border-b border-stone-200 px-6 sm:px-9">
+          <Switch label="Include phone and email" checked={includeContact} onChange={setIncludeContact} />
+        </div>
+      )}
       <div id="biodata-print-area" className="bg-surface p-6 sm:p-9">
         <header className="flex items-start gap-5 border-b-2 border-marigold pb-6">
           <span className="relative h-32 w-28 shrink-0 overflow-hidden rounded-xl">
@@ -160,7 +169,7 @@ export function BiodataModal({
         </div>
         <section className="mt-7 break-inside-avoid rounded-xl bg-stone-50 p-4">
           <h4 className="font-semibold">Contact</h4>
-          {c.contactUnlocked && (c.contactPhone || c.contactEmail) ? (
+          {includeContact && c.contactUnlocked && (c.contactPhone || c.contactEmail) ? (
             <p className="mt-1 font-medium">{[c.contactPhone, c.contactEmail].filter(Boolean).join("  ·  ")}</p>
           ) : (
             <p className="mt-1 text-sm text-stone-600">Shared once both sides accept an interest on {APP_NAME}.</p>
