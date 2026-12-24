@@ -133,6 +133,6 @@ Running it without `--remove` adds them. It touches only those accounts.
 | Photos do not load or upload | `PHOTOS_READ_WRITE_TOKEN`, and that the photo store is still connected to the project |
 | "Too many attempts" | The rate limiter ([limits](USER_GUIDE.md#5-limits)). It clears by itself; counters are in the `RateLimit` table |
 | New code is not showing | Did the build pass? Was there a rollback? Installed apps update after they are closed and reopened |
-| A page is slow now and then | Search the runtime logs for `[slow]` (a step over 1.5 seconds, with its name) and `[page]` (each dashboard load). See the known issue in [PROJECT_STATUS.md](PROJECT_STATUS.md) |
+| A page is slow now and then | First compare with another network: the free `.vercel.app` address is known to stall on some connections (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Then search the runtime logs for `[slow]` (a step over 1.5 seconds, with its name) and `[page]` (each dashboard load). If a request that stalled has no line there, it never reached the server |
 | A member cannot sign in | Admin portal: check the account is active, then use the password reset there. For a member it needs a phone number on the profile, and you must call it first |
 | Notifications do not arrive | They need the member's permission in the browser. On iPhone the site must be added to the Home Screen first. Message alerts come at most once in 10 minutes |

@@ -22,7 +22,7 @@ Sutra version 2 is live at https://sutra-matchmaking-platform.vercel.app. All 23
 
 ## Known issues
 
-- **Rare stall.** On the live site, a request now and then waits 10 to 20 seconds and then succeeds. The database shows no slow queries and the server logs no error. The cause is not known. Slow steps are now logged (`[slow]` and `[page]` in the runtime logs) so the next one can be traced.
+- **Rare stall on the free address.** From the owner's internet connection, a request made after 5 seconds or more of quiet now and then waits 5 to 20 seconds. Measured on 24 December 2026: the open connection to `*.vercel.app` goes dead and is then reset. It also hits a plain static file here and other people's `.vercel.app` sites, while Google, GitHub and Cloudflare had none, so neither the app nor the database causes it. The app shows "This is taking too long" after 15 seconds and trying again works. Not known: whether other networks see it. Next steps: try the site on mobile data, and move to an own domain, which uses other Vercel addresses.
 - Deleting a photo cannot be undone.
 - Real delivery of notifications to a phone has not been tested; everything up to the outgoing request has.
 - Tapping a notification while Sutra is already open brings it to the front but does not move to Interests or Chats.
