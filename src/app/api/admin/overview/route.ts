@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { calcAge } from "@/lib/matching";
 
 export const runtime = "nodejs";
 const PAGE_SIZE = 25;
@@ -86,8 +87,12 @@ export async function GET(req: Request) {
         verificationStatus: true,
         profileStatus: true,
         managedByBureau: { select: { businessName: true } },
+        dateOfBirth: true,
+        avatarTone: true,
+        photos: { select: { id: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], take: 1 },
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      // The waiting queue is worked from the oldest; every other list shows the newest first.
+      orderBy: queue === "PENDING" ? [{ createdAt: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }],
       skip: (pages.candidates - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -109,6 +114,13 @@ export async function GET(req: Request) {
     }),
   ]);
 
+  // Earlier reports about the same profiles, so a repeat is seen for what it is.
+  const history = await prisma.report.findMany({
+    where: { reportedCandidateId: { in: reports.map((r) => r.reportedCandidateId) } },
+    select: { id: true, reportedCandidateId: true, reason: true, status: true, resolutionNote: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+  });
+
   return NextResponse.json({
     kpis: {
       totalUsers,
@@ -122,8 +134,8 @@ export async function GET(req: Request) {
       openRequests,
     },
     bureaus,
-    candidates,
-    reports,
+    candidates: candidates.map(({ dateOfBirth, ...c }) => ({ ...c, age: calcAge(dateOfBirth) })),
+    reports: reports.map((r) => ({ ...r, earlier: history.filter((h) => h.reportedCandidateId === r.reportedCandidateId && h.createdAt < r.createdAt) })),
     auditLogs,
     pagination: {
       pageSize: PAGE_SIZE,

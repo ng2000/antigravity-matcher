@@ -5,6 +5,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { refuseLoosening } from "@/lib/profile-rules";
+import { plainError, profileCopies } from "@/lib/admin-rules";
+import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
 
 export const runtime = "nodejs";
 
@@ -43,7 +45,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   }
 
   const body = await readJson(req);
-  const parsed = schema.safeParse(body);
+  const parsed = schema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid update." },
@@ -60,7 +62,9 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     where: { id: (await context.params).id },
     select: {
       id: true,
-      candidate: { select: { id: true, userId: true, hideContactInfo: true, visibleToBureaus: true } },
+      email: true,
+      phone: true,
+      candidate: { select: { id: true, userId: true, hideContactInfo: true, visibleToBureaus: true, managedByLabel: true, contactEmail: true, contactPhone: true } },
       bureau: { select: { id: true } },
     },
   });
@@ -73,6 +77,14 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   if (data.bureau && !existing.bureau) {
     return NextResponse.json({ error: "This account has no bureau profile." }, { status: 400 });
   }
+
+  if (existing.bureau && data.phone !== undefined && (data.phone ?? "").length < 6) {
+    return NextResponse.json({ error: "A bureau account needs a phone number." }, { status: 400 });
+  }
+  if (existing.candidate && data.phone && data.phone !== existing.phone && !normalisePhone(data.phone)) {
+    return NextResponse.json({ error: PHONE_MESSAGE }, { status: 400 });
+  }
+  const copies = existing.candidate && profileCopies(existing, data, existing.candidate);
 
   try {
     const updatedUser = await prisma.$transaction(async (tx) => {
@@ -89,15 +101,10 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
       await tx.user.update({ where: { id: existing.id }, data: userData });
 
-      if (existing.candidate && (data.candidate || data.fullName || data.email || data.phone !== undefined)) {
+      if (existing.candidate && (data.candidate || Object.keys(copies!).length > 0)) {
         await tx.candidateProfile.update({
           where: { id: existing.candidate.id },
-          data: {
-            ...data.candidate,
-            ...(data.fullName !== undefined ? { fullName: data.fullName } : {}),
-            ...(data.email !== undefined ? { contactEmail: data.email.trim().toLowerCase() } : {}),
-            ...(data.phone !== undefined ? { contactPhone: data.phone || null } : {}),
-          },
+          data: { ...data.candidate, ...copies },
         });
       }
 
@@ -107,7 +114,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
           data: {
             ...data.bureau,
             ...(data.email !== undefined ? { contactEmail: data.email.trim().toLowerCase() } : {}),
-            ...(data.phone !== undefined ? { contactPhone: data.phone || "Not provided" } : {}),
+            ...(data.phone ? { contactPhone: data.phone } : {}),
           },
         });
       }

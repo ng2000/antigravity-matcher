@@ -8,6 +8,8 @@ import { getCurrentUser, logAudit } from "@/lib/auth";
 import { AVATAR_TONES, MANAGED_BY } from "@/lib/constants";
 import { computeCompletionScore } from "@/lib/matching";
 import { communityRule, newProfileFacts } from "@/lib/profile-tiers";
+import { plainError } from "@/lib/admin-rules";
+import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
 import { ageProblem, dateSchema, newProfileCode } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
@@ -16,6 +18,7 @@ const PAGE_SIZE = 25;
 
 const createUserSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
+  accountName: z.string().trim().min(2).max(100).optional(),
   email: z.string().email().max(254),
   phone: z.string().trim().min(6).max(24).optional().or(z.literal("")),
   password: z.string().min(8).max(128),
@@ -36,6 +39,9 @@ const createUserSchema = z.object({
 }).superRefine((data, ctx) => {
   if (data.role === "USER" && !data.managedByLabel) {
     ctx.addIssue({ code: "custom", message: "Choose who the profile is for." });
+  }
+  if (data.role === "USER" && data.managedByLabel && data.managedByLabel !== "Self" && !data.accountName) {
+    ctx.addIssue({ code: "custom", message: "Enter the account holder's own name." });
   }
   const needsCommunity = communityRule(data.religion) === "required" && !data.community;
   if (data.role === "USER" && (!data.gender || !data.dateOfBirth || !data.city || !data.religion || needsCommunity)) {
@@ -139,7 +145,7 @@ export async function POST(req: Request) {
   }
 
   const body = await readJson(req);
-  const parsed = createUserSchema.safeParse(body);
+  const parsed = createUserSchema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid user details." },
@@ -153,6 +159,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
   }
 
+  if (data.role === "USER" && data.phone && !normalisePhone(data.phone)) {
+    return NextResponse.json({ error: PHONE_MESSAGE }, { status: 400 });
+  }
+  // A relative's account carries its holder's name, not the name on the profile.
+  const holder = data.role === "USER" && data.managedByLabel !== "Self" ? data.accountName! : data.fullName;
+
   try {
     const passwordHash = await bcrypt.hash(data.password, 10);
     const user = await prisma.$transaction(async (tx) => {
@@ -161,7 +173,7 @@ export async function POST(req: Request) {
           email,
           phone: data.phone || null,
           passwordHash,
-          fullName: data.fullName,
+          fullName: holder,
           role: data.role,
           emailVerified: true,
         },
@@ -184,7 +196,7 @@ export async function POST(req: Request) {
           state: data.state || "",
           education: data.education || "",
           profession: data.profession || "",
-          contactPhone: data.phone || null,
+          contactPhone: normalisePhone(data.phone),
           contactEmail: email,
         };
         await tx.candidateProfile.create({

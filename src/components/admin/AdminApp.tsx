@@ -11,18 +11,24 @@ import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
 import { AppShell, PageTitle, ToastProvider } from "../AppShell";
 import type { BiodataCandidate } from "../BiodataModal";
+import { Photo } from "../PhotoGallery";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
 import { BirthDetails, birthPayload, birthValueOf, focusFirstError, type BirthHandle, type BirthValue } from "../member/BirthDetails";
+import { horoscopeRows, workedOutFor } from "../member/BirthDetails";
+import { Facts, ProfileBody } from "../member/ProfileSheet";
+import type { Candidate } from "../member/types";
+import type { HoroscopeResult } from "@/lib/birth";
 import { draftPayload, profileDraft, SECTION_KEYS, SECTIONS, SectionFields, sectionTitle, validateDraft } from "../member/ProfileFields";
 import { Button, EmptyState, ErrorState, Field, SelectField, Sheet, SheetCancel, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
+import { DecideReport } from "./Decide";
 import { PasswordBox } from "./PasswordBox";
 import { Requests, type ResetTarget } from "./Requests";
 
 interface Overview {
   kpis: { totalUsers: number; totalCandidates: number; totalBureaus: number; pendingBureaus: number; pendingProfiles: number; totalInterests: number; mutualMatches: number; openReports: number; openRequests: number };
   bureaus: { id: string; businessName: string; licenseNumber: string | null; city: string; state: string; approvalStatus: string; description: string | null; contactPhone: string; user: { email: string; fullName: string }; _count: { clients: number; interestsSent: number } }[];
-  candidates: { id: string; profileCode: string; fullName: string; gender: string; city: string; religion: string; community: string; managedByLabel: string; verificationStatus: string; profileStatus: string; managedByBureau: { businessName: string } | null }[];
-  reports: { id: string; reason: string; details: string | null; status: string; createdAt: string; reporter: { fullName: string; role: string }; reportedCandidate: { id: string; profileCode: string; fullName: string; verificationStatus: string; profileStatus: string } }[];
+  candidates: { id: string; profileCode: string; fullName: string; gender: string; city: string; religion: string; community: string; managedByLabel: string; verificationStatus: string; profileStatus: string; managedByBureau: { businessName: string } | null; age: number; avatarTone: string; photos: { id: string }[] }[];
+  reports: { id: string; reason: string; details: string | null; status: string; resolutionNote: string | null; createdAt: string; reporter: { fullName: string; role: string }; reportedCandidate: { id: string; profileCode: string; fullName: string; verificationStatus: string; profileStatus: string }; earlier: { id: string; reason: string; status: string; resolutionNote: string | null; createdAt: string }[] }[];
   auditLogs: { id: string; actorRole: string; action: string; summary: string; createdAt: string; actor: { fullName: string } | null }[];
   pagination: { pageSize: number } & Record<ListKey, { page: number; total: number }>;
 }
@@ -95,8 +101,45 @@ const PROFILE_KEYS = SECTION_KEYS.flatMap((key) => SECTIONS[key].keys).filter((k
 
 type EditableProfile = Omit<BiodataCandidate, "hobbies"> & { managedByBureauId?: string | null; hobbies: string[]; verificationStatus: string; profileStatus: string; visibleToBureaus: boolean; hideContactInfo: boolean; isMember: boolean };
 
-/** Full profile review: photos, every field, and the moderation decision in one place. */
-function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => void; onSaved: () => void }) {
+interface Review {
+  asMembers: Candidate;
+  account: { fullName: string; email: string } | null;
+  bureau: string | null;
+  reports: number;
+}
+
+const BIRTH_ANSWERS: Record<string, string> = { EXACT: "Time known", ROUGH: "Only roughly", UNKNOWN: "Time not known", NOT_USED: "The family does not use horoscopes" };
+
+/** What a reviewer reads first: the profile as members see it, then what only staff are shown. */
+function ProfileSummary({ review, horoscope, birth, choices }: { review: Review; horoscope: HoroscopeResult; birth: EditableProfile; choices: React.ReactNode }) {
+  const c = review.asMembers;
+  const worked = horoscopeRows(horoscope);
+  const calculated = ["EXACT", "ROUGH", "UNKNOWN"].includes(birth.birthTimeStatus ?? "");
+  return (
+    <>
+      <p className="px-5 pt-5 text-stone-700">
+        {review.bureau ? `Client of ${review.bureau}` : review.account ? `Owner: ${review.account.fullName}, ${review.account.email}` : "No owner account"}.{" "}
+        {review.reports === 0 ? "No reports." : `${review.reports} report${review.reports === 1 ? "" : "s"}.`}
+      </p>
+      <ProfileBody c={c} matched={false} locked={false} />
+      <div className="space-y-7 p-5">
+        <section>
+          <h3 className="mb-3 text-lg font-semibold">Birth details and horoscope</h3>
+          <Facts rows={[
+            ["Birth answer", BIRTH_ANSWERS[birth.birthTimeStatus ?? ""] ?? "Not answered"],
+            ...(birth.gotra ? [["Gotra", birth.gotra] as [string, string]] : []),
+            ...(calculated ? worked.rows : []),
+          ]} />
+          {calculated && <p className="mt-2 text-sm text-stone-600">{worked.lost || workedOutFor(horoscope)}</p>}
+        </section>
+        {choices}
+      </div>
+    </>
+  );
+}
+
+/** Profile review: a read-only summary with the decision in the footer, and every field behind "Edit details". */
+function ProfileEditor({ id, onClose, onSaved, onNext }: { id: string; onClose: () => void; onSaved: () => void; onNext: (id: string) => void }) {
   const toast = useToast();
   const [original, setOriginal] = useState<EditableProfile | null>(null);
   const [draft, setDraft] = useState<ReturnType<typeof profileDraft> | null>(null);
@@ -107,13 +150,16 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
   const birthBlock = useRef<BirthHandle>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [review, setReview] = useState<{ review: Review; horoscope: HoroscopeResult } | null>(null);
+  const [editing, setEditing] = useState(false);
   const flagsOf = (p: EditableProfile) => ({ visibleToBureaus: p.visibleToBureaus, blurPhotos: p.blurPhotos, hideContactInfo: p.hideContactInfo, shareHoroscope: Boolean(p.shareHoroscope), verificationStatus: p.verificationStatus, profileStatus: p.profileStatus });
   const toDraft = (p: EditableProfile) => profileDraft({ ...p, hobbies: JSON.stringify(p.hobbies) } as BiodataCandidate);
 
   const load = useCallback(async () => {
     setError("");
     try {
-      const { candidate: p } = await request<{ candidate: EditableProfile }>(`/api/admin/candidates/${id}`);
+      const { candidate: p, review: summary, horoscope } = await request<{ candidate: EditableProfile; review: Review; horoscope: HoroscopeResult }>(`/api/admin/candidates/${id}`);
+      setReview({ review: summary, horoscope });
       setOriginal(p);
       setDraft(toDraft(p));
       setFlags(flagsOf(p));
@@ -132,6 +178,25 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
   );
   // Only the format of what is typed is checked here: a half-finished profile can still be moderated.
   const check = draft ? validateDraft(PROFILE_KEYS, draft, new Set()) : {};
+
+  /** Changes the review status and nothing else, then moves to the next waiting profile. */
+  async function decide(verificationStatus: "VERIFIED" | "FLAGGED") {
+    if (!original) return;
+    setBusy(true);
+    setError("");
+    try {
+      await request(`/api/admin/candidates/${id}`, { method: "PATCH", json: { verificationStatus } });
+      const queue = await request<Overview>("/api/admin/overview?candidatesStatus=PENDING");
+      toast(`${verificationStatus === "VERIFIED" ? "Reviewed" : "Flagged"}. ${queue.kpis.pendingProfiles} left.`);
+      onSaved();
+      const next = queue.candidates.find((c) => c.id !== id);
+      if (original.verificationStatus === "PENDING" && next) onNext(next.id);
+      else onClose();
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -164,10 +229,38 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
     }
   }
 
+  const privacy = (
+    <section>
+      <h3 className="mb-1 text-lg font-semibold">Member&apos;s privacy choices</h3>
+      <p className="mb-3 text-[15px] text-stone-600">Only the member can change these.</p>
+      <dl className="divide-y divide-stone-200">
+        {([
+          ["Let approved marriage bureaus see this profile", original?.visibleToBureaus],
+          ["Blur photos until a match", original?.blurPhotos],
+          ["Hide contact details until a match", original?.hideContactInfo],
+          ["Share the horoscope", original?.shareHoroscope],
+        ] as const).map(([label, on]) => (
+          <div key={label} className="flex justify-between gap-4 py-3">
+            <dt>{label}</dt>
+            <dd className="font-semibold">{on ? "Yes" : "No"}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+
   return (
-    <Sheet title={original ? `${original.fullName}, ${original.profileCode}` : "Profile"} size="lg" onClose={onClose} dirty={dirty} footer={draft && <div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="admin-profile" busy={busy}>Save profile</Button></div>}>
-      {!draft || !original ? (
+    <Sheet title={original ? `${original.fullName}, ${original.profileCode}` : "Profile"} size="lg" onClose={onClose} dirty={dirty} footer={draft && (editing
+      ? <div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="admin-profile" busy={busy}>Save profile</Button></div>
+      : <div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={() => void decide("FLAGGED")}>Flag</Button><Button busy={busy} onClick={() => void decide("VERIFIED")}>Mark reviewed</Button></div>)}>
+      {!draft || !original || !review ? (
         <div className="p-5">{error ? <ErrorState message={error} onRetry={load} /> : <div role="status" className="flex h-60 items-center justify-center"><Spinner className="h-6 w-6" /><span className="sr-only">Loading profile</span></div>}</div>
+      ) : !editing ? (
+        <>
+          <div className="flex justify-end px-5 pt-3"><Button variant="secondary" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" aria-hidden="true" /> Edit details</Button></div>
+          <FormError message={error} className="mx-5 mt-3" />
+          <ProfileSummary review={review.review} horoscope={review.horoscope} birth={original} choices={original.isMember && privacy} />
+        </>
       ) : (
         <div className="space-y-8 p-5">
           <ProfilePhotosManager name={original.fullName} tone={original.avatarTone} candidateId={id} />
@@ -176,7 +269,7 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
               <h3 className="mb-3 text-lg font-semibold">Decision</h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 <SelectField label="Review" value={flags.verificationStatus} options={[{ value: "PENDING", label: "Waiting for review" }, { value: "VERIFIED", label: "Reviewed" }, { value: "FLAGGED", label: "Flagged" }]} onChange={(verificationStatus) => setFlags({ ...flags, verificationStatus })} />
-                <SelectField label="Visibility" value={flags.profileStatus} options={[{ value: "ACTIVE", label: "Visible" }, { value: "HIDDEN", label: "Hidden" }, { value: "SUSPENDED", label: "Suspended" }]} onChange={(profileStatus) => setFlags({ ...flags, profileStatus })} />
+                <SelectField label="Visibility" value={flags.profileStatus} options={[{ value: "ACTIVE", label: "Visible" }, { value: "HIDDEN", label: "Hidden" }, { value: "SUSPENDED", label: "Hide profile from members" }]} onChange={(profileStatus) => setFlags({ ...flags, profileStatus })} />
               </div>
             </section>
             {SECTION_KEYS.map((key) => (
@@ -189,31 +282,13 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
                 )}
               </section>
             ))}
-            {original.isMember ? (
-              <section>
-                <h3 className="mb-1 text-lg font-semibold">Member&apos;s privacy choices</h3>
-                <p className="mb-3 text-[15px] text-stone-600">Only the member can change these.</p>
-                <dl className="divide-y divide-stone-200">
-                  {([
-                    ["Visible to verified bureaus", flags.visibleToBureaus],
-                    ["Blur photos until a match", flags.blurPhotos],
-                    ["Hide contact details until a match", flags.hideContactInfo],
-                    ["Share the horoscope", flags.shareHoroscope],
-                  ] as const).map(([label, on]) => (
-                    <div key={label} className="flex justify-between gap-4 py-3">
-                      <dt>{label}</dt>
-                      <dd className="font-semibold">{on ? "Yes" : "No"}</dd>
-                    </div>
-                  ))}
-                </dl>
+            {original.isMember ? privacy : (
+              <section className="divide-y divide-stone-200">
+                <Switch label="Let approved marriage bureaus see this profile" checked={flags.visibleToBureaus} onChange={(visibleToBureaus) => setFlags({ ...flags, visibleToBureaus })} />
+                <Switch label="Blur photos until a match" checked={flags.blurPhotos} onChange={(blurPhotos) => setFlags({ ...flags, blurPhotos })} />
+                <Switch label="Hide contact details until a match" checked={flags.hideContactInfo} onChange={(hideContactInfo) => setFlags({ ...flags, hideContactInfo })} />
+                <Switch label="Share the horoscope" checked={flags.shareHoroscope} onChange={(shareHoroscope) => setFlags({ ...flags, shareHoroscope })} />
               </section>
-            ) : (
-            <section className="divide-y divide-stone-200">
-              <Switch label="Visible to verified bureaus" checked={flags.visibleToBureaus} onChange={(visibleToBureaus) => setFlags({ ...flags, visibleToBureaus })} />
-              <Switch label="Blur photos until a match" checked={flags.blurPhotos} onChange={(blurPhotos) => setFlags({ ...flags, blurPhotos })} />
-              <Switch label="Hide contact details until a match" checked={flags.hideContactInfo} onChange={(hideContactInfo) => setFlags({ ...flags, hideContactInfo })} />
-              <Switch label="Share the horoscope" checked={flags.shareHoroscope} onChange={(shareHoroscope) => setFlags({ ...flags, shareHoroscope })} />
-            </section>
             )}
             <FormError message={error} />
           </form>
@@ -225,7 +300,7 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
 
 const PROFILE_FOR = [["Self", "Myself"], ["Parent", "Parent"], ["Sibling", "Brother or sister"], ["Relative", "Relative"], ["Friend", "Friend"]].map(([value, label]) => ({ value, label }));
 
-const NEW_ACCOUNT = { role: "USER", managedByLabel: "", fullName: "", email: "", phone: "", password: "", gender: "", dateOfBirth: "", city: "", state: "", religion: "", community: "", businessName: "", licenseNumber: "" };
+const NEW_ACCOUNT = { role: "USER", managedByLabel: "", accountName: "", fullName: "", email: "", phone: "", password: "", gender: "", dateOfBirth: "", city: "", state: "", religion: "", community: "", businessName: "", licenseNumber: "" };
 
 function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const toast = useToast();
@@ -240,7 +315,7 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
         setBusy(true);
         setError("");
         try {
-          await request("/api/admin/users", { method: "POST", json: Object.fromEntries(Object.entries(form).filter(([, v]) => v)) });
+          await request("/api/admin/users", { method: "POST", json: Object.fromEntries(Object.entries(form).filter(([k, v]) => v && (k !== "accountName" || (form.role === "USER" && form.managedByLabel !== "Self")))) });
           toast("Account created. Share the password with them securely.");
           onCreated();
           onClose();
@@ -257,6 +332,7 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
         {form.role === "USER" && (
           <>
             <SelectField label="Who is this profile for?" placeholder="Choose" required value={form.managedByLabel} options={PROFILE_FOR} onChange={(managedByLabel) => set({ managedByLabel })} />
+            {form.managedByLabel && form.managedByLabel !== "Self" && <TextField label="Account holder's own name" required minLength={2} maxLength={100} autoComplete="off" value={form.accountName} onChange={(accountName) => set({ accountName })} />}
             <SelectField label="Profile is for a" placeholder="Choose" required value={form.gender} options={[{ value: "Female", label: "Bride" }, { value: "Male", label: "Groom" }]} onChange={(gender) => set({ gender })} />
             <TextField label="Date of birth" type="date" required value={form.dateOfBirth} onChange={(dateOfBirth) => set({ dateOfBirth })} />
             <SelectField label="Religion" placeholder="Choose" required value={form.religion} options={RELIGIONS} onChange={(religion) => set({ religion })} />
@@ -315,8 +391,8 @@ function EditAccount({ account, isSelf, onClose, onSaved }: { account: Account; 
       }}>
         <TextField label="Full name" value={form.fullName} onChange={(fullName) => setForm({ ...form, fullName })} required minLength={2} maxLength={100} />
         <TextField label="Email" type="email" value={form.email} onChange={(email) => setForm({ ...form, email })} required />
-        <TextField label="Phone" type="tel" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} maxLength={24} />
-        {!isSelf && <SelectField label="Access" value={form.status} options={[{ value: "ACTIVE", label: "Active" }, { value: "SUSPENDED", label: "Suspended" }, { value: "BANNED", label: "Banned" }]} onChange={(status) => setForm({ ...form, status })} hint={form.status !== "ACTIVE" ? "They're signed out everywhere and can't sign in." : undefined} />}
+        <TextField label="Phone" type="tel" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} maxLength={24} required={account.role === "BUREAU"} />
+        {!isSelf && <SelectField label="Access" value={form.status} options={[{ value: "ACTIVE", label: "Active" }, { value: account.status === "BANNED" ? "BANNED" : "SUSPENDED", label: "Blocked from signing in" }]} onChange={(status) => setForm({ ...form, status })} hint={form.status !== "ACTIVE" ? "They're signed out everywhere and can't sign in." : undefined} />}
         {account.bureau && (
           <>
             <TextField label="Bureau name" value={bureau.businessName} onChange={(businessName) => setBureau({ ...bureau, businessName })} required minLength={2} maxLength={120} />
@@ -419,7 +495,7 @@ function Accounts({ adminId, onChanged, onOpenProfile }: { adminId: string; onCh
           {users.map((u) => (
             <li key={u.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
               <div className="min-w-[220px] flex-1">
-                <p className="flex flex-wrap items-center gap-2 font-semibold">{u.fullName} {u.status !== "ACTIVE" && <Status value={u.status} />}</p>
+                <p className="flex flex-wrap items-center gap-2 font-semibold">{u.fullName} {u.status !== "ACTIVE" && <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${BAD}`}>Blocked from signing in</span>}</p>
                 <p className="break-all text-[15px] text-stone-600">{u.email}{u.phone && `, ${u.phone}`}</p>
                 <p className="text-sm text-stone-500">{ROLES[u.role]}{u.candidate && `, ${u.candidate.profileCode}`}{u.bureau && `, ${u.bureau.businessName}`}, joined {new Date(u.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</p>
               </div>
@@ -450,6 +526,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
   const [view, setView] = useState({ bureausStatus: "", candidatesStatus: "PENDING", candidatesQ: "", reportsStatus: "OPEN" });
   const [busy, setBusy] = useState<string | null>(null);
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<{ id: string; reason: string; name: string } | null>(null);
   const [reset, setReset] = useState<{ account: ResetTarget; done: () => void } | null>(null);
   const latest = useRef(0);
 
@@ -551,16 +628,17 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
                     <p className="flex flex-wrap items-center gap-2 font-semibold">{r.reason} <Status value={r.status} /></p>
                     {r.details && <p className="mt-1 whitespace-pre-line text-[15px] text-stone-700">{r.details}</p>}
                     <p className="mt-1 text-sm text-stone-500">About {r.reportedCandidate.fullName} ({r.reportedCandidate.profileCode}), from {r.reporter.fullName}, {when(r.createdAt)}</p>
+                    {r.status !== "OPEN" && r.resolutionNote && <p className="mt-1 text-sm text-stone-600">Note: {r.resolutionNote}</p>}
+                    {r.earlier.length > 0 && (
+                      <div className="mt-2 text-sm text-stone-600">
+                        <p className="font-semibold">Earlier reports about this profile: {r.earlier.length}</p>
+                        <ul>{r.earlier.map((e) => <li key={e.id}>{e.reason}, {STATUS[e.status]?.[0] ?? e.status}, {when(e.createdAt)}{e.resolutionNote ? `. ${e.resolutionNote}` : ""}</li>)}</ul>
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Button variant="secondary" onClick={() => setProfileId(r.reportedCandidate.id)}>Open profile</Button>
-                    {r.status === "OPEN" && (
-                      <>
-                        {r.reportedCandidate.profileStatus !== "SUSPENDED" && <Button variant="danger" disabled={busy !== null} onClick={() => patch(`/api/admin/candidates/${r.reportedCandidate.id}`, { profileStatus: "SUSPENDED" }, "Profile suspended.")}>Suspend profile</Button>}
-                        <Button variant="secondary" disabled={busy !== null} onClick={() => patch(`/api/admin/reports/${r.id}`, { status: "DISMISSED" }, "Report dismissed.")}>Dismiss</Button>
-                        <Button disabled={busy !== null} onClick={() => patch(`/api/admin/reports/${r.id}`, { status: "RESOLVED" }, "Report resolved.")}>Resolve</Button>
-                      </>
-                    )}
+                    {r.status === "OPEN" && <Button onClick={() => setDeciding({ id: r.id, reason: r.reason, name: `${r.reportedCandidate.fullName} (${r.reportedCandidate.profileCode})` })}>Decide</Button>}
                   </div>
                 </li>
               ))}
@@ -578,8 +656,9 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
             <ul className={list}>
               {data.candidates.map((c) => (
                 <li key={c.id} className={row}>
-                  <div className="min-w-[240px] flex-1">
-                    <p className="flex flex-wrap items-center gap-2 font-semibold">{c.fullName} <Status value={c.verificationStatus} /> {c.profileStatus !== "ACTIVE" && <Status value={c.profileStatus} />}</p>
+                  <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full"><Photo photo={c.photos[0]} name={c.fullName} tone={c.avatarTone} /></span>
+                  <div className="min-w-[200px] flex-1">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">{c.fullName}, {c.age} <Status value={c.verificationStatus} /> {c.profileStatus !== "ACTIVE" && <Status value={c.profileStatus} />}</p>
                     <p className="text-[15px] text-stone-600">{[c.profileCode, c.gender === "Female" ? "Bride" : "Groom", c.city, c.religion, c.community].filter(Boolean).join(", ")}</p>
                     <p className="text-sm text-stone-500">{c.managedByBureau ? `Client of ${c.managedByBureau.businessName}` : `Created by ${c.managedByLabel.toLowerCase()}`}</p>
                   </div>
@@ -587,7 +666,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
                     <Button onClick={() => setProfileId(c.id)}>{c.verificationStatus === "PENDING" ? "Review" : "Open"}</Button>
                     {c.profileStatus === "SUSPENDED"
                       ? <Button variant="secondary" disabled={busy !== null} onClick={() => patch(`/api/admin/candidates/${c.id}`, { profileStatus: "ACTIVE" }, "Profile restored.")}>Restore</Button>
-                      : <Button variant="secondary" disabled={busy !== null} onClick={() => patch(`/api/admin/candidates/${c.id}`, { profileStatus: "SUSPENDED" }, "Profile suspended.")}>Suspend</Button>}
+                      : <Button variant="secondary" disabled={busy !== null} onClick={() => patch(`/api/admin/candidates/${c.id}`, { profileStatus: "SUSPENDED" }, "Profile hidden from members.")}>Hide profile from members</Button>}
                   </div>
                 </li>
               ))}
@@ -620,7 +699,8 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
         </>
       )}
       {reset && <ResetAccountPassword account={reset.account} isSelf={false} onClose={() => setReset(null)} onDone={reset.done} />}
-      {profileId && <ProfileEditor key={profileId} id={profileId} onClose={() => setProfileId(null)} onSaved={load} />}
+      {profileId && <ProfileEditor key={profileId} id={profileId} onClose={() => setProfileId(null)} onSaved={load} onNext={setProfileId} />}
+      {deciding && <DecideReport report={deciding} onClose={() => setDeciding(null)} onDone={load} />}
     </AppShell>
   );
 }

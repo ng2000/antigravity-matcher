@@ -102,13 +102,15 @@ export async function DELETE(
   ]);
   await refreshCompletionScore(photo.candidateId).catch((error) => console.error("Could not update the completion score.", error));
 
+  // The log names the profile by its code, which a person can look up.
+  const logged = await prisma.candidateProfile.findUnique({ where: { id: photo.candidateId }, select: { profileCode: true } });
   await logAudit({
     actorUserId: user.id,
     actorRole: user.role,
     action: "PROFILE_PHOTO_DELETED",
     entityType: "CandidatePhoto",
     entityId: photo.id,
-    summary: `Deleted a profile photo for candidate ${photo.candidateId}.`,
+    summary: `Deleted a profile photo for ${logged?.profileCode ?? "a removed profile"}.`,
   });
 
   return NextResponse.json({ ok: true });
