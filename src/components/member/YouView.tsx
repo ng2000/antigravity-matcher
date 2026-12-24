@@ -2,47 +2,108 @@
 
 import Link from "next/link";
 import { ChevronRight, Eye, Pencil } from "lucide-react";
-import { useEffect, useState } from "react";
-import { messageOf, request } from "@/lib/client";
+import { useEffect, useRef, useState } from "react";
+import { birthTimeLabel, isBirthStatus } from "@/lib/birth";
+import { messageOf, request, RequestError } from "@/lib/client";
 import { calcAge, safeJsonArray } from "@/lib/matching";
+import { formatPhone } from "@/lib/phone";
 import { factRows, NOT_ADDED, pickFacts } from "@/lib/profile-tiers";
+import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
 import { PageTitle } from "../AppShell";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
-import { Button, Segmented, Sheet, SheetCancel, Switch, useToast, FormError } from "../ui";
-import { profileDraft, SECTIONS, SectionFields, sectionPayload, type SectionKey } from "./ProfileFields";
+import { Button, Segmented, Sheet, SheetCancel, Switch, useToast, FormError, type SheetHandle } from "../ui";
+import { BirthDetails, focusFirstError, horoscopeRows, type BirthBar } from "./BirthDetails";
+import { draftPayload, profileDraft, requiredFor, SECTION_KEYS, SECTIONS, SectionFields, sectionTitle, validateDraft, type Errors, type SectionKey } from "./ProfileFields";
 import { Facts, ProfileSheet } from "./ProfileSheet";
 import type { MyProfile } from "./types";
 
-function EditSheet({ section, profile, onSaved, onClose }: { section: SectionKey; profile: MyProfile; onSaved: (p: MyProfile) => void; onClose: () => void }) {
+/** Sections whose changes are the ones a reviewer vouched for. */
+const REVIEWED_SECTIONS: SectionKey[] = ["basics", "background", "work", "about"];
+const REVIEW_NOTICE = "Changing your photos or main details sends your profile for review again. It stays visible meanwhile.";
+
+function EditSheet({ section, profile, onSaved, onClose }: { section: SectionKey; profile: MyProfile; onSaved: (p: Partial<MyProfile>) => void; onClose: () => void }) {
   const toast = useToast();
   const [draft, setDraft] = useState(() => profileDraft(profile));
-  const [initial] = useState(() => JSON.stringify(draft));
+  const [initial] = useState(draft);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [refused, setRefused] = useState<{ message: string; field?: string }>({ message: "" });
+  const form = useRef<HTMLFormElement>(null);
+  const keys = SECTIONS[section].keys;
+  const check = validateDraft(keys, draft, requiredFor(keys, draft, initial));
+  const underField = refused.field && (keys as string[]).includes(refused.field) ? { [refused.field]: refused.message } : {};
+  const errors: Errors = tried ? { ...underField, ...check } : {};
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    setTried(true);
+    setRefused({ message: "" });
+    if (Object.keys(check).length > 0) return focusFirstError(form.current);
     setBusy(true);
-    setError("");
     try {
-      const { profile: saved } = await request<{ profile: MyProfile }>("/api/profile", { method: "PATCH", json: sectionPayload(section, draft) });
-      onSaved(saved);
+      const { profile: saved, horoscope } = await request<{ profile: MyProfile; horoscope: MyProfile["horoscope"] }>("/api/profile", { method: "PATCH", json: draftPayload(keys, draft) });
+      onSaved({ ...saved, horoscope, ...(draft.accountName.trim() ? { accountName: draft.accountName.trim() } : {}) });
       toast("Saved.");
       onClose();
     } catch (err) {
-      setError(messageOf(err));
+      setRefused({ message: messageOf(err), field: err instanceof RequestError ? err.field : undefined });
       setBusy(false);
+      focusFirstError(form.current);
     }
   }
   return (
-    <Sheet title={SECTIONS[section].title} onClose={onClose} dirty={JSON.stringify(draft) !== initial} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-section" busy={busy}>Save</Button></div>}>
-      <form id="edit-section" onSubmit={save} className="space-y-4 p-5">
-        {section === "basics" && profile.verificationStatus === "VERIFIED" && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Changing the name, date of birth or bride/groom choice sends your profile for review again.</p>}
-        <SectionFields section={section} draft={draft} set={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
-        <FormError message={error} />
+    <Sheet title={sectionTitle(section, voice(draft))} onClose={onClose} dirty={JSON.stringify(draft) !== JSON.stringify(initial)} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-section" busy={busy}>Save</Button></div>}>
+      <form id="edit-section" ref={form} noValidate onSubmit={save} className="space-y-4 p-5">
+        {REVIEWED_SECTIONS.includes(section) && profile.verificationStatus === "VERIFIED" && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{REVIEW_NOTICE}</p>}
+        <SectionFields section={section} draft={draft} set={(patch) => { setRefused({ message: "" }); setDraft((d) => ({ ...d, ...patch })); }} errors={errors} birthPlace={profile.birthPlace} />
+        <FormError message={Object.keys(underField).length ? "" : refused.message} />
       </form>
     </Sheet>
   );
+}
+
+/** The birth details card's sheet: it opens on the result and stays open on a new one. */
+function BirthSheet({ profile, onSaved, onClose }: { profile: MyProfile; onSaved: (p: Partial<MyProfile>) => void; onClose: () => void }) {
+  const toast = useToast();
+  const [bar, setBar] = useState<BirthBar | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const sheet = useRef<SheetHandle>(null);
+  const done = () => sheet.current?.close();
+  const back = <SheetCancel>Back</SheetCancel>;
+  const footer =
+    bar?.kind === "share" ? (
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" busy={bar.busy === "keep"} disabled={bar.busy !== ""} onClick={bar.keep}>Keep it private</Button>
+        <Button variant="secondary" busy={bar.busy === "share"} disabled={bar.busy !== ""} onClick={bar.share}>Share it</Button>
+      </div>
+    ) : (
+      <div className="flex justify-end gap-2">
+        {bar?.kind !== "continue" && back}
+        {bar?.kind === "save" && <Button busy={bar.busy} onClick={bar.run}>{bar.label}</Button>}
+        {bar?.kind === "continue" && <Button onClick={bar.run}>Done</Button>}
+      </div>
+    );
+  return (
+    <Sheet ref={sheet} title={SECTIONS.birth.title} onClose={onClose} dirty={dirty} footer={footer}>
+      <div className="p-5">
+        <BirthDetails mode="save" profile={profile} onSaved={({ profile: saved, horoscope }) => { onSaved({ ...saved, horoscope }); toast("Saved."); setDirty(false); }} onBar={setBar} onNext={done} onDirty={setDirty} />
+      </div>
+    </Sheet>
+  );
+}
+
+/** The card's rows: what was worked out, what it was worked out from, and why anything is missing. */
+function horoscopeCard(profile: MyProfile): [string, React.ReactNode][] {
+  const h = profile.horoscope;
+  const result = h ? horoscopeRows(h) : null;
+  return [
+    ["Birth time", birthTimeLabel(profile.birthTimeStatus, profile.birthTime, profile.birthTimeBand) || NOT_ADDED],
+    ["Place of birth", profile.birthPlace || NOT_ADDED],
+    ...(result?.lost ? [["Horoscope", result.lost] as [string, React.ReactNode]] : result?.rows ?? []),
+    ["Gotra", profile.gotra],
+    ["Shown to others", profile.shareHoroscope ? "Yes" : "No, private"],
+  ];
 }
 
 function BlockedList() {
@@ -108,15 +169,15 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
   // The member's own page: a fact that has not been answered reads "Not added", never a made-up value.
   const facts = factRows(profile, { own: true });
   const pick = (...keys: string[]) => pickFacts(facts, keys).map((row): [string, React.ReactNode] => [row.label, row.value]);
-  const birthTime = pick("birthTime");
   const rows: Record<SectionKey, [string, React.ReactNode][]> = {
     basics: [["Name", profile.fullName], ["Age", `${calcAge(profile.dateOfBirth)} years`], ...pick("heightCm", "maritalStatus", "children"), ["Created by", profile.managedByLabel]],
-    roots: pick("religion", "community", "motherTongue", "livesIn"),
-    career: pick("education", "college", "profession", "company", "annualIncomeLakhs"),
+    birth: horoscopeCard(profile),
+    background: pick("religion", "community", "motherTongue"),
+    work: pick("livesIn", "education", "college", "profession", "company", "annualIncomeLakhs"),
+    about: [["Interests", hobbies.join(", ")]],
     family: pick("familyType", "familyValues", "fatherOccupation", "motherOccupation", "siblingsCount"),
-    about: [["Interests", hobbies.join(", ")], ...pick("diet", "drinking", "smoking")],
-    horoscope: [...(birthTime.length > 0 ? birthTime : [["Birth time", NOT_ADDED] as [string, React.ReactNode]]), ...pick("birthPlace", "rashi", "nakshatra", "manglik", "gotra"), ["Shown to others", profile.shareHoroscope ? "Yes" : "No, private"]],
-    contact: [["Phone", profile.contactPhone || NOT_ADDED], ["Email", profile.contactEmail || NOT_ADDED]],
+    lifestyle: pick("diet", "drinking", "smoking"),
+    contact: [["Phone", formatPhone(profile.contactPhone) || NOT_ADDED], ["Email", profile.contactEmail || NOT_ADDED]],
   };
   const missing = ([[!profile.college, "college"], [!profile.company, "company"], [!profile.fatherOccupation, "father's occupation"], [!profile.motherOccupation, "mother's occupation"], [hobbies.length === 0, "interests"], [!profile.contactPhone, "phone number"]] as [boolean, string][]).filter(([m]) => m).map(([, label]) => label);
   const review = { VERIFIED: "Reviewed by Sutra", PENDING: "Waiting for review", FLAGGED: "Under review" }[profile.verificationStatus] ?? "";
@@ -143,16 +204,21 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
           </button>
           <ProfilePhotosManager name={profile.fullName} tone={profile.avatarTone} />
           <div className="grid gap-4 lg:grid-cols-2">
-            {(Object.keys(SECTIONS) as SectionKey[]).map((key) => (
-              <section key={key} className={`card p-5 ${key === "about" ? "lg:order-first lg:col-span-2" : ""}`}>
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-lg font-semibold">{SECTIONS[key].title}</h2>
-                  <Button variant="quiet" className="-mr-2" aria-label={`Edit ${SECTIONS[key].title.toLowerCase()}`} onClick={() => setEditing(key)}><Pencil className="h-4 w-4" aria-hidden="true" /> Edit</Button>
-                </div>
-                {key === "about" && profile.about.trim() && <p className="mb-4 whitespace-pre-line leading-relaxed text-stone-700">{profile.about}</p>}
-                <Facts rows={rows[key]} />
-              </section>
-            ))}
+            {SECTION_KEYS.map((key) => {
+              const title = sectionTitle(key, voice(profile));
+              // Nothing to show until the question is answered with something other than "no horoscopes".
+              const unasked = key === "birth" && (!isBirthStatus(profile.birthTimeStatus) || profile.birthTimeStatus === "NOT_USED");
+              return (
+                <section key={key} className={`card p-5 ${key === "about" ? "lg:order-first lg:col-span-2" : ""}`}>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h2 className="text-lg font-semibold">{title}</h2>
+                    {!unasked && <Button variant="quiet" className="-mr-2" aria-label={`Edit ${title.toLowerCase()}`} onClick={() => setEditing(key)}><Pencil className="h-4 w-4" aria-hidden="true" /> Edit</Button>}
+                  </div>
+                  {key === "about" && profile.about.trim() && <p className="mb-4 whitespace-pre-line leading-relaxed text-stone-700">{profile.about}</p>}
+                  {unasked ? <Button variant="quiet" className="-ml-4" onClick={() => setEditing(key)}>Add birth details</Button> : <Facts rows={rows[key]} />}
+                </section>
+              );
+            })}
           </div>
         </div>
       ) : (
@@ -169,7 +235,8 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
           <p className="flex flex-wrap gap-x-5 gap-y-2 px-1 text-sm"><Link className="link" href="/safety">Safety advice</Link><Link className="link" href="/privacy">Privacy policy</Link><Link className="link" href="/terms">Terms of use</Link></p>
         </div>
       )}
-      {editing && <EditSheet section={editing} profile={profile} onSaved={onProfile} onClose={() => setEditing(null)} />}
+      {editing === "birth" && <BirthSheet profile={profile} onSaved={(next) => onProfile({ ...profile, ...next })} onClose={() => setEditing(null)} />}
+      {editing && editing !== "birth" && <EditSheet section={editing} profile={profile} onSaved={(next) => onProfile({ ...profile, ...next })} onClose={() => setEditing(null)} />}
       {preview && <ProfileSheet c={preview} preview onClose={() => setPreview(null)} />}
     </>
   );

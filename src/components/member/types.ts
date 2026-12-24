@@ -100,6 +100,8 @@ export interface Preference {
 export interface MyProfile extends BiodataCandidate {
   /** Null for a bureau's client. Members always have one. */
   userId?: string | null;
+  /** The account holder's own name, for a profile made for someone else. */
+  accountName?: string | null;
   visibleToBureaus: boolean;
   hideContactInfo: boolean;
   profileStatus: string;

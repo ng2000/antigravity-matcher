@@ -33,6 +33,7 @@ export function ChoiceGroup({
   onChange,
   size = "chip",
   className,
+  selectOnMove = true,
 }: {
   label: string;
   hint?: string;
@@ -42,10 +43,12 @@ export function ChoiceGroup({
   onChange: (value: string) => void;
   size?: "chip" | "card";
   className?: string;
+  /** Off where choosing changes the screen: the arrow keys then only move, and Space chooses. */
+  selectOnMove?: boolean;
 }) {
   const items = toChoices(options);
   const { id, aria, messages } = useFieldMessages(hint, error);
-  const roving = useRovingFocus(items.length, items.findIndex((o) => o.value === value), (index) => onChange(items[index].value));
+  const roving = useRovingFocus(items.length, items.findIndex((o) => o.value === value), selectOnMove ? (index) => onChange(items[index].value) : undefined);
   return (
     <div className={className}>
       <p id={id} className="label">{label}</p>
@@ -103,6 +106,11 @@ interface PickerOptions {
   /** Only for the place search, so the keyboard does not cover a short list. */
   autoFocusSearch?: boolean;
   searchLabel?: string;
+  /** The label of the text box under "Other". */
+  otherLabel?: string;
+  otherMax?: number;
+  /** The value the list opens scrolled to, when nothing is chosen. */
+  startAt?: string;
 }
 
 export function PickerSheet({
@@ -117,6 +125,9 @@ export function PickerSheet({
   source,
   autoFocusSearch = false,
   searchLabel = "Search",
+  otherLabel = "Other",
+  otherMax = 60,
+  startAt,
   footer,
 }: PickerOptions & { title: string; selected: string[]; onChange: (next: string[]) => void; onClose: () => void; footer?: React.ReactNode }) {
   const items = toChoices(options);
@@ -130,6 +141,14 @@ export function PickerSheet({
   const [otherOpen, setOtherOpen] = useState(typed.length > 0);
   const [otherText, setOtherText] = useState(typed[0] ?? "");
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const openAt = useRef(selected[0] ?? startAt);
+  // After the sheet has opened: nothing inside a closed dialog can be scrolled.
+  useEffect(() => {
+    const index = items.findIndex((o) => o.value === openAt.current);
+    if (startAt && index >= 0) listRef.current?.children[index]?.scrollIntoView({ block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
@@ -183,7 +202,7 @@ export function PickerSheet({
     <Sheet title={title} full onClose={onClose} footer={footer ?? (multi ? <Button className="w-full" onClick={onClose}>Done</Button> : undefined)}>
       {(searchable || common.length > 0) && (
         <div className="sticky top-0 z-10 space-y-3 border-b border-stone-200 bg-surface p-4">
-          {searchable && <input ref={searchRef} type="search" aria-label={searchLabel} placeholder={searchLabel} className="input" value={query} onChange={(e) => setQuery(e.target.value)} />}
+          {searchable && <input ref={searchRef} type="search" aria-label={searchLabel} placeholder={searchLabel} className="input" value={query} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} onChange={(e) => setQuery(e.target.value)} />}
           {common.length > 0 && !needle && (
             <div className="flex flex-wrap gap-2">
               {common.map((value) => (
@@ -197,7 +216,7 @@ export function PickerSheet({
       )}
       {state === "busy" && <p role="status" className="flex items-center gap-2 px-5 py-3 text-sm text-stone-600"><Spinner /><span className="sr-only">Searching</span></p>}
       {problem && <p role="alert" className="px-5 py-3 text-sm text-rose-700">{problem}</p>}
-      <ul className="divide-y divide-stone-200">
+      <ul ref={listRef} className="divide-y divide-stone-200">
         {shown.map((o) => {
           const on = selected.includes(o.value);
           return (
@@ -217,7 +236,7 @@ export function PickerSheet({
             <button type="button" aria-expanded={otherOpen} className={row} onClick={() => setOtherOpen((open) => !open)}>Other</button>
             {otherOpen && (
               <form className="flex gap-2 px-5 pb-4" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); useOther(); }}>
-                <input aria-label="Other" className="input" maxLength={60} value={otherText} onChange={(e) => setOtherText(e.target.value)} />
+                <input aria-label={otherLabel} placeholder={otherLabel === "Other" ? undefined : otherLabel} className="input" maxLength={otherMax} value={otherText} onChange={(e) => setOtherText(e.target.value)} />
                 <Button type="submit">Done</Button>
               </form>
             )}

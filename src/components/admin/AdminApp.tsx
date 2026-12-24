@@ -4,11 +4,13 @@ import { Building2, ChevronLeft, ChevronRight, Flag, KeyRound, LayoutDashboard, 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, CITY_STATE, COMMUNITIES, RELIGIONS } from "@/lib/constants";
+import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
 import { AppShell, PageTitle, ToastProvider } from "../AppShell";
 import type { BiodataCandidate } from "../BiodataModal";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
-import { profileDraft, SECTIONS, SectionFields, sectionPayload, type SectionKey } from "../member/ProfileFields";
+import { BirthDetails, birthPayload, birthValueOf, focusFirstError, type BirthHandle, type BirthValue } from "../member/BirthDetails";
+import { draftPayload, profileDraft, SECTION_KEYS, SECTIONS, SectionFields, sectionTitle, validateDraft } from "../member/ProfileFields";
 import { Button, EmptyState, ErrorState, Field, PasswordField, SelectField, Sheet, SheetCancel, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
 
 interface Overview {
@@ -84,17 +86,23 @@ function Filter({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
-type EditableProfile = Omit<BiodataCandidate, "hobbies"> & { hobbies: string[]; verificationStatus: string; profileStatus: string; visibleToBureaus: boolean; hideContactInfo: boolean };
+const PROFILE_KEYS = SECTION_KEYS.flatMap((key) => SECTIONS[key].keys).filter((key) => key !== "accountName");
+
+type EditableProfile = Omit<BiodataCandidate, "hobbies"> & { managedByBureauId?: string | null; hobbies: string[]; verificationStatus: string; profileStatus: string; visibleToBureaus: boolean; hideContactInfo: boolean };
 
 /** Full profile review: photos, every field, and the moderation decision in one place. */
 function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [original, setOriginal] = useState<EditableProfile | null>(null);
   const [draft, setDraft] = useState<ReturnType<typeof profileDraft> | null>(null);
-  const [flags, setFlags] = useState({ visibleToBureaus: true, blurPhotos: false, hideContactInfo: true, verificationStatus: "", profileStatus: "" });
+  const [flags, setFlags] = useState({ visibleToBureaus: true, blurPhotos: false, hideContactInfo: true, shareHoroscope: false, verificationStatus: "", profileStatus: "" });
+  const [birth, setBirth] = useState<BirthValue>(() => birthValueOf(null));
+  const [tried, setTried] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const birthBlock = useRef<BirthHandle>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const keys = Object.keys(SECTIONS) as SectionKey[];
+  const flagsOf = (p: EditableProfile) => ({ visibleToBureaus: p.visibleToBureaus, blurPhotos: p.blurPhotos, hideContactInfo: p.hideContactInfo, shareHoroscope: Boolean(p.shareHoroscope), verificationStatus: p.verificationStatus, profileStatus: p.profileStatus });
   const toDraft = (p: EditableProfile) => profileDraft({ ...p, hobbies: JSON.stringify(p.hobbies) } as BiodataCandidate);
 
   const load = useCallback(async () => {
@@ -103,7 +111,8 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
       const { candidate: p } = await request<{ candidate: EditableProfile }>(`/api/admin/candidates/${id}`);
       setOriginal(p);
       setDraft(toDraft(p));
-      setFlags({ visibleToBureaus: p.visibleToBureaus, blurPhotos: p.blurPhotos, hideContactInfo: p.hideContactInfo, verificationStatus: p.verificationStatus, profileStatus: p.profileStatus });
+      setFlags(flagsOf(p));
+      setBirth(birthValueOf(p));
     } catch (err) {
       setError(messageOf(err));
     }
@@ -114,17 +123,25 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
 
   const dirty = Boolean(
     original && draft &&
-      JSON.stringify([draft, flags]) !==
-        JSON.stringify([toDraft(original), { visibleToBureaus: original.visibleToBureaus, blurPhotos: original.blurPhotos, hideContactInfo: original.hideContactInfo, verificationStatus: original.verificationStatus, profileStatus: original.profileStatus }])
+      JSON.stringify([draft, birth, flags]) !== JSON.stringify([toDraft(original), birthValueOf(original), flagsOf(original)])
   );
+  // Only the format of what is typed is checked here: a half-finished profile can still be moderated.
+  const check = draft ? validateDraft(PROFILE_KEYS, draft, new Set()) : {};
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!original || !draft) return;
-    const all = (d: ReturnType<typeof profileDraft>) => Object.assign({}, ...keys.map((k) => sectionPayload(k, d))) as Record<string, unknown>;
-    const before: Record<string, unknown> = { ...all(toDraft(original)), ...original, hobbies: original.hobbies, heightCm: Number(toDraft(original).heightCm) };
+    setTried(true);
+    const birthOk = birthBlock.current?.validate() ?? true;
+    if (Object.keys(check).length > 0) return focusFirstError(form.current);
+    if (!birthOk) return;
+    const before: Record<string, unknown> = { ...draftPayload(PROFILE_KEYS, toDraft(original)), ...flagsOf(original) };
     // Send only what changed, so a half-finished member profile can still be moderated.
-    const change = Object.fromEntries(Object.entries({ ...all(draft), ...flags }).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k] ?? null)));
+    const change = {
+      ...Object.fromEntries(Object.entries({ ...draftPayload(PROFILE_KEYS, draft), ...flags }).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k]))),
+      // The birth answers go together: the server reads one against another.
+      ...(JSON.stringify(birth) === JSON.stringify(birthValueOf(original)) ? {} : birthPayload(birth, { ...draft, gotra: original.gotra })),
+    };
     if (Object.keys(change).length === 0) {
       onClose();
       return;
@@ -149,7 +166,7 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
       ) : (
         <div className="space-y-8 p-5">
           <ProfilePhotosManager name={original.fullName} tone={original.avatarTone} candidateId={id} />
-          <form id="admin-profile" noValidate onSubmit={save} className="space-y-8">
+          <form id="admin-profile" ref={form} noValidate onSubmit={save} className="space-y-8">
             <section className="rounded-2xl bg-stone-100 p-4">
               <h3 className="mb-3 text-lg font-semibold">Decision</h3>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -157,16 +174,21 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
                 <SelectField label="Visibility" value={flags.profileStatus} options={[{ value: "ACTIVE", label: "Visible" }, { value: "HIDDEN", label: "Hidden" }, { value: "SUSPENDED", label: "Suspended" }]} onChange={(profileStatus) => setFlags({ ...flags, profileStatus })} />
               </div>
             </section>
-            {keys.map((key) => (
+            {SECTION_KEYS.map((key) => (
               <section key={key}>
-                <h3 className="mb-3 text-lg font-semibold">{key === "about" ? "About them" : SECTIONS[key].title}</h3>
-                <SectionFields section={key} draft={draft} set={(patch) => setDraft((d) => d && { ...d, ...patch })} />
+                <h3 className="mb-3 text-lg font-semibold">{sectionTitle(key, voice(draft, "staff"))}</h3>
+                {key === "birth" ? (
+                  <BirthDetails ref={birthBlock} mode="fields" voice="staff" profile={{ ...draft, gotra: original.gotra }} value={birth} stored={birthValueOf(original)} onChange={setBirth} />
+                ) : (
+                  <SectionFields section={key} voice="staff" byBureau={Boolean(original.managedByBureauId)} draft={draft} set={(patch) => setDraft((d) => d && { ...d, ...patch })} errors={tried ? check : {}} />
+                )}
               </section>
             ))}
             <section className="divide-y divide-stone-200">
               <Switch label="Visible to verified bureaus" checked={flags.visibleToBureaus} onChange={(visibleToBureaus) => setFlags({ ...flags, visibleToBureaus })} />
               <Switch label="Blur photos until a match" checked={flags.blurPhotos} onChange={(blurPhotos) => setFlags({ ...flags, blurPhotos })} />
               <Switch label="Hide contact details until a match" checked={flags.hideContactInfo} onChange={(hideContactInfo) => setFlags({ ...flags, hideContactInfo })} />
+              <Switch label="Share the horoscope" checked={flags.shareHoroscope} onChange={(shareHoroscope) => setFlags({ ...flags, shareHoroscope })} />
             </section>
             <FormError message={error} />
           </form>

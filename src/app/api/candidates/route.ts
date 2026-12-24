@@ -312,12 +312,14 @@ const createClientSchema = z.object({
   heightCm: z.number({ error: "Choose a height." }).int().min(120, "Choose a height.").max(220),
   maritalStatus: z.string().trim().min(1, "Choose a marital status.").max(40),
   religion: z.string().trim().min(1, "Choose a religion.").max(80),
-  community: z.string().trim().min(1, "Choose a community.").max(100),
+  /** Asked of some religions only: checked after parsing. */
+  community: z.string().trim().max(100).default(""),
   motherTongue: z.string().trim().min(1, "Choose a mother tongue.").max(80),
   children: profileFields.children.optional(),
   city: z.string().trim().min(1, "Enter a city.").max(100),
   cityId: profileFields.cityId.optional(),
-  state: z.string().trim().min(1, "Enter a state.").max(100),
+  /** Asked in India only: the location rules below refuse an Indian town without one. */
+  state: z.string().trim().max(100).default(""),
   country: z.string().trim().min(1).max(100).default("India"),
   education: z.string().trim().min(1, "Choose an education level.").max(120),
   college: z.string().trim().max(160).nullable().optional(),
@@ -411,6 +413,7 @@ export async function POST(req: Request) {
   const d = parsed.data;
   const problem = ageProblem(d.dateOfBirth, d.gender);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+  if (communityRule(d.religion) === "required" && !d.community) return fail(400, "Choose a community.", undefined, { field: "community" });
   const location = locationChanges({ city: "", state: "", country: "India" }, { cityId: d.cityId, city: d.city, state: d.state, country: d.country });
   if (!location.ok) return fail(400, "Enter a state.", undefined, { field: location.field });
   Object.assign(d, location.data);

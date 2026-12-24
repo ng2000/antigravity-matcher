@@ -74,6 +74,7 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       profileCode: true,
       fullName: true,
       managedByLabel: true,
+      managedByBureauId: true,
       gender: true,
       dateOfBirth: true,
       heightCm: true,

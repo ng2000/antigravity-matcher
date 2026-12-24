@@ -1,51 +1,91 @@
 "use client";
 
 import { ArrowLeft, Check } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
+import { LIVE_REQUIREMENTS, missingForLive } from "@/lib/profile-tiers";
+import { voice } from "@/lib/voice";
 import { useSignOut } from "../AppShell";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
 import { Button, Switch, FormError } from "../ui";
 import { Logo } from "../ui/Logo";
-import { profileDraft, SECTIONS, SectionFields, sectionPayload, type SectionKey } from "./ProfileFields";
+import { focusFirstError } from "./BirthDetails";
+import { draftPayload, profileDraft, requiredFor, SECTIONS, SectionFields, sectionTitle, validateDraft, type Draft, type FieldKey } from "./ProfileFields";
 import type { MyProfile } from "./types";
 
-const STEPS: (SectionKey | "photos")[] = ["basics", "roots", "career", "family", "about", "photos"];
-const SHORT = ["Basics", "Roots", "Work", "Family", "About", "Photos"];
+type Step = "basics" | "background" | "work" | "family" | "about" | "photos";
+const STEPS: Step[] = ["basics", "background", "work", "family", "about", "photos"];
+const SHORT = ["Basics", "Religion", "Work", "Family", "About", "Photos"];
+/** Diet is needed before a profile is shown, so it is asked with the basics until the new first run. */
+const STEP_FIELDS: Record<Step, readonly FieldKey[]> = {
+  basics: [...SECTIONS.basics.keys, "diet"],
+  background: SECTIONS.background.keys,
+  work: SECTIONS.work.keys,
+  family: SECTIONS.family.keys,
+  about: SECTIONS.about.keys,
+  photos: ["contactPhone", "contactEmail"],
+};
+/** The about text the server still asks for before a profile can be shown. */
+const ABOUT_MIN = 40;
+
+/** What each step insists on: the tier list's answers for the fields it asks, and the about text. */
+function stepRequired(key: Step, draft: Draft, initial: Draft) {
+  const fields = STEP_FIELDS[key];
+  const required = requiredFor(fields, draft, initial);
+  for (const item of LIVE_REQUIREMENTS) if (fields.includes(item.key as FieldKey)) required.add(item.key as FieldKey);
+  if (key === "about") required.add("about");
+  return required;
+}
 
 function firstIncomplete(p: MyProfile): number {
-  if (!p.religion || !p.community || !p.motherTongue || !p.city) return 0;
-  if (!p.education || !p.profession) return 2;
-  if (p.about.trim().length < 40) return 3;
+  const step = missingForLive(p).find((item) => item.step !== "birth")?.step;
+  // The basics come first here, so a new member starts there.
+  if (step === "background" || step === "basics") return missingForLive(p).some((item) => item.step === "basics") ? 0 : 1;
+  if (step === "work") return 2;
+  if (p.about.trim().length < ABOUT_MIN) return 4;
   return 5;
 }
 
 export function Onboarding({ profile, onDone }: { profile: MyProfile; onDone: (p: MyProfile) => void }) {
   const [step, setStep] = useState(() => firstIncomplete(profile));
   const [draft, setDraft] = useState(() => profileDraft(profile));
+  const [initial] = useState(draft);
   const [privacy, setPrivacy] = useState({
     blurPhotos: profile.blurPhotos,
     visibleToBureaus: profile.visibleToBureaus,
   });
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const form = useRef<HTMLFormElement>(null);
   const { signOut } = useSignOut();
   const key = STEPS[step];
   const last = step === STEPS.length - 1;
+  const check = validateDraft(STEP_FIELDS[key], draft, stepRequired(key, draft, initial), { aboutMin: ABOUT_MIN });
+  const errors = tried ? check : {};
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const go = (to: number) => {
+    setError("");
+    setTried(false);
+    setStep(to);
+    window.scrollTo(0, 0);
+  };
 
   async function next(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    setTried(true);
     setError("");
+    if (Object.keys(check).length > 0) return focusFirstError(form.current);
+    setBusy(true);
     try {
-      const json = key === "photos" ? { ...sectionPayload("contact", draft), ...privacy, completeOnboarding: true } : sectionPayload(key, draft);
-      const { profile: saved } = await request<{ profile: MyProfile }>("/api/profile", { method: "PATCH", json });
+      const fields = draftPayload(STEP_FIELDS[key], draft);
+      const json = key === "photos" ? { ...fields, ...privacy, completeOnboarding: true } : fields;
+      const { profile: saved, horoscope } = await request<{ profile: MyProfile; horoscope: MyProfile["horoscope"] }>("/api/profile", { method: "PATCH", json });
       if (last) {
-        onDone(saved);
+        onDone({ ...saved, horoscope, ...(draft.accountName.trim() ? { accountName: draft.accountName.trim() } : {}) });
         return;
       }
-      setStep(step + 1);
-      window.scrollTo(0, 0);
+      go(step + 1);
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -74,8 +114,8 @@ export function Onboarding({ profile, onDone }: { profile: MyProfile; onDone: (p
           ))}
         </ol>
 
-        <form onSubmit={next}>
-          <h1 className="font-serif text-3xl text-stone-900 sm:text-4xl">{key === "photos" ? "Photos and privacy" : SECTIONS[key].title}</h1>
+        <form ref={form} noValidate onSubmit={next}>
+          <h1 className="font-serif text-3xl text-stone-900 sm:text-4xl">{key === "photos" ? "Photos and privacy" : sectionTitle(key, voice(draft))}</h1>
           <p className="mb-5 mt-1 text-stone-600">
             {key === "photos" ? "Photos are optional and you can add them later. You decide who sees what." : SECTIONS[key].intro}
           </p>
@@ -89,18 +129,18 @@ export function Onboarding({ profile, onDone }: { profile: MyProfile; onDone: (p
               <div className="card p-5">
                 <h2 className="font-semibold">{SECTIONS.contact.title}</h2>
                 <p className="mb-4 text-sm text-stone-600">Shared only with people you match with.</p>
-                <SectionFields section="contact" draft={draft} set={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
+                <SectionFields section="contact" draft={draft} set={set} fields={STEP_FIELDS.photos} errors={errors} />
               </div>
             </div>
           ) : (
             <div className="card p-5 sm:p-6">
-              <SectionFields section={key} draft={draft} set={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
+              <SectionFields section={key} draft={draft} set={set} fields={STEP_FIELDS[key]} errors={errors} minLength={ABOUT_MIN} birthPlace={profile.birthPlace} />
             </div>
           )}
           <FormError message={error} className="mt-4" />
           <div className="mt-6 flex justify-between gap-3">
             {step > 0 ? (
-              <Button variant="quiet" onClick={() => { setError(""); setStep(step - 1); }}><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back</Button>
+              <Button variant="quiet" onClick={() => go(step - 1)}><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back</Button>
             ) : <span />}
             <Button type="submit" busy={busy} className="px-7">{last ? "Show my profile" : "Save and continue"}</Button>
           </div>

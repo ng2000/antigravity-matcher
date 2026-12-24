@@ -27,7 +27,7 @@ export default async function DashboardPage() {
   return (
     <MemberApp
       email={user.email}
-      initialProfile={{ ...withoutCoordinates(candidate), horoscope, photos, onboardedAt: candidate.onboardedAt?.toISOString() ?? null }}
+      initialProfile={{ ...withoutCoordinates(candidate), horoscope, photos, accountName: user.fullName, onboardedAt: candidate.onboardedAt?.toISOString() ?? null }}
       initialPreference={preference}
     />
   );
