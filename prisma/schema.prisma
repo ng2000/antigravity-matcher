@@ -30,6 +30,8 @@ model User {
   reportsFiled   Report[]             @relation("Reporter")
   auditLogs      AuditLog[]
   passwordResets PasswordResetToken[]
+  supportRequests   SupportRequest[]
+  pushSubscriptions PushSubscription[]
 }
 
 // Single-use, short-lived password reset links. Only the SHA-256 hash is stored.
@@ -205,6 +207,7 @@ model CandidatePhoto {
   candidateId String
   pathname    String   @unique
   previewPath String   @unique
+  thumbPath   String?
   sortOrder   Int      @default(0)
   isPrimary   Boolean  @default(false)
   createdAt   DateTime @default(now())
@@ -220,6 +223,7 @@ model PartnerPreference {
   candidateId   String? @unique
   bureauId      String?
   forClientName String?
+  forClientId   String? // one of the bureau's own clients
 
   gender           String? // Male | Female | Any
   minAge           Int     @default(22)
@@ -325,6 +329,7 @@ model BureauNote {
   id            String   @id @default(cuid())
   bureauId      String
   candidateId   String
+  forClientId   String?
   pipelineStage String   @default("SHORTLISTED") // SHORTLISTED | SHARED | FAMILY_INTERESTED | MEETING_FIXED | FINALIZED | CLOSED
   note          String
   updatedAt     DateTime @updatedAt
@@ -359,6 +364,7 @@ model Report {
   details             String?
   status              String   @default("OPEN") // OPEN | RESOLVED | DISMISSED
   resolutionNote      String?
+  evidence            String? // the last messages, as JSON, when the reporter chose to include them
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -379,4 +385,47 @@ model AuditLog {
   actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
+}
+
+/// A request an administrator handles: a forgotten password or a message from the contact page.
+model SupportRequest {
+  id              String    @id @default(cuid())
+  kind            String // PASSWORD_RESET | CONTACT
+  email           String
+  name            String?
+  phone           String?
+  dateOfBirth     String?
+  message         String?
+  userId          String?
+  status          String    @default("OPEN") // OPEN | DONE | DISMISSED
+  note            String?
+  handledByUserId String?
+  createdAt       DateTime  @default(now())
+  handledAt       DateTime?
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+}
+
+/// One phone that asked for notifications.
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  endpoint   String    @unique
+  createdAt  DateTime  @default(now())
+  lastSentAt DateTime?
+  lastKind   String? // interest | match | message
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Keys the server makes for itself (the notification signing key).
+model ServerKey {
+  name       String   @id
+  publicKey  String
+  privateKey String
+  createdAt  DateTime @default(now())
 }
