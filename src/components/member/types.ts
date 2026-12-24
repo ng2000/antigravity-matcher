@@ -1,3 +1,4 @@
+import type { HoroscopeResult } from "@/lib/birth";
 import type { BiodataCandidate } from "../BiodataModal";
 import type { PhotoReference } from "../PhotoGallery";
 
@@ -90,4 +91,6 @@ export interface MyProfile extends BiodataCandidate {
   onboardedAt: string | null;
   /** When the member confirmed the facts on the profile. Empty for members from before the check existed. */
   detailsConfirmedAt?: string | Date | null;
+  /** Calculated on the server from the birth answers, as it stood when the page loaded. */
+  horoscope?: HoroscopeResult;
 }

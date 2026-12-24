@@ -15,6 +15,15 @@ export type SanitizedCandidate<T extends CandidatePrivacyFields = CandidateProfi
 };
 
 /**
+ * Removes where a birth place is on the map. Coordinates and time zone are used only by the
+ * calculation and are never sent to any screen, the owner's included.
+ */
+export function withoutCoordinates<T extends object>(row: T): Omit<T, "birthLat" | "birthLng" | "birthTz"> {
+  const { birthLat: _lat, birthLng: _lng, birthTz: _tz, ...rest } = row as T & { birthLat?: unknown; birthLng?: unknown; birthTz?: unknown };
+  return rest as unknown as Omit<T, "birthLat" | "birthLng" | "birthTz">;
+}
+
+/**
  * Strips private contact info unless the viewer is:
  *  - the owner of the profile,
  *  - the managing marriage bureau,
@@ -58,7 +67,7 @@ export function sanitizeCandidateForViewer<T extends CandidatePrivacyFields>(
         : blank(afterMatch);
 
   return {
-    ...publicCandidate,
+    ...(withoutCoordinates(publicCandidate) as typeof publicCandidate),
     ...hiddenBirth,
     // Everyone sees an age. The exact birth date needs a match, even if contact details are public.
     dateOfBirth: isOwner || isManagingBureau || isAdmin || options.hasMutualMatch ? candidate.dateOfBirth : "",

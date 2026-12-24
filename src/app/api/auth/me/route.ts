@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { withoutCoordinates } from "@/lib/privacy";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,7 @@ export async function GET() {
       fullName: user.fullName,
       role: user.role,
       status: user.status,
-      candidate: user.candidate,
+      candidate: user.candidate && withoutCoordinates(user.candidate),
       bureau: user.bureau,
     },
   });

@@ -302,3 +302,51 @@ export function normaliseBirth(current: BirthState, patch: BirthPatch): BirthOut
   if (sent("birthTimeBand")) cleared.birthTimeBand = null;
   return done(cleared);
 }
+
+/**
+ * The calculated horoscope as the routes send it to a screen. The calculation itself is on the
+ * server (birth-chart.ts); only these shapes are shared with client components.
+ */
+export type HoroscopeNoteCode =
+  | "manglik-needs-time"
+  | "manglik-needs-place"
+  | "place-not-found"
+  | "foreign-place-not-found";
+
+/** Why a value is missing. `place` is the name to print in the two "not found" reasons. */
+export interface HoroscopeNote {
+  code: HoroscopeNoteCode;
+  place?: string;
+}
+
+/** A stretch of a day, or of a part of the day, in which the Moon kept one sign and one star. */
+export interface DayPart {
+  /** "HH:MM". Parts meet: one ends at the minute the next starts. The last may end at "24:00". */
+  start: string;
+  end: string;
+  /** What to save as birthTimeBand to choose this part: one minute inside each change. */
+  band: string;
+  rashi: string;
+  nakshatra: string;
+}
+
+export interface HoroscopeResult {
+  rashi: string | null;
+  nakshatra: string | null;
+  manglik: string | null;
+  /** What the values were worked out from, for the "Worked out for" line. */
+  used: {
+    status: string | null;
+    date: string;
+    time: string | null;
+    band: string | null;
+    place: string | null;
+    /** "Indian time", or the time zone of a place outside India. */
+    timeZone: string;
+  };
+  notes: HoroscopeNote[];
+  /** Rough time only: the minute the Moon moved on, and the two sides. */
+  split: { at: string; before: DayPart; after: DayPart } | null;
+  /** The choices to offer while rashi or nakshatra is unsettled. Empty otherwise. */
+  parts: DayPart[];
+}

@@ -689,7 +689,7 @@ async function main() {
     // Only an exact time is worked out here. A rough or unknown time needs the band calculation,
     // so those profiles start with no rashi or nakshatra, as they would before their first save.
     const stars = exact
-      ? await calculateHoroscope({ dateOfBirth: c.dob, birthTime: birth.time, birthPlace: birth.place })
+      ? (await calculateHoroscope({ dateOfBirth: c.dob, birthTimeStatus: birth.status, birthTime: birth.time, birthPlace: birth.place }, { network: false })).data
       : { rashi: null, nakshatra: null, manglik: null };
     if (exact && !(stars.rashi && stars.nakshatra && stars.manglik)) {
       throw new Error(`Could not work out the horoscope for ${c.code}. Use a listed birth place.`);

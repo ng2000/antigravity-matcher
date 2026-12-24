@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { MemberApp } from "@/components/member/MemberApp";
 import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { horoscopeView } from "@/lib/horoscope-fill";
+import { withoutCoordinates } from "@/lib/privacy";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your matches" };
@@ -19,11 +21,13 @@ export default async function DashboardPage() {
     select: { id: true, sortOrder: true, isPrimary: true },
     orderBy: { sortOrder: "asc" },
   });
+  // Worked out without any outside lookup, so the horoscope can be drawn before the first save.
+  const horoscope = await horoscopeView(candidate);
   // Dates are not serialisable as-is by the client's types, so hand over plain JSON.
   return (
     <MemberApp
       email={user.email}
-      initialProfile={{ ...candidate, photos, onboardedAt: candidate.onboardedAt?.toISOString() ?? null }}
+      initialProfile={{ ...withoutCoordinates(candidate), horoscope, photos, onboardedAt: candidate.onboardedAt?.toISOString() ?? null }}
       initialPreference={preference}
     />
   );

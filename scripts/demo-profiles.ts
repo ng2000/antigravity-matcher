@@ -289,7 +289,7 @@ async function add() {
     if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) continue;
 
     const created = new Date(Date.now() - joined * 86_400_000);
-    const stars = await calculateHoroscope(data);
+    const { data: stars } = await calculateHoroscope(data);
     const user = await prisma.user.create({
       data: {
         email,

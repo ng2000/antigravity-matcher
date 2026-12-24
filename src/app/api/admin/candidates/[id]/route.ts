@@ -3,10 +3,11 @@ import { readJson } from "@/lib/api";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { horoscopeChanges } from "@/lib/horoscope-fill";
+import { horoscopeChanges, horoscopeView } from "@/lib/horoscope-fill";
+import { withoutCoordinates } from "@/lib/privacy";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
-import { ageProblem, dateSchema } from "@/lib/profile-rules";
+import { ageProblem, dateSchema, profileFields } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
 
@@ -32,12 +33,13 @@ const schema = z.object({
   familyValues: z.enum(["Traditional", "Moderate", "Liberal"]).optional(),
   fatherOccupation: z.string().trim().max(120).nullable().optional(),
   motherOccupation: z.string().trim().max(120).nullable().optional(),
-  birthTime: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter the birth time as hours and minutes.").nullable().optional(),
+  birthTimeStatus: profileFields.birthTimeStatus.optional(),
+  birthTime: profileFields.birthTime.optional(),
+  birthTimeBand: profileFields.birthTimeBand.optional(),
   birthPlace: z.string().trim().max(100).nullable().optional(),
-  manglik: z.enum(["Yes", "No", "Partial", "Don't know"]).nullable().optional(),
+  birthPlaceId: profileFields.birthPlaceId.optional(),
+  birthPlaceCountry: profileFields.birthPlaceCountry.optional(),
   gotra: z.string().trim().max(60).nullable().optional(),
-  rashi: z.string().trim().max(40).nullable().optional(),
-  nakshatra: z.string().trim().max(40).nullable().optional(),
   shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(20).optional(),
   diet: z.enum(["Vegetarian", "Non-Vegetarian", "Eggetarian", "Vegan", "Jain"]).optional(),
@@ -86,8 +88,14 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
       familyValues: true,
       fatherOccupation: true,
       motherOccupation: true,
+      children: true,
+      birthTimeStatus: true,
       birthTime: true,
+      birthTimeBand: true,
       birthPlace: true,
+      birthLat: true,
+      birthLng: true,
+      birthTz: true,
       manglik: true,
       gotra: true,
       rashi: true,
@@ -110,7 +118,10 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
   });
   if (!candidate) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
 
-  return NextResponse.json({ candidate: { ...candidate, hobbies: safeJsonArray(candidate.hobbies) } });
+  return NextResponse.json({
+    candidate: { ...withoutCoordinates(candidate), hobbies: safeJsonArray(candidate.hobbies) },
+    horoscope: await horoscopeView(candidate),
+  });
 }
 
 export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
@@ -133,11 +144,13 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   }
 
-  const { hobbies, ...profileData } = parsed.data;
+  const { hobbies, birthPlaceId, birthPlaceCountry, ...profileData } = parsed.data;
+  const birth = await horoscopeChanges(existing.id, { ...profileData, birthPlaceId, birthPlaceCountry });
+  if (!birth.ok) return NextResponse.json({ error: birth.message, field: birth.field }, { status: 400 });
   const updateData = {
     ...profileData,
     ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
-    ...(await horoscopeChanges(existing.id, profileData)),
+    ...birth.data,
   };
 
   try {
@@ -171,7 +184,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       summary: `Admin updated ${candidate.fullName} (${candidate.profileCode}): ${Object.keys(parsed.data).join(", ")}.`,
     });
 
-    return NextResponse.json({ candidate });
+    return NextResponse.json({ candidate: withoutCoordinates(candidate), horoscope: birth.result });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       return NextResponse.json({ error: "Profile or linked account no longer exists." }, { status: 404 });

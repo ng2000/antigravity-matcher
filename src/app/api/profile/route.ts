@@ -4,8 +4,9 @@ import { fail, readJson } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
 import { prisma } from "@/lib/prisma";
-import { horoscopeChanges } from "@/lib/horoscope-fill";
-import { ageProblem, dateSchema } from "@/lib/profile-rules";
+import { horoscopeChanges, horoscopeView } from "@/lib/horoscope-fill";
+import { withoutCoordinates } from "@/lib/privacy";
+import { ageProblem, dateSchema, profileFields } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
 
@@ -35,12 +36,13 @@ const schema = z.object({
   familyValues: z.enum(["Traditional", "Moderate", "Liberal"]).optional(),
   fatherOccupation: optional(),
   motherOccupation: optional(),
-  birthTime: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter the birth time as hours and minutes.").nullable().optional(),
+  birthTimeStatus: profileFields.birthTimeStatus.optional(),
+  birthTime: profileFields.birthTime.optional(),
+  birthTimeBand: profileFields.birthTimeBand.optional(),
   birthPlace: z.string().trim().max(100).nullable().optional(),
-  manglik: z.enum(["Yes", "No", "Partial", "Don't know"]).nullable().optional(),
+  birthPlaceId: profileFields.birthPlaceId.optional(),
+  birthPlaceCountry: profileFields.birthPlaceCountry.optional(),
   gotra: z.string().trim().max(60).nullable().optional(),
-  rashi: z.string().trim().max(40).nullable().optional(),
-  nakshatra: z.string().trim().max(40).nullable().optional(),
   shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(15).optional(),
   diet: z.enum(["Vegetarian", "Eggetarian", "Non-Vegetarian", "Vegan", "Jain"]).optional(),
@@ -70,7 +72,7 @@ const ESSENTIALS = {
 export async function GET() {
   const user = await getCurrentUser();
   if (!user?.candidate) return fail(404, "Candidate profile not found.");
-  return NextResponse.json({ profile: user.candidate });
+  return NextResponse.json({ profile: withoutCoordinates(user.candidate), horoscope: await horoscopeView(user.candidate) });
 }
 
 export async function PATCH(req: Request) {
@@ -105,15 +107,18 @@ export async function PATCH(req: Request) {
   const identityChanged = (["fullName", "gender", "dateOfBirth"] as const).some(
     (key) => fields[key] !== undefined && fields[key] !== current[key]
   );
-  const stars = await horoscopeChanges(current.id, fields);
+  const birth = await horoscopeChanges(current.id, fields);
+  if (!birth.ok) return NextResponse.json({ error: birth.message, field: birth.field }, { status: 400 });
+  // Read by the calculation only; they are not columns.
+  const { birthPlaceId: _placeId, birthPlaceCountry: _placeCountry, ...columns } = fields;
   // The score counts the core details from the moment a profile is shown, which may be this request.
   const onboardedAt = current.onboardedAt ?? (completeOnboarding ? new Date() : null);
   const { id: _id, ...result } = await prisma.$transaction(async (tx) => {
     const updated = await tx.candidateProfile.update({
       where: { id: current.id },
       data: {
-        ...fields,
-        ...stars,
+        ...columns,
+        ...birth.data,
         hobbies: merged.hobbies,
         completionScore: computeCompletionScore({ ...merged, onboardedAt }),
         ...(identityChanged && current.verificationStatus === "VERIFIED" ? { verificationStatus: "PENDING" } : {}),
@@ -137,5 +142,8 @@ export async function PATCH(req: Request) {
     }
     return updated;
   });
-  return NextResponse.json({ profile: { id: current.id, ...result, hobbiesList: safeJsonArray(result.hobbies) } });
+  return NextResponse.json({
+    profile: { id: current.id, ...withoutCoordinates(result), hobbiesList: safeJsonArray(result.hobbies) },
+    horoscope: birth.result,
+  });
 }

@@ -29,6 +29,8 @@ export default function TermsPage() {
       <p>You can delete your account at any time in Settings. We may hide, suspend or remove accounts that break these terms or put others at risk.</p>
       <h2>Our responsibility</h2>
       <p>Sutra helps people meet and doesn&apos;t arrange or guarantee marriages. To the extent the law allows, we aren&apos;t responsible for the conduct of members or bureaus. These terms are governed by the laws of India.</p>
+      <h2>Place names</h2>
+      <p>Place names and coordinates come from GeoNames (<a href="https://www.geonames.org" className="link">geonames.org</a>), used under the Creative Commons Attribution 4.0 licence.</p>
       <h2>Contact</h2>
       <p>For questions or complaints, <ContactLine />.</p>
     </DocumentPage>

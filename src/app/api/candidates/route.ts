@@ -6,10 +6,10 @@ import { prisma } from "@/lib/prisma";
 import { gunaBetween, horoscopeChanges } from "@/lib/horoscope-fill";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { calcAge, computeCompletionScore, createMatchScorer } from "@/lib/matching";
-import { sanitizeCandidateForViewer } from "@/lib/privacy";
+import { sanitizeCandidateForViewer, withoutCoordinates } from "@/lib/privacy";
 import { AVATAR_TONES } from "@/lib/constants";
 import { activeInterest } from "@/lib/interest-rules";
-import { ageProblem, dateSchema, newProfileCode } from "@/lib/profile-rules";
+import { ageProblem, dateSchema, newProfileCode, profileFields } from "@/lib/profile-rules";
 import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
@@ -47,6 +47,7 @@ const CARD_SELECT = {
   rashi: true,
   nakshatra: true,
   shareHoroscope: true,
+  birthTimeStatus: true,
   siblingsCount: true,
   diet: true,
   drinking: true,
@@ -315,12 +316,13 @@ const createClientSchema = z.object({
   familyValues: z.string().trim().min(1, "Choose family values.").max(40),
   fatherOccupation: z.string().trim().max(120).nullable().optional(),
   motherOccupation: z.string().trim().max(120).nullable().optional(),
-  birthTime: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter the birth time as hours and minutes.").nullable().optional(),
+  birthTimeStatus: profileFields.birthTimeStatus.optional(),
+  birthTime: profileFields.birthTime.optional(),
+  birthTimeBand: profileFields.birthTimeBand.optional(),
   birthPlace: z.string().trim().max(100).nullable().optional(),
-  manglik: z.enum(["Yes", "No", "Partial", "Don't know"]).nullable().optional(),
+  birthPlaceId: profileFields.birthPlaceId.optional(),
+  birthPlaceCountry: profileFields.birthPlaceCountry.optional(),
   gotra: z.string().trim().max(60).nullable().optional(),
-  rashi: z.string().trim().max(40).nullable().optional(),
-  nakshatra: z.string().trim().max(40).nullable().optional(),
   shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(20),
   diet: z.string().trim().min(1, "Choose a diet.").max(40),
@@ -356,12 +358,13 @@ const updateManagedClientSchema = z.object({
   familyValues: z.string().max(40).optional(),
   fatherOccupation: z.string().max(120).nullable().optional(),
   motherOccupation: z.string().max(120).nullable().optional(),
-  birthTime: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter the birth time as hours and minutes.").nullable().optional(),
+  birthTimeStatus: profileFields.birthTimeStatus.optional(),
+  birthTime: profileFields.birthTime.optional(),
+  birthTimeBand: profileFields.birthTimeBand.optional(),
   birthPlace: z.string().trim().max(100).nullable().optional(),
-  manglik: z.enum(["Yes", "No", "Partial", "Don't know"]).nullable().optional(),
+  birthPlaceId: profileFields.birthPlaceId.optional(),
+  birthPlaceCountry: profileFields.birthPlaceCountry.optional(),
   gotra: z.string().trim().max(60).nullable().optional(),
-  rashi: z.string().trim().max(40).nullable().optional(),
-  nakshatra: z.string().trim().max(40).nullable().optional(),
   shareHoroscope: z.boolean().optional(),
   siblingsCount: z.number().int().min(0).max(20).optional(),
   diet: z.string().max(40).optional(),
@@ -408,7 +411,8 @@ export async function POST(req: Request) {
     contactPhone: d.contactPhone ?? null,
   });
 
-  const stars = await horoscopeChanges(null, d);
+  const birth = await horoscopeChanges(null, d);
+  if (!birth.ok) return NextResponse.json({ error: birth.message, field: birth.field }, { status: 400 });
   const candidate = await prisma.candidateProfile.create({
     data: {
       profileCode,
@@ -436,12 +440,9 @@ export async function POST(req: Request) {
       motherOccupation: d.motherOccupation || null,
       birthTime: d.birthTime || null,
       birthPlace: d.birthPlace || null,
-      manglik: d.manglik || null,
       gotra: d.gotra || null,
-      rashi: d.rashi || null,
-      nakshatra: d.nakshatra || null,
       shareHoroscope: d.shareHoroscope ?? false,
-      ...stars,
+      ...birth.data,
       siblingsCount: d.siblingsCount,
       diet: d.diet,
       drinking: d.drinking,
@@ -471,7 +472,7 @@ export async function POST(req: Request) {
     summary: `${user.bureau.businessName} added offline client profile ${candidate.fullName} (${candidate.profileCode}).`,
   });
 
-  return NextResponse.json({ candidate }, { status: 201 });
+  return NextResponse.json({ candidate: withoutCoordinates(candidate), horoscope: birth.result }, { status: 201 });
 }
 
 export async function PATCH(req: Request) {
@@ -504,11 +505,13 @@ export async function PATCH(req: Request) {
   const problem = ageProblem(parsed.data.dateOfBirth ?? existing.dateOfBirth, parsed.data.gender ?? existing.gender);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
-  const { hobbies, ...profileData } = parsed.data;
+  const { hobbies, birthPlaceId, birthPlaceCountry, ...profileData } = parsed.data;
+  const birth = await horoscopeChanges(existing.id, { ...profileData, birthPlaceId, birthPlaceCountry });
+  if (!birth.ok) return NextResponse.json({ error: birth.message, field: birth.field }, { status: 400 });
   const updateData = {
     ...profileData,
     ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
-    ...(await horoscopeChanges(existing.id, profileData)),
+    ...birth.data,
   };
 
   const candidate = await prisma.$transaction(async (tx) => {
@@ -531,5 +534,5 @@ export async function PATCH(req: Request) {
     summary: `${user.bureau.businessName} updated client profile ${candidate.fullName} (${candidate.profileCode}): ${Object.keys(parsed.data).join(", ")}.`,
   });
 
-  return NextResponse.json({ candidate });
+  return NextResponse.json({ candidate: withoutCoordinates(candidate), horoscope: birth.result });
 }
