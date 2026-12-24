@@ -12,6 +12,7 @@ const config: Config = {
       colors: {
         canvas: "rgb(var(--canvas) / <alpha-value>)",
         surface: "rgb(var(--surface) / <alpha-value>)",
+        seg: "rgb(var(--seg-on) / <alpha-value>)",
         primary: {
           DEFAULT: "rgb(var(--primary) / <alpha-value>)",
           hover: "rgb(var(--primary-hover) / <alpha-value>)",

@@ -9,7 +9,7 @@ import { AppShell, PageTitle, ToastProvider } from "../AppShell";
 import type { BiodataCandidate } from "../BiodataModal";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
 import { profileDraft, SECTIONS, SectionFields, sectionPayload, type SectionKey } from "../member/ProfileFields";
-import { Button, EmptyState, ErrorState, Field, SelectField, Sheet, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
+import { Button, EmptyState, ErrorState, Field, PasswordField, SelectField, Sheet, SheetCancel, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
 
 interface Overview {
   kpis: { totalUsers: number; totalCandidates: number; totalBureaus: number; pendingBureaus: number; pendingProfiles: number; totalInterests: number; mutualMatches: number; openReports: number };
@@ -112,6 +112,12 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
     void load();
   }, [load]);
 
+  const dirty = Boolean(
+    original && draft &&
+      JSON.stringify([draft, flags]) !==
+        JSON.stringify([toDraft(original), { visibleToBureaus: original.visibleToBureaus, blurPhotos: original.blurPhotos, hideContactInfo: original.hideContactInfo, verificationStatus: original.verificationStatus, profileStatus: original.profileStatus }])
+  );
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!original || !draft) return;
@@ -137,7 +143,7 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
   }
 
   return (
-    <Sheet title={original ? `${original.fullName}, ${original.profileCode}` : "Profile"} size="lg" onClose={onClose} footer={draft && <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="admin-profile" busy={busy}>Save profile</Button></div>}>
+    <Sheet title={original ? `${original.fullName}, ${original.profileCode}` : "Profile"} size="lg" onClose={onClose} dirty={dirty} footer={draft && <div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="admin-profile" busy={busy}>Save profile</Button></div>}>
       {!draft || !original ? (
         <div className="p-5">{error ? <ErrorState message={error} onRetry={load} /> : <div role="status" className="flex h-60 items-center justify-center"><Spinner className="h-6 w-6" /><span className="sr-only">Loading profile</span></div>}</div>
       ) : (
@@ -179,7 +185,7 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
   const [error, setError] = useState("");
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
   return (
-    <Sheet title="Create an account" onClose={onClose} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="new-account" busy={busy}>Create account</Button></div>}>
+    <Sheet title="Create an account" onClose={onClose} dirty={JSON.stringify(form) !== JSON.stringify(NEW_ACCOUNT)} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="new-account" busy={busy}>Create account</Button></div>}>
       <form id="new-account" className="grid gap-4 p-5 sm:grid-cols-2" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -198,7 +204,7 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
         <TextField label="Full name" value={form.fullName} onChange={(fullName) => set({ fullName })} required minLength={2} maxLength={100} autoComplete="off" />
         <TextField label="Email" type="email" value={form.email} onChange={(email) => set({ email })} required autoComplete="off" />
         <TextField label={form.role === "BUREAU" ? "Phone" : "Phone (optional)"} type="tel" value={form.phone} onChange={(phone) => set({ phone })} required={form.role === "BUREAU"} />
-        <TextField label="First password" type="password" value={form.password} onChange={(password) => set({ password })} required minLength={8} maxLength={72} autoComplete="new-password" hint="Ask them to change it after signing in." />
+        <PasswordField label="First password" value={form.password} onChange={(password) => set({ password })} required minLength={8} maxLength={72} autoComplete="new-password" hint="Ask them to change it after signing in." />
         {form.role === "USER" && (
           <>
             <SelectField label="Profile is for a" placeholder="Choose" required value={form.gender} options={[{ value: "Female", label: "Bride" }, { value: "Male", label: "Groom" }]} onChange={(gender) => set({ gender })} />
@@ -231,8 +237,9 @@ function EditAccount({ account, isSelf, onClose, onSaved }: { account: Account; 
   const [bureau, setBureau] = useState({ businessName: account.bureau?.businessName ?? "", licenseNumber: account.bureau?.licenseNumber ?? "", city: account.bureau?.city ?? "", state: account.bureau?.state ?? "", description: account.bureau?.description ?? "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [initial] = useState(() => JSON.stringify([form, bureau]));
   return (
-    <Sheet title={`${ROLES[account.role]} account`} onClose={onClose} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="edit-account" busy={busy}>Save account</Button></div>}>
+    <Sheet title={`${ROLES[account.role]} account`} onClose={onClose} dirty={JSON.stringify([form, bureau]) !== initial} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-account" busy={busy}>Save account</Button></div>}>
       <form id="edit-account" className="grid gap-4 p-5 sm:grid-cols-2" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -281,7 +288,7 @@ function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Sheet title="Set a new password" size="sm" onClose={onClose}>
+    <Sheet title="Set a new password" size="sm" onClose={onClose} dirty={password !== ""}>
       <form className="space-y-4 p-5" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -297,7 +304,7 @@ function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; 
         }
       }}>
         <p className="text-stone-700">For {account.email}. Confirm who you&apos;re talking to first, then share the password securely.</p>
-        <TextField label="New password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" value={password} onChange={setPassword} />
+        <PasswordField label="New password" required minLength={8} maxLength={72} autoComplete="new-password" value={password} onChange={setPassword} />
         <FormError message={error} />
         <Button type="submit" busy={busy} className="w-full">Change password</Button>
       </form>
@@ -410,7 +417,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
       toast(done);
       await load();
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
     } finally {
       setBusy(null);
     }

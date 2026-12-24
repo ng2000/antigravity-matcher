@@ -4,7 +4,7 @@ import { useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, COMMUNITIES, DIETS, EDUCATIONS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
 import { safeJsonArray } from "@/lib/matching";
-import { Button, ChipGroup, SelectField, Sheet, Switch, TextField, useToast, FormError } from "../ui";
+import { Button, ChipGroup, SelectField, Sheet, SheetCancel, Switch, TextField, useToast, FormError } from "../ui";
 import { HEIGHTS } from "../member/ProfileFields";
 import type { Preference } from "../member/types";
 
@@ -35,6 +35,7 @@ export function BriefEditor({ brief, clientNames, onSaved, onClose }: { brief: B
     mustHaveReligion: brief?.mustHaveReligion ?? false,
     mustHaveLocation: brief?.mustHaveLocation ?? false,
   });
+  const [initial] = useState(() => JSON.stringify(form));
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
 
   async function save(e: React.FormEvent) {
@@ -66,7 +67,7 @@ export function BriefEditor({ brief, clientNames, onSaved, onClose }: { brief: B
   }
 
   return (
-    <Sheet title={brief ? "Edit brief" : "New client brief"} size="lg" onClose={onClose} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="brief-form" busy={busy}>Save brief</Button></div>}>
+    <Sheet title={brief ? "Edit brief" : "New client brief"} size="lg" onClose={onClose} dirty={JSON.stringify(form) !== initial} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="brief-form" busy={busy}>Save brief</Button></div>}>
       <form id="brief-form" onSubmit={save} className="space-y-6 p-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Name of this brief" value={form.label} onChange={(label) => set({ label })} required maxLength={120} placeholder="e.g. Meera, first choice" />

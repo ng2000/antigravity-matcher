@@ -111,7 +111,7 @@ function Conversation({ thread, myId, onBack, onEnded, onActivity }: { thread: T
       setMessages((current) => [...data.messages, ...(current ?? [])]);
       setHasOlder(data.hasOlder);
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
     } finally {
       setLoadingOlder(false);
     }
@@ -127,7 +127,7 @@ function Conversation({ thread, myId, onBack, onEnded, onActivity }: { thread: T
       setDraft("");
       onActivity();
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
     } finally {
       setSending(false);
     }
@@ -140,7 +140,7 @@ function Conversation({ thread, myId, onBack, onEnded, onActivity }: { thread: T
       toast(`Your match with ${thread.fullName} has ended.`);
       onEnded();
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
       setEnding(false);
     }
   }
@@ -150,7 +150,7 @@ function Conversation({ thread, myId, onBack, onEnded, onActivity }: { thread: T
     try {
       setProfile((await request<{ candidate: Candidate }>(`/api/candidates/${peer}`)).candidate);
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
     }
   }
 

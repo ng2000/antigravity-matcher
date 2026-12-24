@@ -57,7 +57,7 @@ export function PreferencesView({ preference, myGender, onSaved, onBack }: { pre
       toast("Preferences saved. Your matches are updated.");
       onSaved(saved);
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
       setBusy(false);
     }
   }

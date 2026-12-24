@@ -10,7 +10,7 @@ import { AccountSettings } from "../AccountSettings";
 import { AppShell, PageTitle, ToastProvider } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { ProfileSheet } from "../member/ProfileSheet";
-import { Button, EmptyState, ErrorState, Field, Segmented, SelectField, Sheet, TextField, useTab, useToast } from "../ui";
+import { Button, EmptyState, ErrorState, Field, FormError, Segmented, SelectField, Sheet, TextField, useTab, useToast } from "../ui";
 import { BriefEditor, type Brief } from "./BriefEditor";
 import { ClientEditor } from "./ClientEditor";
 import type { BureauCandidate, BureauInfo, FollowUp, Introduction, Party } from "./types";
@@ -93,6 +93,8 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   const [introNote, setIntroNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [introTab, setIntroTab] = useState<"received" | "sent">("received");
+  // A failure in the note or introduction sheet shows inside that sheet.
+  const [sheetError, setSheetError] = useState("");
 
   useEffect(() => {
     const timer = setTimeout(() => setQ(query.trim()), 350);
@@ -124,7 +126,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
       setState("ready");
     } catch (err) {
       if (id !== requestId.current) return;
-      if (page > 1) toast(messageOf(err));
+      if (page > 1) toast.error(messageOf(err));
       setError(messageOf(err));
       setState(page === 1 ? "error" : "ready");
     }
@@ -159,13 +161,14 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
     void loadSide();
   }, [loadSide]);
 
-  async function act(key: string, work: () => Promise<void>) {
+  async function act(key: string, work: () => Promise<void>, onError: (message: string) => void = toast.error) {
     if (busy) return;
     setBusy(key);
+    setSheetError("");
     try {
       await work();
     } catch (err) {
-      toast(messageOf(err));
+      onError(messageOf(err));
     } finally {
       setBusy(null);
     }
@@ -191,11 +194,14 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
     setOpen(null);
     setIntroFrom((current) => (options.some((x) => x.id === current) ? current : options[0]?.id ?? ""));
     setIntroNote("");
+    setSheetError("");
     setIntroTo(c);
   }
 
-  const noteEditor = (c: BureauCandidate) =>
+  const noteEditor = (c: BureauCandidate) => {
+    setSheetError("");
     setNoteFor({ id: c.id, fullName: c.fullName, pipelineStage: c.bureauNote?.pipelineStage ?? "SHORTLISTED", note: c.bureauNote?.note ?? "" });
+  };
 
   const waiting = received.filter((r) => r.status === "PENDING").length;
   const isMine = (c: BureauCandidate) => c.managedByBureauId === bureau.id;
@@ -283,7 +289,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
                     })}><Trash2 className="h-4 w-4" aria-hidden="true" /> Delete brief</Button>
                   </>
                 )}
-                <label className="flex items-center gap-2 text-[15px]"><input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} className="h-4 w-4 accent-[#7e1f57]" /> Saved only</label>
+                <label className="flex items-center gap-2 text-[15px]"><input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} className="h-4 w-4 accent-primary" /> Saved only</label>
                 <p className="ml-auto text-sm text-stone-600" aria-live="polite">{state === "ready" && `${total} ${total === 1 ? "profile" : "profiles"}`}</p>
               </div>
             </div>
@@ -445,10 +451,11 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
               setNoteFor(null);
               toast("Follow-up saved.");
               await loadSide();
-            });
+            }, setSheetError);
           }}>
             <SelectField label="Stage" value={noteFor.pipelineStage} options={PIPELINE_STAGES.map((s) => ({ value: s.key, label: s.label }))} onChange={(pipelineStage) => setNoteFor({ ...noteFor, pipelineStage })} />
             <Field label="Private note" hint="Only your bureau can read this.">{(id) => <textarea id={id} rows={5} maxLength={1000} className="input" value={noteFor.note} onChange={(e) => setNoteFor({ ...noteFor, note: e.target.value })} />}</Field>
+            <FormError message={sheetError} />
             <Button type="submit" busy={busy === "note"} className="w-full">Save follow-up</Button>
           </form>
         </Sheet>
@@ -468,10 +475,11 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
                 toast(matched ? "It's a match: they had already shown interest." : interest.status === "ACCEPTED" ? "These two are already matched." : `Introduction sent to ${introTo.fullName}.`);
                 setIntroTo(null);
                 await loadSide();
-              });
+              }, setSheetError);
             }}>
               <SelectField label="Your client" value={introFrom} options={introOptions.map((c) => ({ value: c.id, label: `${c.fullName}, ${c.age}, ${c.city}` }))} onChange={setIntroFrom} />
               <Field label="Message (optional)" hint="They see your bureau's name with it.">{(id) => <textarea id={id} rows={4} maxLength={400} className="input" value={introNote} onChange={(e) => setIntroNote(e.target.value)} placeholder="Why you think these two would get along" />}</Field>
+              <FormError message={sheetError} />
               <Button type="submit" busy={busy === "intro"} className="w-full">{busy !== "intro" && <Send className="h-4 w-4" aria-hidden="true" />} Send introduction</Button>
             </form>
           )}
@@ -510,7 +518,7 @@ function BureauSettings({ bureau, email, onSaved }: { bureau: BureauInfo; email:
           onSaved({ ...bureau, ...profile });
           toast("Bureau details saved.");
         } catch (err) {
-          toast(messageOf(err));
+          toast.error(messageOf(err));
         } finally {
           setBusy(false);
         }

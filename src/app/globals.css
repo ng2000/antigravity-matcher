@@ -51,6 +51,8 @@
   --blue-700: 29 78 190;
   --purple-100: 240 229 254;
   --purple-700: 112 40 190;
+  /* The selected segment: lighter than its track in both themes. */
+  --seg-on: var(--surface);
 }
 
 :root[data-theme="dark"] {
@@ -102,6 +104,7 @@
   --blue-700: 156 194 254;
   --purple-100: 60 32 92;
   --purple-700: 212 178 254;
+  --seg-on: var(--stone-300);
 }
 
 html {
@@ -111,6 +114,16 @@ html {
   font-synthesis-weight: none;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  /* Keeps a focused or revealed control clear of the fixed bars. */
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 9rem;
+}
+
+@media (min-width: 1024px) {
+  html {
+    scroll-padding-top: 1rem;
+    scroll-padding-bottom: 1rem;
+  }
 }
 
 body {
@@ -136,6 +149,11 @@ dialog {
   color: inherit;
 }
 
+/* Headings take focus when the view changes; they are not controls, so they show no ring. */
+h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
 dialog::backdrop {
   background: rgb(20 8 18 / 0.6);
 }
@@ -152,11 +170,15 @@ dialog::backdrop {
   }
 
   .input {
-    @apply w-full rounded-xl border border-stone-300 bg-surface px-3.5 py-2.5 text-base text-stone-900 placeholder:text-stone-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25 disabled:bg-stone-100 disabled:text-stone-500 sm:text-sm;
+    @apply w-full rounded-xl border border-stone-400 bg-surface px-3.5 py-2.5 text-base text-stone-900 placeholder:text-stone-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25 disabled:bg-stone-100 disabled:text-stone-500 sm:text-sm;
   }
 
   select.input {
     @apply cursor-pointer;
+  }
+
+  .input[aria-invalid="true"] {
+    @apply border-rose-600;
   }
 
   .label {
@@ -167,7 +189,7 @@ dialog::backdrop {
   .btn-secondary,
   .btn-danger,
   .btn-quiet {
-    @apply inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55;
   }
 
   .btn-primary {
@@ -188,6 +210,11 @@ dialog::backdrop {
 
   .icon-btn {
     @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-stone-600 transition-colors hover:bg-stone-100 disabled:opacity-40;
+  }
+
+  /* Room for the bar of StickyActions, which reports its own height (safe area included). */
+  .pad-actions {
+    padding-bottom: calc(var(--actions-h, 6rem) + 1rem);
   }
 
   .link {
@@ -222,6 +249,7 @@ dialog::backdrop {
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }

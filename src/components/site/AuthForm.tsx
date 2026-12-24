@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, CITY_STATE, MANAGED_BY } from "@/lib/constants";
-import { Button, Segmented, SelectField, TextField, FormError } from "../ui";
+import { Button, PasswordField, Segmented, SelectField, TextField, FormError } from "../ui";
 
 export type AuthMode = "login" | "register" | "bureau";
 
@@ -81,10 +81,10 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
           </>
         )}
         <TextField label={mode === "register" && relative ? "Your email" : "Email"} type="email" value={form.email} onChange={(email) => set({ email })} required maxLength={254} autoComplete="username" />
-        <TextField label="Password" type="password" value={form.password} onChange={(password) => set({ password })} required minLength={mode === "login" ? undefined : 8} maxLength={mode === "login" ? 200 : 72} hint={mode === "login" ? undefined : "At least 8 characters."} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+        <PasswordField label="Password" value={form.password} onChange={(password) => set({ password })} required minLength={mode === "login" ? undefined : 8} maxLength={mode === "login" ? 200 : 72} hint={mode === "login" ? undefined : "At least 8 characters."} autoComplete={mode === "login" ? "current-password" : "new-password"} />
         {mode !== "login" && (
           <label className="flex items-start gap-3 text-[15px] text-stone-700">
-            <input type="checkbox" required checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[#7e1f57]" />
+            <input type="checkbox" required checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-primary" />
             <span>
               {mode === "register" ? (relative ? "They know about this profile and are looking to marry. " : "I'm looking to marry. ") : "I have my clients' consent to share their details. "}
               I accept the <Link className="link" href="/terms" target="_blank">terms</Link> and <Link className="link" href="/privacy" target="_blank">privacy policy</Link>.
@@ -152,7 +152,7 @@ export function ResetForm() {
         setState("idle");
       }
     }}>
-      <TextField label="New password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" hint="At least 8 characters." value={password} onChange={setPassword} />
+      <PasswordField label="New password" required minLength={8} maxLength={72} autoComplete="new-password" hint="At least 8 characters." value={password} onChange={setPassword} />
       {error && <p role="alert" className="text-[15px] text-rose-700">{error} <Link href="/forgot-password" className="link">Request a new link</Link></p>}
       <Button type="submit" busy={state === "busy"} className="w-full">Save new password</Button>
     </form>

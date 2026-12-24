@@ -154,7 +154,7 @@ export function MatchesView({
           setError(messageOf(err));
           setState("error");
         } else {
-          toast(messageOf(err));
+          toast.error(messageOf(err));
           setState("ready");
         }
       }
@@ -178,7 +178,7 @@ export function MatchesView({
     try {
       await work();
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
     } finally {
       setBusy(null);
     }
@@ -218,7 +218,7 @@ export function MatchesView({
                 setItems((list) => (list.some((x) => x.id === c.id) ? list : [...list.slice(0, Math.max(0, at)), c, ...list.slice(Math.max(0, at))]));
                 setTotal((n) => n + 1);
               })
-              .catch((err) => toast(messageOf(err)));
+              .catch((err) => toast.error(messageOf(err)));
           },
         });
       }),

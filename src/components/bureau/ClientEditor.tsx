@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
-import { Button, Sheet, Switch, useToast, FormError } from "../ui";
+import { Button, Sheet, SheetCancel, Switch, useToast, FormError } from "../ui";
 import { BLANK_DRAFT, profileDraft, SECTIONS, SectionFields, sectionPayload, type SectionKey } from "../member/ProfileFields";
 import type { BureauCandidate } from "./types";
 
@@ -18,6 +18,7 @@ export function ClientEditor({ client, onSaved, onClose }: { client: BureauCandi
     hideContactInfo: client?.hideContactInfo ?? true,
   });
   const [consent, setConsent] = useState(false);
+  const [initial] = useState(() => JSON.stringify([draft, privacy]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -40,7 +41,7 @@ export function ClientEditor({ client, onSaved, onClose }: { client: BureauCandi
   }
 
   return (
-    <Sheet title={client ? client.fullName : "Add a client"} size="lg" onClose={onClose} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>{client ? "Close" : "Cancel"}</Button><Button type="submit" form="client-form" busy={busy}>{client ? "Save changes" : "Add client"}</Button></div>}>
+    <Sheet title={client ? client.fullName : "Add a client"} size="lg" onClose={onClose} dirty={JSON.stringify([draft, privacy]) !== initial} footer={<div className="flex justify-end gap-2"><SheetCancel>{client ? "Close" : "Cancel"}</SheetCancel><Button type="submit" form="client-form" busy={busy}>{client ? "Save changes" : "Add client"}</Button></div>}>
       <div className="space-y-8 p-5">
         {client && <ProfilePhotosManager name={client.fullName} tone={client.avatarTone} candidateId={client.id} />}
         <form id="client-form" onSubmit={save} className="space-y-8">
@@ -61,7 +62,7 @@ export function ClientEditor({ client, onSaved, onClose }: { client: BureauCandi
           </section>
           {!client && (
             <label className="flex items-start gap-3 text-[15px]">
-              <input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[#7e1f57]" />
+              <input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-primary" />
               My client knows about this profile and agrees to these details being shared on Sutra.
             </label>
           )}

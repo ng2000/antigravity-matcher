@@ -1,3 +1,11 @@
+/** A refusal from the server. `field` and `step` say where the answer that needs fixing is. */
+export class RequestError extends Error {
+  constructor(message: string, readonly status: number, readonly field?: string, readonly step?: string) {
+    super(message);
+    this.name = "RequestError";
+  }
+}
+
 /** Same-origin JSON request. Throws an Error whose message is safe to show to the user. */
 export async function request<T = Record<string, unknown>>(
   url: string,
@@ -20,7 +28,7 @@ export async function request<T = Record<string, unknown>>(
   if (res.status === 401 && !url.startsWith("/api/auth/")) {
     window.location.assign("/login");
   }
-  if (!res.ok) throw new Error(data.error || "Something went wrong on our side. Try again shortly.");
+  if (!res.ok) throw new RequestError(data.error || "Something went wrong on our side. Try again shortly.", res.status, data.field, data.step);
   return data as T;
 }
 

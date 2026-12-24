@@ -9,7 +9,7 @@ import { factRows, NOT_ADDED, pickFacts } from "@/lib/profile-tiers";
 import { AccountSettings } from "../AccountSettings";
 import { PageTitle } from "../AppShell";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
-import { Button, Segmented, Sheet, Switch, useToast, FormError } from "../ui";
+import { Button, Segmented, Sheet, SheetCancel, Switch, useToast, FormError } from "../ui";
 import { profileDraft, SECTIONS, SectionFields, sectionPayload, type SectionKey } from "./ProfileFields";
 import { Facts, ProfileSheet } from "./ProfileSheet";
 import type { MyProfile } from "./types";
@@ -17,6 +17,7 @@ import type { MyProfile } from "./types";
 function EditSheet({ section, profile, onSaved, onClose }: { section: SectionKey; profile: MyProfile; onSaved: (p: MyProfile) => void; onClose: () => void }) {
   const toast = useToast();
   const [draft, setDraft] = useState(() => profileDraft(profile));
+  const [initial] = useState(() => JSON.stringify(draft));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save(e: React.FormEvent) {
@@ -34,7 +35,7 @@ function EditSheet({ section, profile, onSaved, onClose }: { section: SectionKey
     }
   }
   return (
-    <Sheet title={SECTIONS[section].title} onClose={onClose} footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="edit-section" busy={busy}>Save</Button></div>}>
+    <Sheet title={SECTIONS[section].title} onClose={onClose} dirty={JSON.stringify(draft) !== initial} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-section" busy={busy}>Save</Button></div>}>
       <form id="edit-section" onSubmit={save} className="space-y-4 p-5">
         {section === "basics" && profile.verificationStatus === "VERIFIED" && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Changing the name, date of birth or bride/groom choice sends your profile for review again.</p>}
         <SectionFields section={section} draft={draft} set={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
@@ -66,7 +67,7 @@ function BlockedList() {
                 setBlocked((list) => list.filter((x) => x.id !== b.id));
                 toast(`${b.fullName} is unblocked.`);
               } catch (err) {
-                toast(messageOf(err));
+                toast.error(messageOf(err));
               } finally {
                 setBusy("");
               }
@@ -98,7 +99,7 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
       const { profile: saved } = await request<{ profile: MyProfile }>("/api/profile", { method: "PATCH", json: change });
       onProfile(saved);
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
     } finally {
       setSaving("");
     }
@@ -122,7 +123,7 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
 
   return (
     <>
-      <PageTitle title="You" action={<Button variant="secondary" onClick={async () => { try { setPreview(await loadPreview()); } catch (err) { toast(messageOf(err)); } }}><Eye className="h-4 w-4" aria-hidden="true" /> See what others see</Button>}>{profile.profileCode} · {review}</PageTitle>
+      <PageTitle title="You" action={<Button variant="secondary" onClick={async () => { try { setPreview(await loadPreview()); } catch (err) { toast.error(messageOf(err)); } }}><Eye className="h-4 w-4" aria-hidden="true" /> See what others see</Button>}>{profile.profileCode} · {review}</PageTitle>
       <div className="mb-5 max-w-sm">
         <Segmented label="Section" value={tab} onChange={setTab} options={[{ value: "profile", label: "Profile" }, { value: "settings", label: "Settings" }]} />
       </div>

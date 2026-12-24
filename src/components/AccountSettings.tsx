@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { Button, Segmented, Sheet, TextField, useToast, FormError } from "./ui";
+import { Button, PasswordField, Segmented, Sheet, useToast, FormError } from "./ui";
 
 type Theme = "system" | "light" | "dark";
 
@@ -73,7 +73,7 @@ export function AccountSettings({ email, role }: { email: string; role: "USER" |
               await request("/api/account/sessions", { method: "DELETE" });
               toast("Signed out on every other device.");
             } catch (err) {
-              toast(messageOf(err));
+              toast.error(messageOf(err));
             }
           }}>Sign out other devices</Button>
           {role !== "ADMIN" && <Button variant="quiet" className="text-rose-700" onClick={() => open("delete")}>Delete account</Button>}
@@ -90,8 +90,8 @@ export function AccountSettings({ email, role }: { email: string; role: "USER" |
               toast("Password changed. Other devices are signed out.");
             });
           }}>
-            <TextField label="Current password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />
-            <TextField label="New password" type="password" autoComplete="new-password" required minLength={8} maxLength={72} hint="At least 8 characters." value={next} onChange={setNext} />
+            <PasswordField label="Current password" autoComplete="current-password" required value={current} onChange={setCurrent} />
+            <PasswordField label="New password" autoComplete="new-password" required minLength={8} maxLength={72} hint="At least 8 characters." value={next} onChange={setNext} />
             <FormError message={error} />
             <Button type="submit" busy={busy} className="w-full">Change password</Button>
           </form>
@@ -107,7 +107,7 @@ export function AccountSettings({ email, role }: { email: string; role: "USER" |
             });
           }}>
             <p className="text-stone-700">{role === "BUREAU" ? "This permanently removes your bureau, your managed client profiles, their photos, notes and introductions." : "This permanently removes your profile, photos, matches and messages."} It can&apos;t be undone.</p>
-            <TextField label="Enter your password to confirm" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />
+            <PasswordField label="Enter your password to confirm" autoComplete="current-password" required value={current} onChange={setCurrent} />
             <FormError message={error} />
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => open(null)}>Keep account</Button>

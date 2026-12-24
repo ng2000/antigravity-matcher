@@ -1,0 +1,61 @@
+/**
+ * The open sheets, shared by the toast (which renders inside the topmost dialog) and the
+ * address hooks (which must not add a history entry on top of a sheet's own entry).
+ */
+const dialogs: HTMLDialogElement[] = [];
+const listeners = new Set<() => void>();
+const waiting: (() => void)[] = [];
+let historySheets = 0;
+let popping = false;
+
+const changed = () => listeners.forEach((listener) => listener());
+
+export const subscribeDialogs = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+export const topDialog = () => dialogs[dialogs.length - 1] ?? null;
+
+export function addDialog(dialog: HTMLDialogElement) {
+  dialogs.push(dialog);
+  changed();
+  return () => {
+    const at = dialogs.indexOf(dialog);
+    if (at >= 0) dialogs.splice(at, 1);
+    changed();
+  };
+}
+
+/** The ids of the sheets that own the current history entry, outermost first. */
+export const sheetEntries = (): string[] => (window.history.state as { sheets?: string[] } | null)?.sheets ?? [];
+
+export function countHistorySheet(step: 1 | -1) {
+  historySheets += step;
+}
+
+/** Removes the top sheet's entry. history.back() is asynchronous, so the entry still counts until popstate. */
+export function popSheetEntry() {
+  popping = true;
+  window.history.back();
+}
+
+/** True while a sheet's history entry is on top: pushing now would be undone by the sheet closing. */
+export function sheetOnTop() {
+  return typeof window !== "undefined" && (historySheets > 0 || popping) && sheetEntries().length > 0;
+}
+
+/** Runs an address change once no sheet entry is on top. */
+export function afterSheets(change: () => void) {
+  if (sheetOnTop()) waiting.push(change);
+  else change();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    popping = false;
+    // After every other popstate listener, so they read the address before anything new is pushed.
+    setTimeout(() => {
+      if (!sheetOnTop()) waiting.splice(0).forEach((change) => change());
+    });
+  });
+}

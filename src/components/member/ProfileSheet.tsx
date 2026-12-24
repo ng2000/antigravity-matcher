@@ -8,7 +8,7 @@ import { safeJsonArray } from "@/lib/matching";
 import { factRows } from "@/lib/profile-tiers";
 import { BiodataModal } from "../BiodataModal";
 import { PhotoCarousel } from "../PhotoGallery";
-import { Button, Field, Sheet, useToast } from "../ui";
+import { Button, Field, FormError, Sheet, useToast } from "../ui";
 import type { Candidate } from "./types";
 
 export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
@@ -32,9 +32,11 @@ export function ReportSheet({ person, onClose, onBlocked }: { person: { id: stri
   const [details, setDetails] = useState("");
   const [block, setBlock] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError("");
     try {
       await request("/api/reports", { method: "POST", json: { reportedCandidateId: person.id, reason, details: details.trim() || undefined } });
       if (block) await request("/api/blocks", { method: "POST", json: { candidateId: person.id } });
@@ -42,7 +44,7 @@ export function ReportSheet({ person, onClose, onBlocked }: { person: { id: stri
       onClose();
       if (block) onBlocked();
     } catch (err) {
-      toast(messageOf(err));
+      setError(messageOf(err));
       setBusy(false);
     }
   }
@@ -54,7 +56,7 @@ export function ReportSheet({ person, onClose, onBlocked }: { person: { id: stri
           <legend className="label">What&apos;s wrong?</legend>
           {REASONS.map((r) => (
             <label key={r} className="flex min-h-[40px] items-center gap-3 text-[15px]">
-              <input type="radio" name="reason" required value={r} checked={reason === r} onChange={() => setReason(r)} className="h-4 w-4 accent-[#7e1f57]" /> {r}
+              <input type="radio" name="reason" required value={r} checked={reason === r} onChange={() => setReason(r)} className="h-4 w-4 accent-primary" /> {r}
             </label>
           ))}
         </fieldset>
@@ -62,8 +64,9 @@ export function ReportSheet({ person, onClose, onBlocked }: { person: { id: stri
           {(id) => <textarea id={id} rows={3} maxLength={1000} className="input" value={details} onChange={(e) => setDetails(e.target.value)} />}
         </Field>
         <label className="flex items-center gap-3 text-[15px]">
-          <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="h-4 w-4 accent-[#7e1f57]" /> Also block this person
+          <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="h-4 w-4 accent-primary" /> Also block this person
         </label>
+        <FormError message={error} />
         <Button type="submit" variant="danger" busy={busy} className="w-full">Send report</Button>
       </form>
     </Sheet>
@@ -73,15 +76,17 @@ export function ReportSheet({ person, onClose, onBlocked }: { person: { id: stri
 export function BlockSheet({ person, onClose, onBlocked }: { person: { id: string; fullName: string }; onClose: () => void; onBlocked: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   async function confirm() {
     setBusy(true);
+    setError("");
     try {
       await request("/api/blocks", { method: "POST", json: { candidateId: person.id } });
       toast(`${person.fullName} is blocked.`);
       onClose();
       onBlocked();
     } catch (err) {
-      toast(messageOf(err));
+      setError(messageOf(err));
       setBusy(false);
     }
   }
@@ -89,6 +94,7 @@ export function BlockSheet({ person, onClose, onBlocked }: { person: { id: strin
     <Sheet title={`Block ${person.fullName}?`} size="sm" onClose={onClose}>
       <div className="space-y-5 p-5">
         <p className="text-stone-700">You won&apos;t see each other anywhere on Sutra, and any match or chat between you ends. They aren&apos;t notified.</p>
+        <FormError message={error} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button variant="danger" busy={busy} onClick={confirm}>Block</Button>
@@ -113,7 +119,7 @@ export function InterestButton({ c, actions, className = "" }: { c: Candidate; a
   const status = c.interest?.status;
   if (status === "ACCEPTED") {
     return c.managedByBureau ? (
-      <span className={`inline-flex min-h-[42px] items-center justify-center rounded-xl bg-emerald-50 px-4 text-sm font-semibold text-emerald-700 ${className}`}>Matched</span>
+      <span className={`inline-flex min-h-[44px] items-center justify-center rounded-xl bg-emerald-50 px-4 text-sm font-semibold text-emerald-700 ${className}`}>Matched</span>
     ) : (
       <Button className={className} onClick={() => actions.onMessage(c.id)}><MessageCircle className="h-4 w-4" aria-hidden="true" /> Message</Button>
     );
@@ -122,7 +128,7 @@ export function InterestButton({ c, actions, className = "" }: { c: Candidate; a
     return <Button variant="secondary" busy={busy} className={className} onClick={() => actions.onWithdraw(c)}>Withdraw interest</Button>;
   }
   if (status === "DECLINED" && c.interest?.direction === "sent") {
-    return <span className={`inline-flex min-h-[42px] items-center justify-center rounded-xl bg-stone-100 px-4 text-sm font-medium text-stone-600 ${className}`}>Not a match</span>;
+    return <span className={`inline-flex min-h-[44px] items-center justify-center rounded-xl bg-stone-100 px-4 text-sm font-medium text-stone-600 ${className}`}>Not a match</span>;
   }
   const received = c.interest?.direction === "received" && status === "PENDING";
   return (

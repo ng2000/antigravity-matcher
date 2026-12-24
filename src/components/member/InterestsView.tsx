@@ -54,7 +54,7 @@ export function InterestsView({
       onChanged();
       await load();
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
       await load();
     } finally {
       setBusy(null);
@@ -66,7 +66,7 @@ export function InterestsView({
     try {
       setOpen((await request<{ candidate: Candidate }>(`/api/candidates/${id}`)).candidate);
     } catch (err) {
-      toast(messageOf(err));
+      toast.error(messageOf(err));
     } finally {
       setBusy(null);
     }
@@ -91,7 +91,7 @@ export function InterestsView({
         setOpen({ ...c, shortlisted });
         toast(shortlisted ? "Saved." : "Removed from saved.");
       } catch (err) {
-        toast(messageOf(err));
+        toast.error(messageOf(err));
       }
     },
     onMessage,
