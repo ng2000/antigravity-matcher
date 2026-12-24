@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { canTransition, decideSend, strongestInterest } from "@/lib/interest-rules";
 import { calcAge } from "@/lib/matching";
+import { contactPersonFor } from "@/lib/privacy";
 import { rateLimit } from "@/lib/rate-limit";
 import { isBlockedPair, notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
@@ -24,6 +25,7 @@ const OTHER_SELECT = {
   avatarTone: true,
   blurPhotos: true,
   managedByLabel: true,
+  user: { select: { fullName: true } },
   contactPhone: true,
   contactEmail: true,
   managedByBureau: { select: { businessName: true } },
@@ -92,6 +94,7 @@ export async function GET() {
           canChat: other.userId !== null,
           contactPhone: accepted ? other.contactPhone : null,
           contactEmail: accepted ? other.contactEmail : null,
+          contactPerson: contactPersonFor(other, other.user?.fullName, { matched: accepted, privileged: false }),
         },
       };
     });
@@ -99,7 +102,12 @@ export async function GET() {
   }
 
   if (user.role === "BUREAU" && user.bureau) {
-    const person = { select: { id: true, profileCode: true, fullName: true, city: true, contactPhone: true, contactEmail: true } };
+    const person = {
+      select: {
+        id: true, profileCode: true, fullName: true, city: true, contactPhone: true, contactEmail: true,
+        managedByLabel: true, user: { select: { fullName: true } },
+      },
+    };
     const [interests, received] = await Promise.all([
       prisma.interest.findMany({
         where: { initiatedByBureauId: user.bureau.id },
@@ -122,7 +130,13 @@ export async function GET() {
     type Party = (typeof interests)[number]["fromCandidate"];
     const protect = (rows: typeof interests) =>
       rows.map((row) => {
-        const hide = (p: Party) => (row.status === "ACCEPTED" ? p : { ...p, contactPhone: null, contactEmail: null });
+        const accepted = row.status === "ACCEPTED";
+        // The account holder's name never leaves as it is stored: only contactPerson, after a match.
+        const hide = ({ user: account, managedByLabel, ...p }: Party) => ({
+          ...p,
+          ...(accepted ? {} : { contactPhone: null, contactEmail: null }),
+          contactPerson: contactPersonFor({ ...p, managedByLabel }, account?.fullName, { matched: accepted, privileged: false }),
+        });
         return { ...row, fromCandidate: hide(row.fromCandidate), toCandidate: hide(row.toCandidate) };
       });
     return NextResponse.json({ interests: protect(interests), received: protect(received) });

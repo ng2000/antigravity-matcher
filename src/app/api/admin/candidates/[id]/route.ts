@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { readJson } from "@/lib/api";
+import { fail, readJson } from "@/lib/api";
+import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
+import { locationChanges } from "@/lib/places";
+import { LIVE_REQUIREMENTS, lostRequirement, savedCleanUps } from "@/lib/profile-tiers";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -19,10 +22,12 @@ const schema = z.object({
   heightCm: z.number().int().min(120).max(220).optional(),
   maritalStatus: z.enum(["Never Married", "Divorced", "Widowed", "Awaiting Divorce"]).optional(),
   religion: z.string().trim().min(1).max(80).optional(),
-  community: z.string().trim().min(1).max(100).optional(),
+  community: profileFields.community.optional(),
+  children: profileFields.children.optional(),
   motherTongue: z.string().trim().min(1).max(80).optional(),
   city: z.string().trim().min(1).max(100).optional(),
-  state: z.string().trim().min(1).max(100).optional(),
+  cityId: profileFields.cityId.optional(),
+  state: z.string().trim().max(100).optional(),
   country: z.string().trim().min(1).max(100).optional(),
   education: z.string().trim().min(1).max(120).optional(),
   college: z.string().trim().max(160).nullable().optional(),
@@ -136,7 +141,6 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
   const existing = await prisma.candidateProfile.findUnique({
     where: { id: (await context.params).id },
-    select: { id: true, userId: true, dateOfBirth: true, gender: true },
   });
   if (!existing) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
   if (parsed.data.dateOfBirth || parsed.data.gender) {
@@ -144,7 +148,15 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   }
 
-  const { hobbies, birthPlaceId, birthPlaceCountry, ...profileData } = parsed.data;
+  const { hobbies, birthPlaceId, birthPlaceCountry, cityId, ...profileData } = parsed.data;
+  if (profileData.contactPhone) {
+    const phone = normalisePhone(profileData.contactPhone);
+    if (!phone) return fail(400, PHONE_MESSAGE, undefined, { field: "contactPhone" });
+    profileData.contactPhone = phone;
+  }
+  const location = locationChanges(existing, { cityId, city: profileData.city, state: profileData.state, country: profileData.country });
+  if (!location.ok) return fail(400, location.field === "state" ? "Enter a state." : "Enter a city.", undefined, { field: location.field });
+  Object.assign(profileData, location.data, savedCleanUps(existing, profileData));
   const birth = await horoscopeChanges(existing.id, { ...profileData, birthPlaceId, birthPlaceCountry });
   if (!birth.ok) return NextResponse.json({ error: birth.message, field: birth.field }, { status: 400 });
   const updateData = {
@@ -152,6 +164,15 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
     ...birth.data,
   };
+  // An administrator cannot take a required answer off a profile that is shown either.
+  if (existing.onboardedAt) {
+    const next = { ...existing, ...updateData };
+    const lost = lostRequirement(existing, next);
+    if (lost) {
+      const item = LIVE_REQUIREMENTS.find((entry) => entry.key === lost)!;
+      return fail(400, item.message(next), undefined, { field: lost, step: item.step });
+    }
+  }
 
   try {
     const candidate = await prisma.$transaction(async (tx) => {
@@ -164,10 +185,12 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
         where: { id: updated.id },
         data: { completionScore },
       });
-      if (existing.userId && parsed.data.fullName !== undefined) {
+      // A relative's account keeps its own holder's name.
+      const renamed = parsed.data.fullName !== undefined || (parsed.data.managedByLabel === "Self" && existing.managedByLabel !== "Self");
+      if (existing.userId && renamed && completed.managedByLabel === "Self") {
         await tx.user.update({
           where: { id: existing.userId },
-          data: { fullName: parsed.data.fullName },
+          data: { fullName: completed.fullName },
         });
       }
       return completed;

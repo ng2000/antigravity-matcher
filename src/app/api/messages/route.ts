@@ -4,6 +4,7 @@ import { fail, readJson } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { calcAge } from "@/lib/matching";
+import { contactPersonFor } from "@/lib/privacy";
 import { rateLimit } from "@/lib/rate-limit";
 import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
@@ -87,6 +88,8 @@ export async function GET(req: Request) {
       city: true,
       profession: true,
       avatarTone: true,
+      managedByLabel: true,
+      user: { select: { fullName: true } },
       photos: { select: { id: true, sortOrder: true, isPrimary: true }, orderBy: { sortOrder: "asc" as const }, take: 1 },
     },
   };
@@ -135,6 +138,7 @@ export async function GET(req: Request) {
           profession: other.profession,
           avatarTone: other.avatarTone,
           photos: other.photos,
+          contactPerson: contactPersonFor(other, other.user?.fullName, { matched: true, privileged: false }),
           lastMessage: last?.body ?? null,
           lastMessageMine: last?.mine ?? false,
           lastMessageAt: last?.createdAt ?? i.updatedAt,

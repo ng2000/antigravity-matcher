@@ -4,7 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { gunaBetween } from "@/lib/horoscope-fill";
 import { getCurrentUser } from "@/lib/auth";
 import { calcAge, computeMatchScore } from "@/lib/matching";
-import { sanitizeCandidateForViewer } from "@/lib/privacy";
+import { CARD_SELECT } from "@/lib/candidate-select";
+import { stateOfCity } from "@/lib/places";
+import { contactPersonFor, sanitizeCandidateForViewer } from "@/lib/privacy";
+import { withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
 import { activeInterest } from "@/lib/interest-rules";
 import { isBlockedPair } from "@/lib/visibility";
 
@@ -19,12 +22,9 @@ export async function GET(
 
   const candidate = await prisma.candidateProfile.findUnique({
     where: { id: (await context.params).id },
-    include: {
-      user: { select: { status: true } },
-      photos: {
-        select: { id: true, sortOrder: true, isPrimary: true },
-        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      },
+    select: {
+      ...CARD_SELECT,
+      profileStatus: true,
       managedByBureau: {
         select: { id: true, businessName: true, city: true, contactPhone: true, approvalStatus: true },
       },
@@ -81,7 +81,7 @@ export async function GET(
     }
   }
 
-  const { user: _account, userId: _userId, ...profile } = candidate;
+  const { user: account, ...profile } = candidate;
   const safe = sanitizeCandidateForViewer(profile, {
     viewerRole: user.role,
     viewerCandidateId: user.candidate?.id,
@@ -89,7 +89,8 @@ export async function GET(
     hasMutualMatch,
   });
 
-  const match = computeMatchScore(candidate, user.candidate?.preference);
+  // Scored without defaults nobody chose, so the criteria never print one.
+  const match = computeMatchScore(withoutUnconfirmedDefaults(candidate), user.candidate?.preference, { stateOf: stateOfCity });
   let bureauNote = null;
   if (user.role === "BUREAU" && user.bureau) {
     bureauNote = await prisma.bureauNote.findUnique({
@@ -106,6 +107,10 @@ export async function GET(
     candidate: {
       ...safe,
       managedByBureau: candidate.managedByBureau,
+      contactPerson: contactPersonFor(candidate, account?.fullName, {
+        matched: hasMutualMatch,
+        privileged: isOwn || isManaged || user.role === "ADMIN",
+      }),
       age: calcAge(candidate.dateOfBirth),
       matchScore: match.score,
       matchReasons: match.reasons,

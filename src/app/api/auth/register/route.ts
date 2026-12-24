@@ -25,6 +25,8 @@ const schema = z.discriminatedUnion("role", [
     managedByLabel: z.string().refine((v) => MANAGED_BY.includes(v), "Choose who is creating this profile."),
     gender: z.enum(["Male", "Female"], { error: "Choose bride or groom." }),
     dateOfBirth: dateSchema,
+    // The person making a profile for someone else; a relative's account carries their own name.
+    accountName: z.string().trim().min(2, "Enter your own name.").max(100).optional(),
   }),
   z.object({
     role: z.literal("BUREAU"),
@@ -54,7 +56,7 @@ export async function POST(req: Request) {
       data: {
         email: data.email,
         passwordHash,
-        fullName: data.fullName,
+        fullName: data.role === "USER" && data.managedByLabel !== "Self" ? data.accountName ?? data.fullName : data.fullName,
         role: data.role,
         emailVerified: false,
         termsAcceptedAt: new Date(),

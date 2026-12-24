@@ -2,6 +2,19 @@ import type { HoroscopeResult } from "@/lib/birth";
 import type { BiodataCandidate } from "../BiodataModal";
 import type { PhotoReference } from "../PhotoGallery";
 
+/** Who made a profile for someone else. Sent only after a match. */
+export type ContactPerson = { name: string; relation: string };
+
+/** What the starting preference was made from, as the reply to "Show my profile" gives it. */
+export interface Started {
+  gender: string;
+  minAge: number;
+  maxAge: number;
+  religion: string | null;
+  community: string | null;
+  city: string | null;
+}
+
 export type InterestLink = { id: string; status: string; direction: "sent" | "received" };
 
 export interface Candidate extends BiodataCandidate {
@@ -11,6 +24,7 @@ export interface Candidate extends BiodataCandidate {
   /** Guna milan with the viewer; present only when both people share their horoscope. */
   guna?: { total: number; max: number; kootas: { key: string; label: string; score: number; max: number }[] } | null;
   shortlisted: boolean;
+  contactPerson?: ContactPerson | null;
   interest: InterestLink | null;
 }
 
@@ -38,6 +52,7 @@ export interface InterestItem {
     canChat: boolean;
     contactPhone: string | null;
     contactEmail: string | null;
+    contactPerson?: ContactPerson | null;
   };
 }
 
@@ -51,6 +66,7 @@ export interface Thread {
   profession: string;
   avatarTone: string;
   photos: PhotoReference[];
+  contactPerson?: ContactPerson | null;
   lastMessage: string | null;
   lastMessageMine: boolean;
   lastMessageAt: string;

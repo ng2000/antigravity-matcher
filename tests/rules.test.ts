@@ -7,7 +7,9 @@ import { citiesMatching, sameCity } from "../src/lib/constants";
 import { activeInterest, canTransition, decideSend, strongestInterest } from "../src/lib/interest-rules";
 import { calcAge, createMatchScorer } from "../src/lib/matching";
 import { formatPhone, normalisePhone, PHONE_MESSAGE, whatsappDigits } from "../src/lib/phone";
-import { sanitizeCandidateForViewer } from "../src/lib/privacy";
+import { gunaBetween } from "../src/lib/horoscope-fill";
+import { locationChanges } from "../src/lib/places";
+import { contactPersonFor, sanitizeCandidateForViewer } from "../src/lib/privacy";
 import { ageProblem, dateSchema, needsReviewAgain, newProfileCode, profileFields, storedBlanks } from "../src/lib/profile-rules";
 
 const root = typeof __dirname === "string" ? join(__dirname, "..") : process.cwd();
@@ -369,6 +371,83 @@ test("private details stay private until a match", () => {
   assert.deepEqual(birthSeen("USER", true, { shareHoroscope: true }), ["Mesha (Aries)", "Pune", "ROUGH", "04:00-08:00"]);
   assert.equal(birthSeen("USER", false, { shareHoroscope: true, birthTimeStatus: "NOT_USED" })[2], null, "\"We do not use horoscopes\" is never shown to others");
   assert.deepEqual(birthSeen("ADMIN", false), ["Mesha (Aries)", "Pune", "ROUGH", "04:00-08:00"]);
+});
+
+const birthRow = {
+  id: "a", userId: "u1", onboardedAt: "2026-01-01", detailsConfirmedAt: "2026-01-02", dateOfBirth: "1998-04-02", gender: "Female",
+  managedByBureauId: null as string | null, hideContactInfo: true, contactPhone: "+919876543210", contactEmail: "a@b.c",
+  shareHoroscope: true, rashi: "Mesha (Aries)", nakshatra: "Ashwini", manglik: "No", gotra: "Kashyap",
+  birthTimeStatus: "EXACT" as string | null, birthTime: "06:45", birthTimeBand: "04:00-08:00", birthPlace: "Pune",
+  birthLat: 18.5, birthLng: 73.8, birthTz: "Asia/Kolkata",
+  familyType: "Nuclear", familyValues: "Moderate", siblingsCount: 1, diet: "Vegetarian", drinking: "No", smoking: "No",
+  heightCm: 160, maritalStatus: "Never Married",
+};
+const HORO = ["rashi", "nakshatra", "manglik", "gotra"];
+const TIMES = ["birthTime", "birthPlace", "birthTimeBand", "birthTimeStatus"];
+const view = (over: Partial<typeof birthRow>, viewer: "other" | "matched" | "owner" | "bureau" | "admin") =>
+  sanitizeCandidateForViewer({ ...birthRow, ...over }, {
+    viewerRole: viewer === "admin" ? "ADMIN" : viewer === "bureau" ? "BUREAU" : "USER",
+    viewerCandidateId: viewer === "owner" ? "a" : "x",
+    viewerBureauId: viewer === "bureau" ? "b" : null,
+    hasMutualMatch: viewer === "matched",
+  }) as unknown as Record<string, unknown>;
+const hidden = (row: Record<string, unknown>) => [...HORO, ...TIMES].filter((key) => row[key] === null);
+
+test("birth columns follow sharing and the match, and coordinates reach nobody", () => {
+  for (const viewer of ["other", "matched", "owner", "bureau", "admin"] as const) {
+    const row = view(viewer === "bureau" ? { managedByBureauId: "b" } : {}, viewer);
+    for (const key of ["birthLat", "birthLng", "birthTz", "detailsConfirmedAt", "userId"]) assert.ok(!(key in row), viewer + " " + key);
+  }
+  assert.deepEqual(hidden(view({ shareHoroscope: false }, "matched")), [...HORO, ...TIMES]);
+  assert.deepEqual(hidden(view({}, "other")), TIMES);
+  assert.deepEqual(hidden(view({}, "matched")), []);
+  assert.deepEqual(hidden(view({ shareHoroscope: false }, "owner")), []);
+  // Not asked yet: the values may have been typed, so others get none of the three.
+  assert.deepEqual(hidden(view({ birthTimeStatus: null }, "other")), ["rashi", "nakshatra", "manglik", ...TIMES]);
+  assert.deepEqual(hidden(view({ birthTimeStatus: null }, "matched")), ["rashi", "nakshatra", "manglik", "birthTimeStatus"]);
+  assert.equal(view({ birthTimeStatus: null }, "owner").rashi, "Mesha (Aries)");
+});
+
+test("defaults nobody chose are blank for others and stored values for the owner, bureau and admin", () => {
+  const rows = ["familyType", "familyValues", "siblingsCount", "diet", "drinking", "smoking", "heightCm", "maritalStatus"] as const;
+  const values = (row: Record<string, unknown>) => rows.map((key) => row[key]);
+  const stored = ["Nuclear", "Moderate", 1, "Vegetarian", "No", "No", 160, "Never Married"];
+  assert.deepEqual(values(view({ detailsConfirmedAt: "" }, "other")), ["", "", -1, "", "", "", 0, ""]);
+  assert.deepEqual(values(view({ detailsConfirmedAt: "" }, "owner")), stored);
+  assert.deepEqual(values(view({ detailsConfirmedAt: "" }, "admin")), stored);
+  assert.deepEqual(values(view({ detailsConfirmedAt: "", managedByBureauId: "b" }, "bureau")), stored);
+  assert.deepEqual(values(view({}, "other")), stored);
+});
+
+test("the contact person is named only after a match, and only when it is someone else", () => {
+  const profile = { managedByLabel: "Parent", fullName: "Asha Rao" };
+  const matched = { matched: true, privileged: false };
+  assert.deepEqual(contactPersonFor(profile, "Ramesh Rao", matched), { name: "Ramesh Rao", relation: "parent" });
+  assert.deepEqual(contactPersonFor({ ...profile, managedByLabel: "Sibling" }, "Ravi", { matched: false, privileged: true }), { name: "Ravi", relation: "brother or sister" });
+  assert.equal(contactPersonFor(profile, "  asha  RAO ", matched), null);
+  assert.equal(contactPersonFor(profile, "", matched), null);
+  for (const managedByLabel of ["Self", "Bureau"]) assert.equal(contactPersonFor({ ...profile, managedByLabel }, "Ramesh", matched), null);
+  // Public contact details open the phone, never the relative's name.
+  const open = sanitizeCandidateForViewer({ ...birthRow, hideContactInfo: false }, { viewerRole: "USER", viewerCandidateId: "x" });
+  assert.equal(open.contactUnlocked, true);
+  assert.equal(contactPersonFor(profile, "Ramesh Rao", { matched: false, privileged: false }), null);
+});
+
+test("no guna milan while the birth question is unanswered", () => {
+  const bride = { gender: "Female", rashi: "Mesha (Aries)", nakshatra: "Ashwini", shareHoroscope: true, birthTimeStatus: "EXACT" as string | null };
+  const groom = { ...bride, gender: "Male" };
+  assert.ok(gunaBetween(bride, groom));
+  assert.equal(gunaBetween(bride, { ...groom, birthTimeStatus: null }), null);
+  assert.equal(gunaBetween({ ...bride, birthTimeStatus: "" }, groom), null);
+});
+
+test("where someone lives: the listed spelling, and a state only in India", () => {
+  const pune = { city: "Pune", state: "Maharashtra", country: "India" };
+  assert.deepEqual(locationChanges(pune, { city: "bangalore" }), { ok: true, data: { city: "Bengaluru", state: "Karnataka" } });
+  assert.deepEqual(locationChanges(pune, { city: "Zzqx Nagar" }), { ok: false, field: "state" });
+  assert.deepEqual(locationChanges(pune, { city: "Dubai", country: "UAE" }), { ok: true, data: { city: "Dubai", country: "UAE", state: "" } });
+  assert.deepEqual(locationChanges(pune, {}), { ok: true, data: {} });
+  assert.deepEqual(locationChanges(pune, { cityId: 999_999_999 }), { ok: false, field: "city" });
 });
 
 test("profile codes don't repeat", () => {

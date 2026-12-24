@@ -183,6 +183,34 @@ export function resolveCity(input: {
   return { city: titleCase(city), ...(state !== undefined ? { state } : {}) };
 }
 
+export type LocationChanges =
+  | { ok: true; data: { city?: string; state?: string; country?: string } }
+  | { ok: false; field: "city" | "state" };
+
+/**
+ * The where-they-live part of a profile save: the columns to write, through resolveCity(). A
+ * state is required only in India, so a typed town the list lacks must come with one.
+ */
+export function locationChanges(
+  current: { city: string; state: string; country: string },
+  sent: { cityId?: number | null; city?: string; state?: string; country?: string }
+): LocationChanges {
+  if (sent.city === undefined && !sent.cityId && sent.state === undefined && sent.country === undefined) return { ok: true, data: {} };
+  const chosen = sent.cityId ? placeById(sent.cityId) : null;
+  if (sent.cityId && !chosen && !sent.city) return { ok: false, field: "city" };
+  // A town chosen from the Indian list is in India, whatever was stored before.
+  const country = sent.country ?? (chosen ? "India" : current.country);
+  const inIndia = !country || keyOf(country) === "india";
+  const resolved = resolveCity({ ...sent, country });
+  const data: { city?: string; state?: string; country?: string } = { ...resolved };
+  if (sent.country !== undefined || chosen) data.country = country;
+  const newCity = resolved.city !== undefined && keyOf(resolved.city) !== keyOf(current.city);
+  // The old state belongs to the old town or country.
+  if (resolved.state === undefined && (newCity || keyOf(country) !== keyOf(current.country))) data.state = "";
+  if (inIndia && (data.city ?? current.city) && !(data.state ?? current.state)) return { ok: false, field: "state" };
+  return { ok: true, data };
+}
+
 // ───────────────────────────── Outside the list ─────────────────────────────
 
 export interface LookupRow {

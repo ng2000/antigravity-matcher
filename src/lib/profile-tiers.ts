@@ -267,6 +267,39 @@ export function missingForLive(profile: TierProfile): MissingAnswer[] {
   }));
 }
 
+/**
+ * The first required answer a save would take away, or null. It compares, so a profile from
+ * before this release that already lacks an answer can still save its other changes. Only for a
+ * profile that has been shown.
+ */
+export function lostRequirement(before: TierProfile, after: TierProfile): RequirementKey | null {
+  const already = new Set(missingForLive(before).map((item) => item.key));
+  return missingForLive(after).find((item) => !already.has(item.key))?.key ?? null;
+}
+
+/**
+ * What the server changes by itself on a save, whatever the screen sent: a never married person
+ * has no answer about children, a new religion starts without the old community, and a religion
+ * that has no community question keeps none.
+ */
+export function savedCleanUps(
+  current: TierProfile | null,
+  sent: Pick<TierProfile, "religion" | "community" | "maritalStatus" | "children">
+): { community?: string; children?: null } {
+  const out: { community?: string; children?: null } = {};
+  if (sent.religion !== undefined || sent.community !== undefined) {
+    const religion = sent.religion ?? current?.religion;
+    const changed = Boolean(current) && sent.religion !== undefined && sent.religion !== current!.religion;
+    if ((changed && sent.community === undefined) || (communityRule(religion) === "hidden" && text(sent.community ?? current?.community))) {
+      out.community = "";
+    }
+  }
+  if ((sent.maritalStatus ?? current?.maritalStatus) === NEVER_MARRIED && (sent.children ?? current?.children) != null) {
+    out.children = null;
+  }
+  return out;
+}
+
 /** The fields each step must have answered, for the screens that ask them. */
 export function requiredKeys(step: FirstRunStep): RequirementKey[] {
   return LIVE_REQUIREMENTS.filter((item) => item.step === step).map((item) => item.key);

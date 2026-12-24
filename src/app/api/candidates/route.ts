@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
-import { readJson } from "@/lib/api";
+import { fail, readJson } from "@/lib/api";
 import type { Prisma } from "@prisma/client";
+import { BIRTH_STATUSES } from "@/lib/birth";
+import { CARD_SELECT } from "@/lib/candidate-select";
+import { locationChanges, stateOfCity } from "@/lib/places";
+import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
+import {
+  communityRule, LIVE_REQUIREMENTS, lostRequirement, savedCleanUps, unconfirmedDefaults, withoutUnconfirmedDefaults,
+  type UnconfirmedKey,
+} from "@/lib/profile-tiers";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { gunaBetween, horoscopeChanges } from "@/lib/horoscope-fill";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { calcAge, computeCompletionScore, createMatchScorer } from "@/lib/matching";
-import { sanitizeCandidateForViewer, withoutCoordinates } from "@/lib/privacy";
-import { AVATAR_TONES } from "@/lib/constants";
+import { contactPersonFor, sanitizeCandidateForViewer, withoutCoordinates } from "@/lib/privacy";
+import { AVATAR_TONES, citiesMatching } from "@/lib/constants";
 import { activeInterest } from "@/lib/interest-rules";
 import { ageProblem, dateSchema, newProfileCode, profileFields } from "@/lib/profile-rules";
 import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
@@ -15,60 +23,6 @@ import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 export const runtime = "nodejs";
 const PAGE_SIZE = 24;
 const SCORING_LIMIT = 3000;
-
-const CARD_SELECT = {
-  id: true,
-  profileCode: true,
-  fullName: true,
-  lastActiveAt: true,
-  gender: true,
-  dateOfBirth: true,
-  heightCm: true,
-  maritalStatus: true,
-  religion: true,
-  community: true,
-  motherTongue: true,
-  city: true,
-  state: true,
-  country: true,
-  education: true,
-  college: true,
-  profession: true,
-  company: true,
-  annualIncomeLakhs: true,
-  familyType: true,
-  familyValues: true,
-  fatherOccupation: true,
-  motherOccupation: true,
-  birthTime: true,
-  birthPlace: true,
-  manglik: true,
-  gotra: true,
-  rashi: true,
-  nakshatra: true,
-  shareHoroscope: true,
-  birthTimeStatus: true,
-  siblingsCount: true,
-  diet: true,
-  drinking: true,
-  smoking: true,
-  about: true,
-  hobbies: true,
-  avatarTone: true,
-  blurPhotos: true,
-  visibleToBureaus: true,
-  verificationStatus: true,
-  managedByLabel: true,
-  managedByBureauId: true,
-  hideContactInfo: true,
-  contactPhone: true,
-  contactEmail: true,
-  managedByBureau: { select: { id: true, businessName: true, city: true, approvalStatus: true } },
-  photos: {
-    select: { id: true, sortOrder: true, isPrimary: true },
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-  },
-} satisfies Prisma.CandidateProfileSelect;
 
 /** ISO date a person must be born on or before to be at least `years` old today. */
 function bornOnOrBefore(years: number): string {
@@ -148,8 +102,26 @@ export async function GET(req: Request) {
     if (scope === "shortlist") and.push({ shortlistedBy: { some: { bureauId: bureau.id } } });
   }
 
-  for (const key of ["gender", "religion", "community", "city", "maritalStatus", "diet", "motherTongue", "education", "manglik"] as const) {
+  for (const key of ["gender", "religion", "community", "maritalStatus", "diet", "motherTongue", "education"] as const) {
     if (text(key)) and.push({ [key]: text(key) });
+  }
+  if (text("city")) {
+    // A metro area takes in its towns, and only people living in India count as living there.
+    and.push({
+      country: { equals: "India", mode: "insensitive" },
+      OR: citiesMatching(text("city")).map((city) => ({ city: { equals: city, mode: "insensitive" as const } })),
+    });
+  }
+  if (text("manglik")) {
+    and.push({ manglik: text("manglik") });
+    // Filtering must not find what the profile does not show: the same test as sharesHoroscope().
+    if (user.role !== "ADMIN") {
+      const shared: Prisma.CandidateProfileWhereInput = {
+        shareHoroscope: true,
+        birthTimeStatus: { in: BIRTH_STATUSES.filter((status) => status !== "NOT_USED") },
+      };
+      and.push(bureau ? { OR: [shared, { managedByBureauId: bureau.id }] } : shared);
+    }
   }
   if (searchParams.get("verified") === "1") and.push({ verificationStatus: "VERIFIED" });
   if (searchParams.get("withPhoto") === "1") and.push({ photos: { some: {} } });
@@ -198,24 +170,56 @@ export async function GET(req: Request) {
       religion: true,
       community: true,
       city: true,
+      state: true,
+      country: true,
       education: true,
       diet: true,
       annualIncomeLakhs: true,
+      userId: true,
+      onboardedAt: true,
+      detailsConfirmedAt: true,
+      familyType: true,
+      familyValues: true,
+      siblingsCount: true,
+      drinking: true,
+      smoking: true,
+      completionScore: true,
+      _count: { select: { photos: true } },
       ...(me ? { interestsSent: { where: { toCandidateId: me.id, status: "PENDING" }, select: { id: true } } } : {}),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: SCORING_LIMIT,
   });
 
-  const score = createMatchScorer(preference);
-  let ranked = slim.map((c) => ({
+  // A filter must not match a default that nobody chose and that the profile does not show.
+  const filtered: UnconfirmedKey[] = [
+    ...(text("diet") ? (["diet"] as const) : []),
+    ...(text("maritalStatus") ? (["maritalStatus"] as const) : []),
+    ...(minHeight || maxHeight ? (["heightCm"] as const) : []),
+  ];
+  const listed =
+    user.role === "ADMIN" || filtered.length === 0
+      ? slim
+      : slim.filter((c) => !unconfirmedDefaults(c).some((key) => filtered.includes(key)));
+
+  const score = createMatchScorer(preference, { stateOf: stateOfCity });
+  let ranked = listed.map((c) => ({
     id: c.id,
-    match: score(c),
+    match: score(withoutUnconfirmedDefaults(c)),
     likesMe: ((c as { interestsSent?: unknown[] }).interestsSent?.length ?? 0) > 0,
+    hasPhoto: c._count.photos > 0,
+    completion: c.completionScore,
   }));
   if (me && scope === "all" && !q) ranked = ranked.filter((r) => r.match.passedMustHaves || r.likesMe);
-  if (preference && scope !== "shortlist" && searchParams.get("sort") !== "newest") {
-    ranked.sort((a, b) => Number(b.likesMe) - Number(a.likesMe) || b.match.score - a.match.score);
+  // Equal scores: a photo first, then the fuller profile, then the newest (the order they were read in).
+  if (scope !== "shortlist" && (preference || scope !== "my-clients") && searchParams.get("sort") !== "newest") {
+    ranked.sort(
+      (a, b) =>
+        Number(b.likesMe) - Number(a.likesMe) ||
+        b.match.score - a.match.score ||
+        Number(b.hasPhoto) - Number(a.hasPhoto) ||
+        b.completion - a.completion
+    );
   }
 
   const start = (page - 1) * PAGE_SIZE;
@@ -263,15 +267,21 @@ export async function GET(req: Request) {
     const interest = activeInterest(
       interests.filter((i) => i.fromCandidateId === id || i.toCandidateId === id)
     );
-    const safe = sanitizeCandidateForViewer(card, {
+    const { user: account, ...row } = card;
+    const matched = interest?.status === "ACCEPTED";
+    const safe = sanitizeCandidateForViewer(row, {
       viewerRole: user.role,
       viewerCandidateId: me?.id,
       viewerBureauId: bureau?.id,
-      hasMutualMatch: interest?.status === "ACCEPTED",
+      hasMutualMatch: matched,
     });
     return [
       {
         ...safe,
+        contactPerson: contactPersonFor(card, account?.fullName, {
+          matched,
+          privileged: user.role === "ADMIN" || Boolean(bureau && card.managedByBureauId === bureau.id),
+        }),
         age: calcAge(card.dateOfBirth),
         matchScore: match.score,
         matchReasons: match.reasons,
@@ -304,7 +314,9 @@ const createClientSchema = z.object({
   religion: z.string().trim().min(1, "Choose a religion.").max(80),
   community: z.string().trim().min(1, "Choose a community.").max(100),
   motherTongue: z.string().trim().min(1, "Choose a mother tongue.").max(80),
+  children: profileFields.children.optional(),
   city: z.string().trim().min(1, "Enter a city.").max(100),
+  cityId: profileFields.cityId.optional(),
   state: z.string().trim().min(1, "Enter a state.").max(100),
   country: z.string().trim().min(1).max(100).default("India"),
   education: z.string().trim().min(1, "Choose an education level.").max(120),
@@ -343,10 +355,12 @@ const updateManagedClientSchema = z.object({
   dateOfBirth: dateSchema.optional(),
   heightCm: z.number().int().min(120).max(220).optional(),
   maritalStatus: z.string().max(40).optional(),
+  children: profileFields.children.optional(),
   religion: z.string().max(80).optional(),
-  community: z.string().max(100).optional(),
+  community: profileFields.community.optional(),
   motherTongue: z.string().max(80).optional(),
   city: z.string().max(100).optional(),
+  cityId: profileFields.cityId.optional(),
   state: z.string().max(100).optional(),
   country: z.string().max(100).optional(),
   education: z.string().max(120).optional(),
@@ -397,6 +411,16 @@ export async function POST(req: Request) {
   const d = parsed.data;
   const problem = ageProblem(d.dateOfBirth, d.gender);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+  const location = locationChanges({ city: "", state: "", country: "India" }, { cityId: d.cityId, city: d.city, state: d.state, country: d.country });
+  if (!location.ok) return fail(400, "Enter a state.", undefined, { field: location.field });
+  Object.assign(d, location.data);
+  if (d.contactPhone) {
+    const phone = normalisePhone(d.contactPhone);
+    if (!phone) return fail(400, PHONE_MESSAGE, undefined, { field: "contactPhone" });
+    d.contactPhone = phone;
+  }
+  d.community = communityRule(d.religion) === "hidden" ? "" : d.community;
+  d.children = d.maritalStatus === "Never Married" ? null : d.children ?? null;
   const profileCode = newProfileCode();
   const hobbiesJson = JSON.stringify(d.hobbies);
   const completionScore = computeCompletionScore({
@@ -423,6 +447,7 @@ export async function POST(req: Request) {
       dateOfBirth: d.dateOfBirth,
       heightCm: d.heightCm,
       maritalStatus: d.maritalStatus,
+      children: d.children,
       religion: d.religion,
       community: d.community,
       motherTongue: d.motherTongue,
@@ -453,7 +478,7 @@ export async function POST(req: Request) {
       visibleToBureaus: d.visibleToBureaus,
       blurPhotos: d.blurPhotos,
       hideContactInfo: d.hideContactInfo,
-      contactPhone: d.contactPhone || user.bureau.contactPhone,
+      contactPhone: d.contactPhone || (normalisePhone(user.bureau.contactPhone) ?? user.bureau.contactPhone),
       contactEmail: d.contactEmail || user.bureau.contactEmail,
       // The "reviewed" badge is only ever given by an administrator.
       verificationStatus: "PENDING",
@@ -498,14 +523,21 @@ export async function PATCH(req: Request) {
       managedByBureauId: user.bureau.id,
       userId: null,
     },
-    select: { id: true, dateOfBirth: true, gender: true },
   });
   if (!existing) return NextResponse.json({ error: "Client profile not found." }, { status: 404 });
 
   const problem = ageProblem(parsed.data.dateOfBirth ?? existing.dateOfBirth, parsed.data.gender ?? existing.gender);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
-  const { hobbies, birthPlaceId, birthPlaceCountry, ...profileData } = parsed.data;
+  const { hobbies, birthPlaceId, birthPlaceCountry, cityId, ...profileData } = parsed.data;
+  if (profileData.contactPhone) {
+    const phone = normalisePhone(profileData.contactPhone);
+    if (!phone) return fail(400, PHONE_MESSAGE, undefined, { field: "contactPhone" });
+    profileData.contactPhone = phone;
+  }
+  const location = locationChanges(existing, { cityId, city: profileData.city, state: profileData.state, country: profileData.country });
+  if (!location.ok) return fail(400, location.field === "state" ? "Enter a state." : "Enter a city.", undefined, { field: location.field });
+  Object.assign(profileData, location.data, savedCleanUps(existing, profileData));
   const birth = await horoscopeChanges(existing.id, { ...profileData, birthPlaceId, birthPlaceCountry });
   if (!birth.ok) return NextResponse.json({ error: birth.message, field: birth.field }, { status: 400 });
   const updateData = {
@@ -513,6 +545,15 @@ export async function PATCH(req: Request) {
     ...(hobbies !== undefined ? { hobbies: JSON.stringify(hobbies) } : {}),
     ...birth.data,
   };
+  // A client who is shown cannot lose a required answer.
+  if (existing.onboardedAt) {
+    const next = { ...existing, ...updateData };
+    const lost = lostRequirement(existing, next);
+    if (lost) {
+      const item = LIVE_REQUIREMENTS.find((entry) => entry.key === lost)!;
+      return fail(400, item.message(next), undefined, { field: lost, step: item.step });
+    }
+  }
 
   const candidate = await prisma.$transaction(async (tx) => {
     const updated = await tx.candidateProfile.update({

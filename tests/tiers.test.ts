@@ -11,7 +11,7 @@ import {
 } from "../src/lib/constants";
 import { computeCompletionScore, formatHeight, formatHeightShort } from "../src/lib/matching";
 import {
-  aboutDraft, checklist, communityRule, factRows, firstRunStep, LIVE_REQUIREMENTS, missingForLive, newProfileFacts, oldDefaultKeys, sharesHoroscope,
+  aboutDraft, checklist, communityRule, factRows, firstRunStep, LIVE_REQUIREMENTS, lostRequirement, missingForLive, savedCleanUps, newProfileFacts, oldDefaultKeys, sharesHoroscope,
   shownCommunity, stepNumber, stepsLeft, unconfirmedDefaults, withoutUnconfirmedDefaults, type TierProfile,
 } from "../src/lib/profile-tiers";
 import { firstName, voice } from "../src/lib/voice";
@@ -203,6 +203,25 @@ test("missingForLive() lists each missing answer with its step and nothing for a
   assert.deepEqual(LIVE_REQUIREMENTS.map((r) => order.indexOf(r.step)), [...LIVE_REQUIREMENTS.map((r) => order.indexOf(r.step))].sort());
   assert.deepEqual([stepNumber("background"), stepNumber("birth"), stepNumber("check")], [4, 5, 9]);
   assert.deepEqual([stepsLeft("work"), stepsLeft("check")], [3, 1]);
+});
+
+test("a visible profile cannot lose a required answer", () => {
+  const before = required();
+  assert.equal(lostRequirement(before, { ...before, about: "" }), null);
+  assert.equal(lostRequirement(before, { ...before, diet: "" }), "diet");
+  assert.equal(lostRequirement(before, { ...before, maritalStatus: "Divorced" }), "children");
+  assert.equal(lostRequirement(before, { ...before, maritalStatus: "Divorced", children: "NONE" }), null);
+  assert.equal(lostRequirement(before, { ...before, religion: "Muslim", ...savedCleanUps(before, { religion: "Muslim" }) }), "community");
+  assert.equal(lostRequirement(before, { ...before, religion: "Muslim", ...savedCleanUps(before, { religion: "Muslim", community: "Sunni" }), community: "Sunni" }), null);
+  const buddhist = { ...before, religion: "Buddhist", community: "" };
+  assert.equal(lostRequirement(buddhist, { ...buddhist, religion: "Hindu" }), "community");
+  // A row from before this release with old gaps can still save something else.
+  const legacy = { ...before, birthTimeStatus: null, maritalStatus: "Divorced", children: null };
+  assert.equal(lostRequirement(legacy, { ...legacy, about: "A new introduction." }), null);
+
+  assert.deepEqual(savedCleanUps(before, { religion: "No religion", community: "Brahmin" }), { community: "" });
+  assert.deepEqual(savedCleanUps({ ...before, children: "NONE" }, { maritalStatus: "Never Married" }), { children: null });
+  assert.deepEqual(savedCleanUps(before, {}), {});
 });
 
 test("communityRule() for all ten religions", () => {

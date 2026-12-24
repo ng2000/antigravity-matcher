@@ -111,12 +111,17 @@ export async function horoscopeView(stored: StoredBirth): Promise<HoroscopeResul
   };
 }
 
-export type BirthChanges = BirthPatch & { birthPlaceId?: number | null; birthPlaceCountry?: string | null };
+export type BirthChanges = BirthPatch & {
+  birthPlaceId?: number | null;
+  birthPlaceCountry?: string | null;
+  shareHoroscope?: boolean;
+};
 
 export type HoroscopeChanges =
   | { ok: true; data: Record<string, string | number | boolean | null>; result: HoroscopeResult }
-  | { ok: false; field: "birthTimeStatus" | "birthTime" | "birthTimeBand" | "birthPlace"; message: string };
+  | { ok: false; field: "birthTimeStatus" | "birthTime" | "birthTimeBand" | "birthPlace" | "shareHoroscope"; message: string };
 
+export const SHARE_MESSAGE = "Add birth details before sharing a horoscope.";
 export const PLACE_MESSAGE = "Choose the place of birth from the list, or tap I do not know the place.";
 
 /**
@@ -131,6 +136,11 @@ export async function horoscopeChanges(profileId: string | null, fields: BirthCh
   const dateOfBirth = fields.dateOfBirth ?? current?.dateOfBirth ?? "";
   const outcome = normaliseBirth(current ?? { dateOfBirth }, fields);
   if (!outcome.ok) return outcome;
+  // Checked after the birth fields of this request: there must be something to share.
+  const answer = outcome.data.birthTimeStatus ?? current?.birthTimeStatus;
+  if (fields.shareHoroscope === true && (!answer || answer === "NOT_USED")) {
+    return { ok: false, field: "shareHoroscope", message: SHARE_MESSAGE };
+  }
   if (fields.birthPlaceId && !placeById(fields.birthPlaceId)) return { ok: false, field: "birthPlace", message: PLACE_MESSAGE };
 
   const data: Record<string, string | number | boolean | null> = { ...outcome.data };
