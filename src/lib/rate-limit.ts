@@ -5,7 +5,7 @@ import { fail } from "@/lib/api";
  * Fixed-window limiter stored in Postgres so every serverless instance shares it.
  * Returns a 429 response when the limit is exceeded, otherwise null.
  */
-export async function rateLimit(key: string, limit: number, windowSeconds: number) {
+export async function rateLimit(key: string, limit: number, windowSeconds: number, message?: string) {
   const rows = await prisma.$queryRaw<{ count: number; wait: number }[]>`
     INSERT INTO "RateLimit" ("key", "count", "resetAt")
     VALUES (${key}, 1, (now() AT TIME ZONE 'utc') + ${windowSeconds}::int * interval '1 second')
@@ -23,7 +23,7 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
   const minutes = Math.max(1, Math.ceil(row.wait / 60));
   return fail(
     429,
-    `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    message ?? `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
     { "Retry-After": String(Math.max(1, row.wait)) }
   );
 }

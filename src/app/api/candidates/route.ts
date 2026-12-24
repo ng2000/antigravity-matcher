@@ -48,7 +48,7 @@ export async function GET(req: Request) {
     return value === "Any" ? "" : value;
   };
   const q = text("q");
-  const scope = searchParams.get("scope") || "all"; // all | my-clients | shortlist
+  const scope = searchParams.get("scope") || "all"; // all | my-clients | shortlist | viewers
   const page = positiveInt(searchParams.get("page"), 10_000) || 1;
   const me = user.role === "USER" ? user.candidate : null;
   const bureau = user.role === "BUREAU" ? user.bureau : null;
@@ -56,11 +56,14 @@ export async function GET(req: Request) {
   if (user.role === "USER" && !me) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Who looked at the member's profile: only the member can ask.
+  if (scope === "viewers" && !me) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   if (user.role === "BUREAU" && bureau?.approvalStatus !== "APPROVED" && scope !== "my-clients") {
     return NextResponse.json({
       candidates: [],
       totalCandidates: 0,
       nextPage: null,
+      nextOffset: null,
       bureauPending: true,
       message: "Your bureau account is awaiting admin verification before directory access is enabled.",
     });
@@ -86,6 +89,9 @@ export async function GET(req: Request) {
     and.push({ id: { not: me.id } }, notBlockedWith(me.id));
     if (scope === "shortlist") {
       and.push({ shortlistedBy: { some: { ownerCandidateId: me.id } } });
+    } else if (scope === "viewers") {
+      // Everyone the count on Interests includes: no age range, earlier answers or must-haves.
+      and.push({ viewsMade: { some: { viewedId: me.id, viewedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } } });
     } else {
       const wanted = me.preference?.gender;
       if (wanted && wanted !== "Any") and.push({ gender: wanted });
@@ -230,7 +236,9 @@ export async function GET(req: Request) {
     );
   }
 
-  const start = (page - 1) * PAGE_SIZE;
+  // The member app pages by position: the number of unanswered profiles (or search results) it holds.
+  const offset = searchParams.get("offset");
+  const start = offset === null ? (page - 1) * PAGE_SIZE : positiveInt(offset, SCORING_LIMIT);
   const visible = scope === "my-clients" ? ranked : ranked.slice(start, start + PAGE_SIZE);
   const hasMore = scope !== "my-clients" && start + PAGE_SIZE < ranked.length;
   const ids = visible.map((r) => r.id);
@@ -308,6 +316,7 @@ export async function GET(req: Request) {
     candidates,
     hasMore,
     nextPage: hasMore ? page + 1 : null,
+    nextOffset: hasMore ? start + visible.length : null,
     totalCandidates: ranked.length,
     bureauPending: false,
   });

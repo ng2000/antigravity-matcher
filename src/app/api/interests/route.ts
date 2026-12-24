@@ -161,6 +161,9 @@ export async function GET() {
   return NextResponse.json({ interests: [] });
 }
 
+const HIDDEN_SENDER = "Your profile is hidden. Make it visible in Settings to send interests.";
+const RESTRICTED_SENDER = "Sutra has restricted your profile. You can browse but not send interests.";
+
 const sendSchema = z.object({
   toCandidateId: z.string().min(1),
   fromCandidateId: z.string().optional(), // a bureau introducing one of its clients
@@ -192,7 +195,7 @@ export async function POST(req: Request) {
   } else if (user.role === "USER" && user.candidate) {
     if (!user.candidate.onboardedAt) return fail(403, "Complete your profile before sending interests.");
     if (user.candidate.profileStatus !== "ACTIVE") {
-      return fail(403, "Your profile is hidden. Make it visible in Settings to send interests.");
+      return fail(403, user.candidate.profileStatus === "SUSPENDED" ? RESTRICTED_SENDER : HIDDEN_SENDER);
     }
     fromId = user.candidate.id;
   } else {
@@ -200,7 +203,7 @@ export async function POST(req: Request) {
   }
   if (fromId === toCandidateId) return fail(400, "You can't send an interest to this profile.");
 
-  const limited = await rateLimit(`interest:${user.id}`, 60, 24 * 3600);
+  const limited = await rateLimit(`interest:${user.id}`, 60, 24 * 3600, "You have sent 60 interests today. You can send more tomorrow.");
   if (limited) return limited;
 
   const target = await prisma.candidateProfile.findFirst({
@@ -250,7 +253,7 @@ export async function POST(req: Request) {
 
 const respondSchema = z.object({
   id: z.string().min(1),
-  status: z.enum(["ACCEPTED", "DECLINED", "WITHDRAWN"]),
+  status: z.enum(["ACCEPTED", "DECLINED", "WITHDRAWN", "PENDING"]),
 });
 
 export async function PATCH(req: Request) {
@@ -285,6 +288,10 @@ export async function PATCH(req: Request) {
   if (status === "ACCEPTED") {
     if (user.candidate?.id !== existing.toCandidateId && user.bureau?.approvalStatus !== "APPROVED") {
       return fail(403, "Your bureau must be approved before accepting interests.");
+    }
+    // Accepting is saying yes, which a hidden profile cannot do either.
+    if (user.candidate?.id === existing.toCandidateId && existing.toCandidate.profileStatus === "HIDDEN") {
+      return fail(403, HIDDEN_SENDER);
     }
     if (existing.toCandidate.profileStatus === "SUSPENDED") {
       return fail(403, "Sutra has restricted this profile, so it can't accept interests. Contact support.");

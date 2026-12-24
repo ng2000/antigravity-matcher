@@ -99,7 +99,7 @@ export function PhotoCarousel({
       <Photo photo={ordered[index]} name={name} tone={tone} locked={locked} contain={contain} alt={`${name}, photo ${index + 1} of ${ordered.length}`} />
       {locked && ordered.length > 0 && (
         <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1 text-xs font-medium text-white">
-          <Lock className="h-3 w-3" aria-hidden="true" /> Photos unlock after a match
+          <Lock className="h-3 w-3" aria-hidden="true" /> Photo blurred until a match
         </span>
       )}
       {many && (

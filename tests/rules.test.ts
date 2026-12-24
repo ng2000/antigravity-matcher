@@ -54,6 +54,10 @@ test("only the right side can change an interest", () => {
   assert.equal(canTransition("WITHDRAWN", "ACCEPTED", "recipient"), false);
   assert.equal(canTransition("ACCEPTED", "WITHDRAWN", "sender"), true);
   assert.equal(canTransition("ACCEPTED", "DECLINED", "recipient"), true);
+  // Undo of a decline is the recipient's alone.
+  assert.equal(canTransition("DECLINED", "PENDING", "recipient"), true);
+  assert.equal(canTransition("DECLINED", "PENDING", "sender"), false);
+  assert.equal(canTransition("WITHDRAWN", "PENDING", "recipient"), false);
   assert.equal(strongestInterest([{ status: "DECLINED" }, { status: "ACCEPTED" }])?.status, "ACCEPTED");
   assert.equal(activeInterest([{ status: "WITHDRAWN" }]), null);
   assert.equal(activeInterest([{ status: "WITHDRAWN" }, { status: "PENDING" }])?.status, "PENDING");
