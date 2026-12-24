@@ -139,6 +139,9 @@ export const COMMUNITIES: string[] = [
   PREFER_NOT_TO_SAY,
 ];
 
+/** What filters and preferences offer: a withheld answer is not something to search for. */
+export const COMMUNITY_CHOICES: string[] = COMMUNITIES.filter((value) => value !== PREFER_NOT_TO_SAY);
+
 /** Offered first, as chips, before the full list. */
 export const COMMON_MOTHER_TONGUES = ["Hindi", "Bengali", "Marathi", "Telugu", "Tamil", "Gujarati", "Urdu", "Kannada"];
 

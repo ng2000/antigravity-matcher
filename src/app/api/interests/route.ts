@@ -6,6 +6,7 @@ import { getCurrentUser, logAudit } from "@/lib/auth";
 import { canTransition, decideSend, strongestInterest } from "@/lib/interest-rules";
 import { calcAge } from "@/lib/matching";
 import { contactPersonFor } from "@/lib/privacy";
+import { shownCommunity } from "@/lib/profile-tiers";
 import { rateLimit } from "@/lib/rate-limit";
 import { isBlockedPair, notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
@@ -83,7 +84,7 @@ export async function GET() {
           age: calcAge(other.dateOfBirth),
           city: other.city,
           religion: other.religion,
-          community: other.community,
+          community: shownCommunity(other.community),
           education: other.education,
           profession: other.profession,
           avatarTone: other.avatarTone,
@@ -105,12 +106,16 @@ export async function GET() {
     const person = {
       select: {
         id: true, profileCode: true, fullName: true, city: true, contactPhone: true, contactEmail: true,
-        managedByLabel: true, user: { select: { fullName: true } },
+        managedByBureauId: true, managedByLabel: true, user: { select: { fullName: true } },
       },
     };
+    const own = user.bureau.id;
+    const approved = user.bureau.approvalStatus === "APPROVED";
+    // The other person follows the same visibility rule as on a member's list.
+    const listed = { is: { OR: [{ managedByBureauId: own }, PUBLIC_PROFILE] } };
     const [interests, received] = await Promise.all([
       prisma.interest.findMany({
-        where: { initiatedByBureauId: user.bureau.id },
+        where: { initiatedByBureauId: own, fromCandidate: listed, toCandidate: listed },
         include: { fromCandidate: person, toCandidate: person },
         orderBy: { updatedAt: "desc" },
         take: 200,
@@ -119,6 +124,7 @@ export async function GET() {
       prisma.interest.findMany({
         where: {
           toCandidate: { is: { managedByBureauId: user.bureau.id, userId: null } },
+          fromCandidate: listed,
           status: { not: "WITHDRAWN" },
         },
         include: { fromCandidate: person, toCandidate: person },
@@ -126,17 +132,27 @@ export async function GET() {
         take: 200,
       }),
     ]);
+    const ids = [...interests, ...received].flatMap((row) => [row.fromCandidateId, row.toCandidateId]);
+    const blocks = await prisma.block.findMany({
+      where: { blockerId: { in: ids }, blockedId: { in: ids } },
+      select: { blockerId: true, blockedId: true },
+    });
+    const blocked = new Set(blocks.flatMap((b) => [`${b.blockerId} ${b.blockedId}`, `${b.blockedId} ${b.blockerId}`]));
     // Contact details follow the same rule as for members: only after both sides accept.
     type Party = (typeof interests)[number]["fromCandidate"];
     const protect = (rows: typeof interests) =>
-      rows.map((row) => {
+      rows.filter((row) => !blocked.has(`${row.fromCandidateId} ${row.toCandidateId}`)).map((row) => {
         const accepted = row.status === "ACCEPTED";
         // The account holder's name never leaves as it is stored: only contactPerson, after a match.
-        const hide = ({ user: account, managedByLabel, ...p }: Party) => ({
-          ...p,
-          ...(accepted ? {} : { contactPhone: null, contactEmail: null }),
-          contactPerson: contactPersonFor({ ...p, managedByLabel }, account?.fullName, { matched: accepted, privileged: false }),
-        });
+        const hide = ({ user: account, managedByLabel, managedByBureauId, ...p }: Party) => {
+          // A bureau that is not approved sees no one else's contact details.
+          const matched = accepted && (approved || managedByBureauId === own);
+          return {
+            ...p,
+            ...(matched ? {} : { contactPhone: null, contactEmail: null }),
+            contactPerson: contactPersonFor({ ...p, managedByLabel }, account?.fullName, { matched, privileged: false }),
+          };
+        };
         return { ...row, fromCandidate: hide(row.fromCandidate), toCandidate: hide(row.toCandidate) };
       });
     return NextResponse.json({ interests: protect(interests), received: protect(received) });
@@ -167,9 +183,10 @@ export async function POST(req: Request) {
     if (!parsed.data.fromCandidateId) return fail(400, "Select a client profile to introduce.");
     const owned = await prisma.candidateProfile.findFirst({
       where: { id: parsed.data.fromCandidateId, managedByBureauId: user.bureau.id },
-      select: { id: true },
+      select: { id: true, profileStatus: true },
     });
     if (!owned) return fail(403, "You can only introduce your own managed clients.");
+    if (owned.profileStatus !== "ACTIVE") return fail(403, "This client's profile is hidden or restricted, so it can't be introduced.");
     fromId = owned.id;
     bureauId = user.bureau.id;
   } else if (user.role === "USER" && user.candidate) {
@@ -246,7 +263,7 @@ export async function PATCH(req: Request) {
   const existing = await prisma.interest.findUnique({
     where: { id },
     include: {
-      toCandidate: { select: { userId: true, managedByBureauId: true } },
+      toCandidate: { select: { userId: true, managedByBureauId: true, profileStatus: true } },
       fromCandidate: { select: { userId: true, managedByBureauId: true } },
     },
   });
@@ -265,8 +282,17 @@ export async function PATCH(req: Request) {
   }
   if (existing.status === status) return NextResponse.json({ interest: { id, status } });
   if (!canTransition(existing.status, status, actor)) return fail(409, "This interest has already changed. Refresh and try again.");
-  if (status === "ACCEPTED" && (await isBlockedPair(existing.fromCandidateId, existing.toCandidateId))) {
-    return fail(404, "This profile isn't available.");
+  if (status === "ACCEPTED") {
+    if (user.candidate?.id !== existing.toCandidateId && user.bureau?.approvalStatus !== "APPROVED") {
+      return fail(403, "Your bureau must be approved before accepting interests.");
+    }
+    if (existing.toCandidate.profileStatus === "SUSPENDED") {
+      return fail(403, "Sutra has restricted this profile, so it can't accept interests. Contact support.");
+    }
+    const sender = await prisma.candidateProfile.count({ where: { AND: [{ id: existing.fromCandidateId }, PUBLIC_PROFILE] } });
+    if (!sender || (await isBlockedPair(existing.fromCandidateId, existing.toCandidateId))) {
+      return fail(404, "This profile isn't available.");
+    }
   }
 
   // Guard on the status we checked, so two simultaneous responses can't both apply.

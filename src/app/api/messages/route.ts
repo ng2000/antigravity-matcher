@@ -18,12 +18,15 @@ const between = (a: string, b: string) => ({
   ],
 });
 
-/** Chat needs a mutual match, no block, and a real account on the other side. */
+const RESTRICTED = "Sutra has restricted your profile, so chat is closed. Contact support.";
+const CLOSED = "Chat is only available with mutual matches.";
+
+/** Chat needs a mutual match, no block, and a visible member with a real account on the other side. */
 async function canChat(me: string, peerId: string): Promise<boolean> {
   const [match, peer] = await Promise.all([
     prisma.interest.findFirst({ where: { status: "ACCEPTED", ...between(me, peerId) }, select: { id: true } }),
     prisma.candidateProfile.findFirst({
-      where: { id: peerId, userId: { not: null }, user: { is: { status: "ACTIVE" } }, ...notBlockedWith(me) },
+      where: { AND: [{ id: peerId, userId: { not: null } }, PUBLIC_PROFILE, notBlockedWith(me)] },
       select: { id: true },
     }),
   ]);
@@ -38,7 +41,8 @@ export async function GET(req: Request) {
   const peerId = searchParams.get("peerId");
 
   if (peerId) {
-    if (!(await canChat(me, peerId))) return fail(403, "Chat is only available with mutual matches.");
+    if (user.candidate.profileStatus === "SUSPENDED") return fail(403, RESTRICTED);
+    if (!(await canChat(me, peerId))) return fail(403, CLOSED);
     const afterId = searchParams.get("afterId");
     const beforeId = searchParams.get("beforeId");
     const cursor = afterId || beforeId;
@@ -165,9 +169,8 @@ export async function POST(req: Request) {
 
   const limited = await rateLimit(`message:${user.id}`, 40, 60);
   if (limited) return limited;
-  if (!(await canChat(user.candidate.id, toCandidateId))) {
-    return fail(403, "Chat is only available with mutual matches.");
-  }
+  if (user.candidate.profileStatus === "SUSPENDED") return fail(403, RESTRICTED);
+  if (!(await canChat(user.candidate.id, toCandidateId))) return fail(403, CLOSED);
   const message = await prisma.message.create({
     data: { fromCandidateId: user.candidate.id, toCandidateId, body },
   });

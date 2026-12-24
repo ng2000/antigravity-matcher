@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { refuseLoosening } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
 
@@ -57,12 +58,18 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
   const existing = await prisma.user.findUnique({
     where: { id: (await context.params).id },
-    select: { id: true, candidate: { select: { id: true } }, bureau: { select: { id: true } } },
+    select: {
+      id: true,
+      candidate: { select: { id: true, userId: true, hideContactInfo: true, visibleToBureaus: true } },
+      bureau: { select: { id: true } },
+    },
   });
   if (!existing) return NextResponse.json({ error: "Account not found." }, { status: 404 });
   if (data.candidate && !existing.candidate) {
     return NextResponse.json({ error: "This account has no member profile." }, { status: 400 });
   }
+  const loosened = data.candidate && refuseLoosening(existing.candidate!, data.candidate);
+  if (loosened) return NextResponse.json({ error: loosened }, { status: 403 });
   if (data.bureau && !existing.bureau) {
     return NextResponse.json({ error: "This account has no bureau profile." }, { status: 400 });
   }
@@ -131,6 +138,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
               community: true,
               profession: true,
               education: true,
+              contactPhone: true,
               profileStatus: true,
               verificationStatus: true,
             },

@@ -4,6 +4,8 @@ import { Building2, ChevronLeft, ChevronRight, Flag, KeyRound, LayoutDashboard, 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, CITY_STATE, COMMUNITIES, RELIGIONS } from "@/lib/constants";
+import { formatPhone } from "@/lib/phone";
+import { communityRule } from "@/lib/profile-tiers";
 import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
 import { AppShell, PageTitle, ToastProvider } from "../AppShell";
@@ -31,7 +33,7 @@ interface Account {
   role: string;
   status: string;
   createdAt: string;
-  candidate: { id: string; profileCode: string; city: string } | null;
+  candidate: { id: string; profileCode: string; city: string; contactPhone: string | null } | null;
   bureau: { businessName: string; licenseNumber: string | null; city: string; state: string; description: string | null } | null;
 }
 
@@ -88,7 +90,7 @@ function Filter({ label, value, options, onChange }: { label: string; value: str
 
 const PROFILE_KEYS = SECTION_KEYS.flatMap((key) => SECTIONS[key].keys).filter((key) => key !== "accountName");
 
-type EditableProfile = Omit<BiodataCandidate, "hobbies"> & { managedByBureauId?: string | null; hobbies: string[]; verificationStatus: string; profileStatus: string; visibleToBureaus: boolean; hideContactInfo: boolean };
+type EditableProfile = Omit<BiodataCandidate, "hobbies"> & { managedByBureauId?: string | null; hobbies: string[]; verificationStatus: string; profileStatus: string; visibleToBureaus: boolean; hideContactInfo: boolean; isMember: boolean };
 
 /** Full profile review: photos, every field, and the moderation decision in one place. */
 function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => void; onSaved: () => void }) {
@@ -184,12 +186,32 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
                 )}
               </section>
             ))}
+            {original.isMember ? (
+              <section>
+                <h3 className="mb-1 text-lg font-semibold">Member&apos;s privacy choices</h3>
+                <p className="mb-3 text-[15px] text-stone-600">Only the member can change these.</p>
+                <dl className="divide-y divide-stone-200">
+                  {([
+                    ["Visible to verified bureaus", flags.visibleToBureaus],
+                    ["Blur photos until a match", flags.blurPhotos],
+                    ["Hide contact details until a match", flags.hideContactInfo],
+                    ["Share the horoscope", flags.shareHoroscope],
+                  ] as const).map(([label, on]) => (
+                    <div key={label} className="flex justify-between gap-4 py-3">
+                      <dt>{label}</dt>
+                      <dd className="font-semibold">{on ? "Yes" : "No"}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ) : (
             <section className="divide-y divide-stone-200">
               <Switch label="Visible to verified bureaus" checked={flags.visibleToBureaus} onChange={(visibleToBureaus) => setFlags({ ...flags, visibleToBureaus })} />
               <Switch label="Blur photos until a match" checked={flags.blurPhotos} onChange={(blurPhotos) => setFlags({ ...flags, blurPhotos })} />
               <Switch label="Hide contact details until a match" checked={flags.hideContactInfo} onChange={(hideContactInfo) => setFlags({ ...flags, hideContactInfo })} />
               <Switch label="Share the horoscope" checked={flags.shareHoroscope} onChange={(shareHoroscope) => setFlags({ ...flags, shareHoroscope })} />
             </section>
+            )}
             <FormError message={error} />
           </form>
         </div>
@@ -198,7 +220,9 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
   );
 }
 
-const NEW_ACCOUNT = { role: "USER", fullName: "", email: "", phone: "", password: "", gender: "", dateOfBirth: "", city: "", state: "", religion: "", community: "", businessName: "", licenseNumber: "" };
+const PROFILE_FOR = [["Self", "Myself"], ["Parent", "Parent"], ["Sibling", "Brother or sister"], ["Relative", "Relative"], ["Friend", "Friend"]].map(([value, label]) => ({ value, label }));
+
+const NEW_ACCOUNT = { role: "USER", managedByLabel: "", fullName: "", email: "", phone: "", password: "", gender: "", dateOfBirth: "", city: "", state: "", religion: "", community: "", businessName: "", licenseNumber: "" };
 
 function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const toast = useToast();
@@ -229,10 +253,11 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
         <PasswordField label="First password" value={form.password} onChange={(password) => set({ password })} required minLength={8} maxLength={72} autoComplete="new-password" hint="Ask them to change it after signing in." />
         {form.role === "USER" && (
           <>
+            <SelectField label="Who is this profile for?" placeholder="Choose" required value={form.managedByLabel} options={PROFILE_FOR} onChange={(managedByLabel) => set({ managedByLabel })} />
             <SelectField label="Profile is for a" placeholder="Choose" required value={form.gender} options={[{ value: "Female", label: "Bride" }, { value: "Male", label: "Groom" }]} onChange={(gender) => set({ gender })} />
             <TextField label="Date of birth" type="date" required value={form.dateOfBirth} onChange={(dateOfBirth) => set({ dateOfBirth })} />
             <SelectField label="Religion" placeholder="Choose" required value={form.religion} options={RELIGIONS} onChange={(religion) => set({ religion })} />
-            <SelectField label="Community" placeholder="Choose" required value={form.community} options={COMMUNITIES} onChange={(community) => set({ community })} />
+            <SelectField label="Community" placeholder="Choose" required={communityRule(form.religion) === "required"} value={form.community} options={COMMUNITIES} onChange={(community) => set({ community })} />
           </>
         )}
         {form.role === "BUREAU" && (
@@ -307,16 +332,19 @@ function EditAccount({ account, isSelf, onClose, onSaved }: { account: Account; 
 function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; isSelf: boolean; onClose: () => void }) {
   const toast = useToast();
   const [password, setPassword] = useState("");
+  const [called, setCalled] = useState(false);
+  const member = account.role === "USER";
+  const phone = account.candidate?.contactPhone?.trim() ?? "";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Sheet title="Set a new password" size="sm" onClose={onClose} dirty={password !== ""}>
+    <Sheet title="Set a new password" size="sm" onClose={onClose} dirty={password !== "" || called}>
       <form className="space-y-4 p-5" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
         setError("");
         try {
-          await request(`/api/admin/users/${account.id}/password`, { method: "POST", json: { password } });
+          await request(`/api/admin/users/${account.id}/password`, { method: "POST", json: { password, ...(member ? { confirmedByCall: called } : {}) } });
           if (isSelf) window.location.assign("/login");
           toast("Password changed. They're signed out everywhere.");
           onClose();
@@ -327,8 +355,19 @@ function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; 
       }}>
         <p className="text-stone-700">For {account.email}. Confirm who you&apos;re talking to first, then share the password securely.</p>
         <PasswordField label="New password" required minLength={8} maxLength={72} autoComplete="new-password" value={password} onChange={setPassword} />
+        {member && (phone ? (
+          <>
+            <p>Call this number: <a className="link" href={`tel:${phone}`}>{formatPhone(phone)}</a></p>
+            <label className="flex min-h-[44px] items-center gap-3">
+              <input type="checkbox" className="h-5 w-5" checked={called} onChange={(e) => setCalled(e.target.checked)} />
+              <span>Confirmed by a call to the number on the profile</span>
+            </label>
+          </>
+        ) : (
+          <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-amber-900">No phone on profile. Do not reset on these details alone.</p>
+        ))}
         <FormError message={error} />
-        <Button type="submit" busy={busy} className="w-full">Change password</Button>
+        <Button type="submit" busy={busy} className="w-full" disabled={member && (!phone || !called)}>Change password</Button>
       </form>
     </Sheet>
   );

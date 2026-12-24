@@ -5,8 +5,26 @@ import { prisma } from "@/lib/prisma";
 export const PUBLIC_PROFILE: Prisma.CandidateProfileWhereInput = {
   profileStatus: "ACTIVE",
   onboardedAt: { not: null },
-  OR: [{ userId: null }, { user: { is: { status: "ACTIVE" } } }],
+  // A bureau's client is shown only while its bureau is approved and the bureau's account active.
+  OR: [
+    { userId: null, managedByBureau: { is: { approvalStatus: "APPROVED", user: { status: "ACTIVE" } } } },
+    { user: { is: { status: "ACTIVE" } } },
+  ],
 };
+
+/** For bureau lists: leaves out anyone who blocked, or was blocked by, one of this bureau's clients. */
+export function notBlockedWithBureau(bureauId: string): Prisma.CandidateProfileWhereInput {
+  return {
+    blocksReceived: { none: { blocker: { is: { managedByBureauId: bureauId } } } },
+    blocksMade: { none: { blocked: { is: { managedByBureauId: bureauId } } } },
+  };
+}
+
+/** The profiles a bureau may list: its own clients and, once approved, visible members who allow bureaus. */
+export function bureauMayList(bureau: { id: string; approvalStatus: string }): Prisma.CandidateProfileWhereInput {
+  const others = { AND: [PUBLIC_PROFILE, { visibleToBureaus: true }, notBlockedWithBureau(bureau.id)] };
+  return { OR: [{ managedByBureauId: bureau.id }, ...(bureau.approvalStatus === "APPROVED" ? [others] : [])] };
+}
 
 /** Excludes anyone this member blocked or was blocked by. */
 export function notBlockedWith(candidateId: string): Prisma.CandidateProfileWhereInput {

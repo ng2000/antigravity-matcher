@@ -1,6 +1,6 @@
 import { CandidateProfile } from "@prisma/client";
 import { RELATION_WORD } from "./constants";
-import { withoutUnconfirmedDefaults } from "./profile-tiers";
+import { shownCommunity, withoutUnconfirmedDefaults } from "./profile-tiers";
 
 type CandidatePrivacyFields = Pick<
   CandidateProfile,
@@ -103,6 +103,8 @@ export function sanitizeCandidateForViewer<T extends CandidatePrivacyFields>(
   return {
     ...(withoutCoordinates(publicCandidate) as unknown as T),
     ...hiddenBirth,
+    // "Prefer not to say" is the member's own answer; others see no community.
+    ...(!privileged && "community" in stars ? { community: shownCommunity(stars.community as string | null) } : {}),
     // Everyone sees an age. The exact birth date needs a match, even if contact details are public.
     dateOfBirth: privileged || options.hasMutualMatch ? candidate.dateOfBirth : "",
     contactPhone: contactUnlocked ? contactPhone : null,

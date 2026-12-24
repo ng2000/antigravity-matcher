@@ -15,10 +15,12 @@ import { gunaBetween, horoscopeChanges } from "@/lib/horoscope-fill";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { calcAge, computeCompletionScore, createMatchScorer } from "@/lib/matching";
 import { contactPersonFor, sanitizeCandidateForViewer, withoutCoordinates } from "@/lib/privacy";
-import { AVATAR_TONES, citiesMatching } from "@/lib/constants";
+import { AVATAR_TONES, citiesMatching, PREFER_NOT_TO_SAY } from "@/lib/constants";
+import { refreshCompletionScore } from "@/lib/completion";
+import { rateLimit } from "@/lib/rate-limit";
 import { activeInterest } from "@/lib/interest-rules";
 import { ageProblem, dateSchema, newProfileCode, profileFields } from "@/lib/profile-rules";
-import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
+import { notBlockedWith, notBlockedWithBureau, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 const PAGE_SIZE = 24;
@@ -64,6 +66,11 @@ export async function GET(req: Request) {
     });
   }
 
+  if (q) {
+    const limited = await rateLimit(`search:${user.id}`, 90, 600);
+    if (limited) return limited;
+  }
+
   const and: Prisma.CandidateProfileWhereInput[] = [];
   let minAge = positiveInt(searchParams.get("minAge"), 100);
   let maxAge = positiveInt(searchParams.get("maxAge"), 100);
@@ -98,12 +105,13 @@ export async function GET(req: Request) {
   }
 
   if (bureau && scope !== "my-clients") {
-    and.push({ OR: [{ visibleToBureaus: true }, { managedByBureauId: bureau.id }] });
+    and.push({ OR: [{ managedByBureauId: bureau.id }, { AND: [{ visibleToBureaus: true }, notBlockedWithBureau(bureau.id)] }] });
     if (scope === "shortlist") and.push({ shortlistedBy: { some: { bureauId: bureau.id } } });
   }
 
   for (const key of ["gender", "religion", "community", "maritalStatus", "diet", "motherTongue", "education"] as const) {
-    if (text(key)) and.push({ [key]: text(key) });
+    // Withholding an answer is not something others can search for.
+    if (text(key) && !(key === "community" && user.role !== "ADMIN" && text(key) === PREFER_NOT_TO_SAY)) and.push({ [key]: text(key) });
   }
   if (text("city")) {
     // A metro area takes in its towns, and only people living in India count as living there.
@@ -142,7 +150,7 @@ export async function GET(req: Request) {
         { fullName: contains },
         { profileCode: contains },
         { city: contains },
-        { community: contains },
+        user.role === "ADMIN" ? { community: contains } : { AND: [{ community: contains }, { community: { not: PREFER_NOT_TO_SAY } }] },
         { religion: contains },
         { profession: contains },
         { education: contains },
@@ -410,6 +418,9 @@ export async function POST(req: Request) {
     );
   }
 
+  const limited = await rateLimit(`client:${user.bureau.id}`, 30, 24 * 3600);
+  if (limited) return limited;
+
   const d = parsed.data;
   const problem = ageProblem(d.dateOfBirth, d.gender);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
@@ -558,16 +569,9 @@ export async function PATCH(req: Request) {
     }
   }
 
-  const candidate = await prisma.$transaction(async (tx) => {
-    const updated = await tx.candidateProfile.update({
-      where: { id: existing.id },
-      data: updateData,
-    });
-    return tx.candidateProfile.update({
-      where: { id: updated.id },
-      data: { completionScore: computeCompletionScore(updated) },
-    });
-  });
+  const candidate = await prisma.candidateProfile.update({ where: { id: existing.id }, data: updateData });
+  await refreshCompletionScore(candidate.id);
+  const { completionScore } = await prisma.candidateProfile.findUniqueOrThrow({ where: { id: candidate.id }, select: { completionScore: true } });
 
   await logAudit({
     actorUserId: user.id,
@@ -578,5 +582,5 @@ export async function PATCH(req: Request) {
     summary: `${user.bureau.businessName} updated client profile ${candidate.fullName} (${candidate.profileCode}): ${Object.keys(parsed.data).join(", ")}.`,
   });
 
-  return NextResponse.json({ candidate: withoutCoordinates(candidate), horoscope: birth.result });
+  return NextResponse.json({ candidate: withoutCoordinates({ ...candidate, completionScore }), horoscope: birth.result });
 }

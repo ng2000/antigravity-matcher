@@ -9,8 +9,9 @@ import { prisma } from "@/lib/prisma";
 import { horoscopeChanges, horoscopeView } from "@/lib/horoscope-fill";
 import { withoutCoordinates } from "@/lib/privacy";
 import { getCurrentUser, logAudit } from "@/lib/auth";
-import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
-import { ageProblem, dateSchema, profileFields } from "@/lib/profile-rules";
+import { refreshCompletionScore } from "@/lib/completion";
+import { safeJsonArray } from "@/lib/matching";
+import { ageProblem, dateSchema, profileFields, refuseLoosening } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
 
@@ -124,8 +125,9 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
   });
   if (!candidate) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
 
+  const owner = await prisma.candidateProfile.findUnique({ where: { id: candidate.id }, select: { userId: true } });
   return NextResponse.json({
-    candidate: { ...withoutCoordinates(candidate), hobbies: safeJsonArray(candidate.hobbies) },
+    candidate: { isMember: Boolean(owner?.userId), ...withoutCoordinates(candidate), hobbies: safeJsonArray(candidate.hobbies) },
     horoscope: await horoscopeView(candidate),
   });
 }
@@ -148,6 +150,9 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     const problem = ageProblem(parsed.data.dateOfBirth ?? existing.dateOfBirth, parsed.data.gender ?? existing.gender);
     if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   }
+
+  const loosened = refuseLoosening(existing, parsed.data);
+  if (loosened) return fail(403, loosened);
 
   const { hobbies, birthPlaceId, birthPlaceCountry, cityId, ...profileData } = parsed.data;
   if (profileData.contactPhone) {
@@ -177,14 +182,9 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
   try {
     const candidate = await prisma.$transaction(async (tx) => {
-      const updated = await tx.candidateProfile.update({
+      const completed = await tx.candidateProfile.update({
         where: { id: existing.id },
         data: updateData,
-      });
-      const completionScore = computeCompletionScore(updated);
-      const completed = await tx.candidateProfile.update({
-        where: { id: updated.id },
-        data: { completionScore },
       });
       // A relative's account keeps its own holder's name.
       const renamed = parsed.data.fullName !== undefined || (parsed.data.managedByLabel === "Self" && existing.managedByLabel !== "Self");
@@ -197,6 +197,9 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       return completed;
     });
 
+    await refreshCompletionScore(candidate.id);
+    const { completionScore } = await prisma.candidateProfile.findUniqueOrThrow({ where: { id: candidate.id }, select: { completionScore: true } });
+
     await logAudit({
       actorUserId: user.id,
       actorRole: "ADMIN",
@@ -208,7 +211,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       summary: `Admin updated ${candidate.fullName} (${candidate.profileCode}): ${Object.keys(parsed.data).join(", ")}.`,
     });
 
-    return NextResponse.json({ candidate: withoutCoordinates(candidate), horoscope: birth.result });
+    return NextResponse.json({ candidate: withoutCoordinates({ ...candidate, completionScore }), horoscope: birth.result });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       return NextResponse.json({ error: "Profile or linked account no longer exists." }, { status: 404 });

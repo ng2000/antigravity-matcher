@@ -10,7 +10,7 @@ import { formatPhone, normalisePhone, PHONE_MESSAGE, whatsappDigits } from "../s
 import { gunaBetween } from "../src/lib/horoscope-fill";
 import { locationChanges } from "../src/lib/places";
 import { contactPersonFor, sanitizeCandidateForViewer } from "../src/lib/privacy";
-import { ageProblem, dateSchema, needsReviewAgain, newProfileCode, profileFields, storedBlanks } from "../src/lib/profile-rules";
+import { ageProblem, dateSchema, needsReviewAgain, newProfileCode, profileFields, refuseLoosening, storedBlanks } from "../src/lib/profile-rules";
 
 const root = typeof __dirname === "string" ? join(__dirname, "..") : process.cwd();
 
@@ -452,4 +452,22 @@ test("where someone lives: the listed spelling, and a state only in India", () =
 
 test("profile codes don't repeat", () => {
   assert.equal(new Set(Array.from({ length: 2000 }, newProfileCode)).size, 2000);
+});
+
+test("an administrator may tighten a member's privacy choices but not loosen them", () => {
+  const strict = { userId: "u", hideContactInfo: true, blurPhotos: true, shareHoroscope: false, visibleToBureaus: false };
+  const loosened = { hideContactInfo: false, blurPhotos: false, shareHoroscope: true, visibleToBureaus: true };
+  for (const [key, value] of Object.entries(loosened)) assert.ok(refuseLoosening(strict, { [key]: value }), key);
+  assert.equal(refuseLoosening(strict, strict), null);
+  const open = { userId: "u", ...loosened };
+  assert.equal(refuseLoosening(open, strict), null, "tightening is allowed");
+  assert.equal(refuseLoosening(open, loosened), null, "nothing changes");
+  assert.equal(refuseLoosening({ ...strict, userId: null }, loosened), null, "a bureau client has no member to protect");
+});
+
+test("others are not told that a member would rather not say the community", () => {
+  const row = { id: "a", userId: "u", dateOfBirth: "1995-01-01", managedByBureauId: null, hideContactInfo: true, contactPhone: null, contactEmail: null, community: "Prefer not to say", onboardedAt: new Date(), detailsConfirmedAt: new Date() };
+  const seen = (viewerCandidateId: string) => (sanitizeCandidateForViewer(row, { viewerRole: "USER", viewerCandidateId }) as unknown as { community: string }).community;
+  assert.equal(seen("b"), "");
+  assert.equal(seen("a"), "Prefer not to say");
 });

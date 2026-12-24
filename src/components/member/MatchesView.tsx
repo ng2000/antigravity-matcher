@@ -3,7 +3,7 @@
 import { Bookmark, Layers, LayoutGrid, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { CITIES, COMMUNITIES, DIETS, EDUCATIONS, MANGLIK_OPTIONS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
+import { CITIES, COMMUNITY_CHOICES, DIETS, EDUCATIONS, MANGLIK_OPTIONS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
 import { activeLabel, formatHeightShort } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
 import { PageTitle } from "../AppShell";
@@ -418,7 +418,7 @@ export function MatchesView({
           <div className="grid gap-4 p-5 sm:grid-cols-2">
             <SelectField label="City" placeholder="Any" value={draft.city} options={CITIES} onChange={(city) => setDraft({ ...draft, city })} />
             <SelectField label="Religion" placeholder="Any" value={draft.religion} options={RELIGIONS} onChange={(religion) => setDraft({ ...draft, religion })} />
-            <SelectField label="Community" placeholder="Any" value={draft.community} options={COMMUNITIES} onChange={(community) => setDraft({ ...draft, community })} />
+            <SelectField label="Community" placeholder="Any" value={draft.community} options={COMMUNITY_CHOICES} onChange={(community) => setDraft({ ...draft, community })} />
             <SelectField label="Mother tongue" placeholder="Any" value={draft.motherTongue} options={MOTHER_TONGUES} onChange={(motherTongue) => setDraft({ ...draft, motherTongue })} />
             <SelectField label="Marital status" placeholder="Any" value={draft.maritalStatus} options={MARITAL_STATUSES} onChange={(maritalStatus) => setDraft({ ...draft, maritalStatus })} />
             <SelectField label="Diet" placeholder="Any" value={draft.diet} options={DIETS} onChange={(diet) => setDraft({ ...draft, diet })} />

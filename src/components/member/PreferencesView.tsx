@@ -3,7 +3,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { CITIES, COMMUNITIES, DIETS, EDUCATIONS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
+import { CITIES, COMMUNITY_CHOICES, DIETS, EDUCATIONS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
 import { safeJsonArray } from "@/lib/matching";
 import { PageTitle } from "../AppShell";
 import { Button, ChipGroup, SelectField, Switch, TextField, useToast } from "../ui";
@@ -76,7 +76,7 @@ export function PreferencesView({ preference, myGender, onSaved, onBack }: { pre
         <section className="card space-y-4 p-5">
           <ChipGroup label="Religion" options={RELIGIONS} selected={form.religions} onChange={(religions) => set({ religions })} />
           {form.religions.length > 0 && <Switch label="Religion is essential" description="Hide everyone who doesn't fit this." checked={form.mustHaveReligion} onChange={(mustHaveReligion) => set({ mustHaveReligion })} />}
-          <ChipGroup label="Community" options={COMMUNITIES} selected={form.communities} onChange={(communities) => set({ communities })} />
+          <ChipGroup label="Community" options={COMMUNITY_CHOICES} selected={form.communities} onChange={(communities) => set({ communities })} />
         </section>
         <section className="card space-y-4 p-5">
           <ChipGroup label="City" options={CITIES} selected={form.cities} onChange={(cities) => set({ cities })} />

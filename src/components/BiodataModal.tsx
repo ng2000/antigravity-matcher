@@ -122,12 +122,7 @@ export function BiodataModal({
     await fetch("/api/audit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "BIODATA_EXPORTED",
-        entityType: "CandidateProfile",
-        entityId: c.id,
-        summary: `Exported printable biodata for ${c.fullName} (${c.profileCode}).`,
-      }),
+      body: JSON.stringify({ action: "BIODATA_EXPORTED", entityId: c.id }),
     }).catch(() => {});
     setBusy(false);
     window.print();

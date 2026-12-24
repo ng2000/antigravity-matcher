@@ -3,6 +3,7 @@ import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { bureauMayList } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,7 @@ export async function GET() {
   }
 
   const notes = await prisma.bureauNote.findMany({
-    where: { bureauId: user.bureau.id },
+    where: { bureauId: user.bureau.id, candidate: { is: bureauMayList(user.bureau) } },
     include: {
       candidate: {
         select: {
@@ -61,13 +62,7 @@ export async function PUT(req: Request) {
   }
 
   const target = await prisma.candidateProfile.findFirst({
-    where: {
-      id: parsed.data.candidateId,
-      OR: [
-        { managedByBureauId: user.bureau.id },
-        ...(user.bureau.approvalStatus === "APPROVED" ? [{ visibleToBureaus: true }] : []),
-      ],
-    },
+    where: { AND: [{ id: parsed.data.candidateId }, bureauMayList(user.bureau)] },
     select: { id: true },
   });
   if (!target) return NextResponse.json({ error: "Profile not found." }, { status: 404 });

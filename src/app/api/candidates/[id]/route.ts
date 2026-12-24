@@ -9,7 +9,7 @@ import { stateOfCity } from "@/lib/places";
 import { contactPersonFor, sanitizeCandidateForViewer } from "@/lib/privacy";
 import { withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
 import { activeInterest } from "@/lib/interest-rules";
-import { isBlockedPair } from "@/lib/visibility";
+import { isBlockedPair, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 
@@ -32,10 +32,7 @@ export async function GET(
   const isOwn = candidate.id === user.candidate?.id;
   const isManaged = Boolean(user.bureau && candidate.managedByBureauId === user.bureau.id);
   if (user.role !== "ADMIN" && !isOwn && !isManaged) {
-    const isPublic =
-      candidate.profileStatus === "ACTIVE" &&
-      candidate.onboardedAt !== null &&
-      (candidate.user === null || candidate.user.status === "ACTIVE");
+    const isPublic = (await prisma.candidateProfile.count({ where: { AND: [{ id: candidate.id }, PUBLIC_PROFILE] } })) > 0;
     const bureauAllowed =
       user.role !== "BUREAU" || (user.bureau?.approvalStatus === "APPROVED" && candidate.visibleToBureaus);
     const blocked = user.candidate ? await isBlockedPair(user.candidate.id, candidate.id) : false;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { CITIES, COMMUNITIES, DIETS, EDUCATIONS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
+import { CITIES, COMMUNITY_CHOICES, DIETS, EDUCATIONS, MARITAL_STATUSES, RELIGIONS } from "@/lib/constants";
 import { safeJsonArray } from "@/lib/matching";
 import { Button, ChipGroup, SelectField, Sheet, SheetCancel, Switch, TextField, useToast, FormError } from "../ui";
 import { HEIGHTS } from "../member/ProfileFields";
@@ -80,7 +80,7 @@ export function BriefEditor({ brief, clientNames, onSaved, onClose }: { brief: B
           <SelectField label="Tallest height" value={form.maxHeightCm} options={HEIGHTS} onChange={(maxHeightCm) => set({ maxHeightCm })} />
         </div>
         <ChipGroup label="Religion" options={RELIGIONS} selected={form.religions} onChange={(religions) => set({ religions })} />
-        <ChipGroup label="Community" options={COMMUNITIES} selected={form.communities} onChange={(communities) => set({ communities })} />
+        <ChipGroup label="Community" options={COMMUNITY_CHOICES} selected={form.communities} onChange={(communities) => set({ communities })} />
         <ChipGroup label="City" options={CITIES} selected={form.cities} onChange={(cities) => set({ cities })} />
         <ChipGroup label="Marital status" options={MARITAL_STATUSES} selected={form.maritalStatuses} onChange={(maritalStatuses) => set({ maritalStatuses })} />
         <ChipGroup label="Education" options={EDUCATIONS} selected={form.educations} onChange={(educations) => set({ educations })} />

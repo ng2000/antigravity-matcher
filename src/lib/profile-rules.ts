@@ -90,3 +90,26 @@ export function storedBlanks<T extends Partial<Record<Blankable, string | number
   }
   return out as { [K in keyof T]: K extends Blankable ? Exclude<T[K], null> | (typeof STORED_BLANK)[K] : T[K] };
 }
+
+/** A member's privacy choices, each with its stricter value and what the member chose. */
+const PRIVACY_CHOICES = [
+  ["hideContactInfo", true, "hiding contact details"],
+  ["blurPhotos", true, "blurred photos"],
+  ["shareHoroscope", false, "keeping the horoscope private"],
+  ["visibleToBureaus", false, "staying hidden from bureaus"],
+] as const;
+
+type PrivacyChoices = Partial<Record<(typeof PRIVACY_CHOICES)[number][0], boolean | null>>;
+
+/**
+ * An administrator may tighten a member's privacy choices but never loosen them. Returns the
+ * message for the first choice a save would loosen, or null. Bureau clients have no login, so
+ * their choices are the bureau's to make.
+ */
+export function refuseLoosening(stored: PrivacyChoices & { userId?: string | null }, patch: PrivacyChoices): string | null {
+  if (!stored.userId) return null;
+  const found = PRIVACY_CHOICES.find(
+    ([key, strict]) => patch[key] !== undefined && patch[key] !== strict && Boolean(stored[key]) === strict
+  );
+  return found ? `This member chose ${found[2]}. Only the member can change that.` : null;
+}

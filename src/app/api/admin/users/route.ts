@@ -5,7 +5,9 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
-import { AVATAR_TONES } from "@/lib/constants";
+import { AVATAR_TONES, MANAGED_BY } from "@/lib/constants";
+import { computeCompletionScore } from "@/lib/matching";
+import { communityRule, newProfileFacts } from "@/lib/profile-tiers";
 import { ageProblem, dateSchema, newProfileCode } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
@@ -25,13 +27,18 @@ const createUserSchema = z.object({
   religion: z.string().trim().max(80).optional(),
   community: z.string().trim().max(100).optional(),
   profession: z.string().trim().max(120).optional(),
+  managedByLabel: z.string().refine((v) => MANAGED_BY.includes(v), "Choose who the profile is for.").optional(),
   education: z.string().trim().max(120).optional(),
   businessName: z.string().trim().max(120).optional(),
   licenseNumber: z.string().trim().max(100).optional(),
   description: z.string().trim().max(2000).optional(),
   planTier: z.enum(["STARTER", "AGENCY_PRO"]).optional(),
 }).superRefine((data, ctx) => {
-  if (data.role === "USER" && (!data.gender || !data.dateOfBirth || !data.city || !data.religion || !data.community)) {
+  if (data.role === "USER" && !data.managedByLabel) {
+    ctx.addIssue({ code: "custom", message: "Choose who the profile is for." });
+  }
+  const needsCommunity = communityRule(data.religion) === "required" && !data.community;
+  if (data.role === "USER" && (!data.gender || !data.dateOfBirth || !data.city || !data.religion || needsCommunity)) {
     ctx.addIssue({ code: "custom", message: "Complete the member profile details." });
   }
   if (data.role === "USER" && data.gender && data.dateOfBirth) {
@@ -94,6 +101,7 @@ export async function GET(req: Request) {
           community: true,
           profession: true,
           education: true,
+          contactPhone: true,
           profileStatus: true,
           verificationStatus: true,
         },
@@ -161,46 +169,30 @@ export async function POST(req: Request) {
 
       if (data.role === "USER") {
         const gender = data.gender!;
-        const candidate = await tx.candidateProfile.create({
+        // The same blanks as sign-up, plus what the administrator typed. The member answers the
+        // rest, and gets partner preferences, at first run.
+        const facts = {
+          ...newProfileFacts(),
+          userId: created.id,
+          managedByLabel: data.managedByLabel!,
+          fullName: data.fullName,
+          gender,
+          dateOfBirth: data.dateOfBirth!,
+          religion: data.religion!,
+          community: communityRule(data.religion) === "hidden" ? "" : data.community ?? "",
+          city: data.city!,
+          state: data.state || "",
+          education: data.education || "",
+          profession: data.profession || "",
+          contactPhone: data.phone || null,
+          contactEmail: email,
+        };
+        await tx.candidateProfile.create({
           data: {
+            ...facts,
             profileCode: newProfileCode(),
-            userId: created.id,
-            managedByLabel: "Self",
-            fullName: data.fullName,
-            gender,
-            dateOfBirth: data.dateOfBirth!,
-            religion: data.religion!,
-            community: data.community!,
-            motherTongue: "",
-            city: data.city!,
-            state: data.state || "",
-            education: data.education || "",
-            profession: data.profession || "",
-            annualIncomeLakhs: 0,
-            about: "",
-            hobbies: "[]",
             avatarTone: AVATAR_TONES[Math.floor(Math.random() * AVATAR_TONES.length)],
-            contactPhone: data.phone || null,
-            contactEmail: email,
-            verificationStatus: "PENDING",
-            completionScore: 30,
-          },
-        });
-        await tx.partnerPreference.create({
-          data: {
-            label: `${data.fullName}'s Preferences`,
-            candidateId: candidate.id,
-            gender: gender === "Male" ? "Female" : "Male",
-            minAge: 21,
-            maxAge: 45,
-            minHeightCm: 150,
-            maxHeightCm: 192,
-            religions: JSON.stringify([]),
-            communities: JSON.stringify([]),
-            cities: JSON.stringify([]),
-            maritalStatuses: JSON.stringify(["Never Married"]),
-            educations: JSON.stringify([]),
-            diets: JSON.stringify([]),
+            completionScore: computeCompletionScore(facts),
           },
         });
       } else if (data.role === "BUREAU") {
@@ -254,6 +246,7 @@ export async function POST(req: Request) {
             community: true,
             profession: true,
             education: true,
+            contactPhone: true,
             profileStatus: true,
             verificationStatus: true,
           },
