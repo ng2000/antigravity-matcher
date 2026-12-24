@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { ContactLine, DocumentPage } from "@/components/site/SiteFrame";
+import { APP_URL } from "@/lib/branding";
 
-export const metadata: Metadata = { title: "Privacy policy" };
+export const metadata: Metadata = { title: "Privacy policy", alternates: { canonical: `${APP_URL}/privacy` } };
 
 export default function PrivacyPage() {
   return (

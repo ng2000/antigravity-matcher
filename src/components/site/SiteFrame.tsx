@@ -8,6 +8,8 @@ export function SiteFooter() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-10 gap-y-6">
         <Logo />
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-3 text-[15px] text-stone-700">
+          <Link href="/login?mode=register" className="hover:underline">Create a profile</Link>
+          <Link href="/login" className="hover:underline">Sign in</Link>
           <Link href="/safety" className="hover:underline">Safety</Link>
           <Link href="/privacy" className="hover:underline">Privacy</Link>
           <Link href="/terms" className="hover:underline">Terms</Link>
