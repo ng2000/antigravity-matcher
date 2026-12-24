@@ -4,17 +4,19 @@ import { Bookmark, Heart, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { activeLabel, formatHeightShort } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
-import { Photo } from "../PhotoGallery";
+import { Photo, photoUrl } from "../PhotoGallery";
 import type { ProfileActions } from "./ProfileSheet";
 import type { Candidate } from "./types";
 
 const THRESHOLD = 90;
 
-function Face({ c }: { c: Candidate }) {
+const lockedFor = (c: Candidate) => c.blurPhotos && c.interest?.status !== "ACCEPTED";
+
+function Face({ c, priority = false }: { c: Candidate; priority?: boolean }) {
   const met = c.criteria.filter((x) => x.met).length;
   return (
     <>
-      <Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && c.interest?.status !== "ACCEPTED"} />
+      <Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={lockedFor(c)} priority={priority} />
       {activeLabel(c.lastActiveAt) && <span className="absolute right-3 top-3 rounded-full bg-black/50 px-2.5 py-1 text-xs font-medium text-white">{activeLabel(c.lastActiveAt)}</span>}
       <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-5 pb-5 pt-24 text-left text-white">
         <span className="flex items-center gap-2 font-serif text-3xl leading-tight">
@@ -60,6 +62,15 @@ export function SwipeDeck({ items, actions, onOpen }: { items: Candidate[]; acti
       setGone(null);
     }
   }, [busy]);
+
+  // The next two photos are fetched before their cards are on top.
+  const coming = items
+    .slice(1, 3)
+    .map((c) => (c.photos?.[0] ? photoUrl(c.photos[0].id, lockedFor(c), "thumb") : ""))
+    .join(" ");
+  useEffect(() => {
+    for (const url of coming.split(" ")) if (url) new window.Image().src = url;
+  }, [coming]);
 
   if (!top) return null;
   const received = top.interest?.direction === "received" && top.interest.status === "PENDING";
@@ -134,7 +145,7 @@ export function SwipeDeck({ items, actions, onOpen }: { items: Candidate[]; acti
             }}
             draggable={false}
           >
-            <Face c={top} />
+            <Face c={top} priority />
             {received && <span className="absolute left-3 top-3 rounded-full bg-marigold px-3 py-1 text-sm font-semibold text-plum-deep">Interested in you</span>}
             <span aria-hidden="true" style={{ opacity: Math.max(0, pull) }} className="absolute left-4 top-14 -rotate-12 rounded-lg border-2 border-emerald-300 bg-black/30 px-3 py-1 text-lg font-bold uppercase tracking-wide text-emerald-200">Interested</span>
             <span aria-hidden="true" style={{ opacity: Math.max(0, -pull) }} className="absolute right-4 top-14 rotate-12 rounded-lg border-2 border-white/80 bg-black/30 px-3 py-1 text-lg font-bold uppercase tracking-wide text-white">Not for me</span>

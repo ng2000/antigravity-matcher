@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { prisma } from "./prisma";
 
 export const SESSION_COOKIE = "sutra_session";
@@ -83,14 +84,44 @@ export async function getCurrentUser() {
     return null;
   }
 
-  // "Active recently" on profiles. One small write every ten minutes at most.
-  const profile = session.user.candidate;
-  if (profile && (!profile.lastActiveAt || Date.now() - profile.lastActiveAt.getTime() > 10 * 60_000)) {
-    const now = new Date();
-    await prisma.candidateProfile.update({ where: { id: profile.id }, data: { lastActiveAt: now }, select: { id: true } }).catch(() => null);
-    profile.lastActiveAt = now;
+  touchActivity(session.user.candidate);
+
+  return session.user;
+}
+
+/** "Active recently" on profiles. One small write every ten minutes at most, after the reply has gone. */
+function touchActivity(profile: { id: string; lastActiveAt: Date | null } | null) {
+  if (!profile || (profile.lastActiveAt && Date.now() - profile.lastActiveAt.getTime() <= 10 * 60_000)) return;
+  const now = new Date();
+  profile.lastActiveAt = now;
+  after(() => prisma.candidateProfile.update({ where: { id: profile.id }, data: { lastActiveAt: now }, select: { id: true } }).catch(() => null));
+}
+
+/** The signed-in member with only what the polling routes read. */
+export async function getSessionMember() {
+  const rawToken = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!rawToken) return null;
+
+  const session = await prisma.session.findUnique({
+    where: { tokenHash: hashToken(rawToken) },
+    select: {
+      expiresAt: true,
+      user: {
+        select: {
+          id: true,
+          role: true,
+          status: true,
+          candidate: { select: { id: true, profileStatus: true, onboardedAt: true, lastActiveAt: true } },
+        },
+      },
+    },
+  });
+
+  if (!session || session.expiresAt < new Date() || session.user.status !== "ACTIVE") {
+    return null;
   }
 
+  touchActivity(session.user.candidate);
   return session.user;
 }
 

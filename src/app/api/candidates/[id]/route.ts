@@ -135,11 +135,11 @@ export async function DELETE(
 
   const photos = await prisma.candidatePhoto.findMany({
     where: { candidateId: candidate.id },
-    select: { pathname: true, previewPath: true },
+    select: { pathname: true, previewPath: true, thumbPath: true },
   });
   if (photos.length > 0) {
     try {
-      await deletePhotos(photos.flatMap((photo) => [photo.pathname, photo.previewPath]));
+      await deletePhotos(photos.flatMap((photo) => [photo.pathname, photo.previewPath, ...(photo.thumbPath ? [photo.thumbPath] : [])]));
     } catch (error) {
       console.error("Could not remove candidate photos from private storage.", error);
       return NextResponse.json(

@@ -74,10 +74,10 @@ export async function DELETE(req: Request) {
   };
   const photos = await prisma.candidatePhoto.findMany({
     where: { candidate: { is: profiles } },
-    select: { pathname: true, previewPath: true },
+    select: { pathname: true, previewPath: true, thumbPath: true },
   });
   try {
-    await deletePhotos(photos.flatMap((p) => [p.pathname, p.previewPath]));
+    await deletePhotos(photos.flatMap((p) => [p.pathname, p.previewPath, ...(p.thumbPath ? [p.thumbPath] : [])]));
   } catch (error) {
     console.error("Account deletion could not remove photos.", error);
     return fail(502, "We couldn't remove your photos just now, so nothing was deleted. Try again shortly.");

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { fail } from "@/lib/api";
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionMember } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 /** Badge counts for the member navigation. */
 export async function GET() {
-  const user = await getCurrentUser();
+  const user = await getSessionMember();
   if (!user?.candidate) return fail(401, "Unauthorized");
   const me = user.candidate.id;
   const visible = { AND: [PUBLIC_PROFILE, notBlockedWith(me)] };

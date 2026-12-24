@@ -43,13 +43,13 @@ function startedLine(s: Started, full: boolean): string {
   return `${line} ${list} ${names.length === 1 ? "comes" : "come"} first.`;
 }
 
-function Card({ c, actions, saved, onOpen }: { c: Candidate; actions: ProfileActions; saved: boolean; onOpen: () => void }) {
+function Card({ c, actions, saved, onOpen, priority }: { c: Candidate; actions: ProfileActions; saved: boolean; onOpen: () => void; priority: boolean }) {
   const met = c.criteria.filter((x) => x.met).length;
   const likesMe = c.interest?.direction === "received" && c.interest.status === "PENDING";
   return (
     <article className="card flex flex-col overflow-hidden transition-shadow hover:shadow-lift">
       <button type="button" onClick={onOpen} className="relative block aspect-[4/5] w-full text-left" aria-label={`Open ${c.fullName}'s profile`}>
-        <Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && c.interest?.status !== "ACCEPTED"} />
+        <Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && c.interest?.status !== "ACCEPTED"} priority={priority} />
         <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pb-4 pt-20 text-white">
           <span className="flex items-center gap-2 font-serif text-2xl leading-tight">
             {c.fullName}, {c.age}
@@ -399,7 +399,7 @@ export function MatchesView({
       ) : (
         <>
           <div className={`grid gap-5 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${state === "loading" ? "opacity-50" : ""}`} aria-busy={state === "loading"}>
-            {items.map((c) => <Card key={c.id} c={c} actions={actions} saved={saved} onOpen={() => setOpenId(c.id)} />)}
+            {items.map((c, i) => <Card key={c.id} c={c} actions={actions} saved={saved} onOpen={() => setOpenId(c.id)} priority={i < 3} />)}
           </div>
           {nextPage && (
             <div className="mt-8 text-center"><Button variant="secondary" busy={state === "more"} onClick={() => load(nextPage)}>Show more profiles</Button></div>
