@@ -7,6 +7,7 @@ import {
   PREFER_NOT_TO_SAY, PROFESSION_QUICK, PROFESSION_SUGGESTIONS, RELIGIONS,
 } from "@/lib/constants";
 import { formatHeight, safeJsonArray } from "@/lib/matching";
+import { INTEREST_COUNT, INTEREST_LENGTH } from "@/lib/field-errors";
 import { formatPhone, normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
 import { aboutDraft, answered, communityRule, LIVE_REQUIREMENTS, type TierProfile } from "@/lib/profile-tiers";
 import { voice as voiceFor, type Voice, type VoiceMode } from "@/lib/voice";
@@ -167,6 +168,12 @@ export function validateDraft(
       if (draft.contactPhone.trim() && !normalisePhone(draft.contactPhone)) errors.contactPhone = PHONE_MESSAGE;
       continue;
     }
+    if (key === "hobbies") {
+      const list = draft.hobbies.split(",").map((h) => h.trim()).filter(Boolean);
+      if (list.some((h) => h.length > 50)) errors.hobbies = INTEREST_LENGTH;
+      else if (list.length > 30) errors.hobbies = INTEREST_COUNT;
+      continue;
+    }
     if (key === "dateOfBirth" && draft.dobProblem) errors.dateOfBirth = draft.dobProblem;
     if (!required.has(key)) continue;
     if (key === "about") {
@@ -267,7 +274,7 @@ export function bornOffer(birthPlace: string | null | undefined): PlaceOffer | u
   return { label: `Born in ${name}. Use ${name}`, place: { kind: "listed", name, state, label: `${name}, ${state}`, id: null } };
 }
 
-function About({ draft, set, v, error }: { draft: Draft; set: Props["set"]; v: Voice; error?: string }) {
+function About({ draft, set, v, error, interestsError }: { draft: Draft; set: Props["set"]; v: Voice; error?: string; interestsError?: string }) {
   const [confirming, setConfirming] = useState(false);
   const length = draft.about.trim().length;
   const start = () => {
@@ -289,7 +296,7 @@ function About({ draft, set, v, error }: { draft: Draft; set: Props["set"]; v: V
         </Field>
         <Button variant="secondary" className="mt-2" onClick={() => (draft.about.trim() ? setConfirming(true) : start())}>Start with a draft</Button>
       </div>
-      <TextField label="Interests (optional)" value={draft.hobbies} onChange={(hobbies) => set({ hobbies })} placeholder="Trekking, Carnatic music, baking" hint="Separate with commas." />
+      <TextField label="Interests (optional)" value={draft.hobbies} onChange={(hobbies) => set({ hobbies })} placeholder="Trekking, Carnatic music, baking" hint="Separate with commas." error={interestsError} />
       {confirming && (
         <Sheet title="Replace what is written?" size="sm" onClose={() => setConfirming(false)}>
           <div className="flex justify-end gap-2 p-5">
@@ -382,7 +389,7 @@ export function SectionFields({ section, draft, set, voice = "member", errors = 
       case "annualIncomeLakhs":
         return <TextField label="Yearly income in lakhs (optional)" type="number" inputMode="numeric" min={0} max={100000} step={1} value={draft.annualIncomeLakhs} onChange={(annualIncomeLakhs) => set({ annualIncomeLakhs })} hint="Leave empty to keep income off the profile." />;
       case "about":
-        return <About draft={draft} set={set} v={v} error={error} />;
+        return <About draft={draft} set={set} v={v} error={error} interestsError={errors.hobbies} />;
       // Drawn with the about text.
       case "hobbies":
         return null;

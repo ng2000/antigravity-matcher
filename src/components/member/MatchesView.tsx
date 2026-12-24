@@ -2,7 +2,7 @@
 
 import { Bookmark, Layers, LayoutGrid, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { messageOf, request } from "@/lib/client";
+import { messageOf, request, RequestError } from "@/lib/client";
 import { CITIES, COMMUNITY_CHOICES, DIETS, EDUCATIONS, MANGLIK_OPTIONS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
 import { activeLabel, formatHeightShort } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
@@ -198,6 +198,12 @@ export function MatchesView({
     try {
       await work();
     } catch (err) {
+      // An interest that changed meanwhile: the list and the badge are read again.
+      if (key.startsWith("interest:") && err instanceof RequestError && err.status === 409) {
+        setOpenId(null);
+        await load();
+        onChanged();
+      }
       toast.error(messageOf(err));
     } finally {
       setBusy(null);

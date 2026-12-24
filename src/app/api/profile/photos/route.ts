@@ -132,11 +132,15 @@ export async function POST(request: Request) {
   const storedPaths: string[] = [];
 
   try {
-    await storePhoto(pathname, original, "image/webp");
-    storedPaths.push(pathname);
-
-    await storePhoto(previewPath, preview, "image/webp");
-    storedPaths.push(previewPath);
+    // Stored together. Every write is waited for, so a failure can remove whatever did land.
+    const writes = await Promise.allSettled(
+      ([[pathname, original], [previewPath, preview]] as const).map(async ([path, data]) => {
+        await storePhoto(path, data, "image/webp");
+        storedPaths.push(path);
+      })
+    );
+    const failed = writes.find((write) => write.status === "rejected");
+    if (failed) throw failed.reason;
 
     // A member's first photo is blurred for everyone else until the member says who can see it.
     const { photo, askVisibility } = await prisma.$transaction(async (tx) => {

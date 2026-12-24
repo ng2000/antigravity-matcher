@@ -2,7 +2,7 @@
 
 import { Building2, ChevronLeft, ChevronRight, Flag, KeyRound, LayoutDashboard, Pencil, Plus, Search, UserRound, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { messageOf, request } from "@/lib/client";
+import { messageOf, request, RequestError } from "@/lib/client";
 import { CITIES, CITY_STATE, COMMUNITIES, RELIGIONS } from "@/lib/constants";
 import { formatPhone } from "@/lib/phone";
 import { communityRule } from "@/lib/profile-tiers";
@@ -104,6 +104,8 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
   const birthBlock = useRef<BirthHandle>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** The box the server refused. */
+  const [refused, setRefused] = useState("");
   const flagsOf = (p: EditableProfile) => ({ visibleToBureaus: p.visibleToBureaus, blurPhotos: p.blurPhotos, hideContactInfo: p.hideContactInfo, shareHoroscope: Boolean(p.shareHoroscope), verificationStatus: p.verificationStatus, profileStatus: p.profileStatus });
   const toDraft = (p: EditableProfile) => profileDraft({ ...p, hobbies: JSON.stringify(p.hobbies) } as BiodataCandidate);
 
@@ -150,6 +152,7 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
     }
     setBusy(true);
     setError("");
+    setRefused("");
     try {
       await request(`/api/admin/candidates/${id}`, { method: "PATCH", json: change });
       toast(`${original.profileCode} saved.`);
@@ -157,7 +160,9 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
       onClose();
     } catch (err) {
       setError(messageOf(err));
+      setRefused(err instanceof RequestError ? err.field ?? "" : "");
       setBusy(false);
+      focusFirstError(form.current);
     }
   }
 
@@ -182,7 +187,7 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
                 {key === "birth" ? (
                   <BirthDetails ref={birthBlock} mode="fields" voice="staff" profile={{ ...draft, gotra: original.gotra }} value={birth} stored={birthValueOf(original)} onChange={setBirth} />
                 ) : (
-                  <SectionFields section={key} voice="staff" byBureau={Boolean(original.managedByBureauId)} draft={draft} set={(patch) => setDraft((d) => d && { ...d, ...patch })} errors={tried ? check : {}} />
+                  <SectionFields section={key} voice="staff" byBureau={Boolean(original.managedByBureauId)} draft={draft} set={(patch) => setDraft((d) => d && { ...d, ...patch })} errors={tried ? { ...(refused ? { [refused]: error } : {}), ...check } : {}} />
                 )}
               </section>
             ))}
@@ -212,7 +217,7 @@ function ProfileEditor({ id, onClose, onSaved }: { id: string; onClose: () => vo
               <Switch label="Share the horoscope" checked={flags.shareHoroscope} onChange={(shareHoroscope) => setFlags({ ...flags, shareHoroscope })} />
             </section>
             )}
-            <FormError message={error} />
+            <FormError message={(PROFILE_KEYS as string[]).includes(refused) ? "" : error} />
           </form>
         </div>
       )}

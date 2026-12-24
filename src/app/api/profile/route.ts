@@ -1,3 +1,4 @@
+import { plainError } from "@/lib/field-errors";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, readJson } from "@/lib/api";
@@ -112,7 +113,7 @@ export async function PATCH(req: Request) {
   const user = await getCurrentUser();
   if (!user?.candidate) return fail(401, "Unauthorized");
   const current = user.candidate;
-  const parsed = schema.safeParse(await readJson(req));
+  const parsed = schema.safeParse(await readJson(req), { error: plainError });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const field = String(issue?.path[0] ?? "");

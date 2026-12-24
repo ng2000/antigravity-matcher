@@ -1,3 +1,4 @@
+import { plainError } from "@/lib/field-errors";
 import { NextResponse } from "next/server";
 import { readJson } from "@/lib/api";
 import { Prisma } from "@prisma/client";
@@ -139,7 +140,7 @@ export async function POST(req: Request) {
   }
 
   const body = await readJson(req);
-  const parsed = createUserSchema.safeParse(body);
+  const parsed = createUserSchema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid user details." },

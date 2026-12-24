@@ -24,7 +24,7 @@ export function ChangeEmailSheet({ onClose, onChanged }: { onClose: () => void; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   return (
-    <Sheet title="Change email" size="sm" history onClose={onClose}>
+    <Sheet title="Change email" size="sm" history onClose={onClose} dirty={email !== "" || password !== ""}>
       <form className="space-y-4 p-5" noValidate onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -162,7 +162,7 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
         />
       )}
       {dialog === "password" && (
-        <Sheet title="Change password" size="sm" onClose={() => open(null)}>
+        <Sheet title="Change password" size="sm" onClose={() => open(null)} dirty={current !== "" || next !== ""}>
           <form className="space-y-4 p-5" onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {

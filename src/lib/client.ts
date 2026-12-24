@@ -6,25 +6,50 @@ export class RequestError extends Error {
   }
 }
 
-/** Same-origin JSON request. Throws an Error whose message is safe to show to the user. */
+const SLOW = "This is taking too long. Check your connection and try again.";
+
+/** One signal that aborts when either does. */
+function either(a: AbortSignal, b: AbortSignal): AbortSignal {
+  if (typeof AbortSignal.any === "function") return AbortSignal.any([a, b]);
+  const both = new AbortController();
+  for (const signal of [a, b]) {
+    if (signal.aborted) both.abort();
+    else signal.addEventListener("abort", () => both.abort(), { once: true });
+  }
+  return both.signal;
+}
+
+/**
+ * Same-origin JSON request. Throws an Error whose message is safe to show to the user.
+ * Gives up after 15 seconds, or 60 for an upload.
+ */
 export async function request<T = Record<string, unknown>>(
   url: string,
   options: { method?: string; json?: unknown; body?: BodyInit; signal?: AbortSignal } = {}
 ): Promise<T> {
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), options.body instanceof FormData ? 60_000 : 15_000);
   let res: Response;
+  let data;
   try {
     res = await fetch(url, {
       method: options.method ?? "GET",
       headers: options.json !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: options.json !== undefined ? JSON.stringify(options.json) : options.body,
-      signal: options.signal,
+      signal: options.signal ? either(options.signal, timeout.signal) : timeout.signal,
       cache: "no-store",
+    });
+    // The body can stall as well as the headers.
+    data = await res.json().catch((error) => {
+      if (timeout.signal.aborted || options.signal?.aborted) throw error;
+      return {};
     });
   } catch (error) {
     if (options.signal?.aborted) throw error;
-    throw new Error("You seem to be offline. Check your connection and try again.");
+    throw new Error(timeout.signal.aborted ? SLOW : "You seem to be offline. Check your connection and try again.");
+  } finally {
+    clearTimeout(timer);
   }
-  const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !url.startsWith("/api/auth/")) {
     window.location.assign("/login");
   }
