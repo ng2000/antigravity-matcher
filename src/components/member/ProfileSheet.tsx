@@ -57,7 +57,7 @@ export function ReportSheet({ person, onClose, onBlocked }: { person: { id: stri
     }
   }
   return (
-    <Sheet title={`Report ${person.fullName}`} size="sm" onClose={onClose}>
+    <Sheet title={`Report ${person.fullName}`} size="sm" onClose={onClose} dirty={details.trim() !== ""}>
       <form onSubmit={submit} className="space-y-4 p-5">
         <p className="text-sm text-stone-600">They won&apos;t be told who reported them.</p>
         <fieldset className="space-y-1">

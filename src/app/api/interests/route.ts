@@ -251,6 +251,8 @@ export async function POST(req: Request) {
   return NextResponse.json({ interest, matched: decision.kind === "accept" }, { status: 201 });
 }
 
+const STALE = "This changed while you were looking. The list is now up to date.";
+
 const respondSchema = z.object({
   id: z.string().min(1),
   status: z.enum(["ACCEPTED", "DECLINED", "WITHDRAWN", "PENDING"]),
@@ -284,7 +286,7 @@ export async function PATCH(req: Request) {
     return fail(403, actor === "sender" ? "Only the sender can withdraw." : "Only the recipient can respond.");
   }
   if (existing.status === status) return NextResponse.json({ interest: { id, status } });
-  if (!canTransition(existing.status, status, actor)) return fail(409, "This interest has already changed. Refresh and try again.");
+  if (!canTransition(existing.status, status, actor)) return fail(409, STALE);
   if (status === "ACCEPTED") {
     if (user.candidate?.id !== existing.toCandidateId && user.bureau?.approvalStatus !== "APPROVED") {
       return fail(403, "Your bureau must be approved before accepting interests.");
@@ -307,6 +309,6 @@ export async function PATCH(req: Request) {
     where: { id, status: existing.status },
     data: { status },
   });
-  if (changed.count === 0) return fail(409, "This interest has already changed. Refresh and try again.");
+  if (changed.count === 0) return fail(409, STALE);
   return NextResponse.json({ interest: { id, status } });
 }

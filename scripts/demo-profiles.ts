@@ -191,8 +191,8 @@ function born(age: number): string {
 }
 
 async function remove() {
-  const users = await prisma.user.findMany({ where: { email: { endsWith: `@${DOMAIN}` } }, select: { id: true, candidate: { select: { photos: { select: { pathname: true, previewPath: true } } } } } });
-  const paths = users.flatMap((u) => u.candidate?.photos.flatMap((p) => [p.pathname, p.previewPath]) ?? []);
+  const users = await prisma.user.findMany({ where: { email: { endsWith: `@${DOMAIN}` } }, select: { id: true, candidate: { select: { photos: { select: { pathname: true, previewPath: true, thumbPath: true } } } } } });
+  const paths = users.flatMap((u) => u.candidate?.photos.flatMap((p) => [p.pathname, p.previewPath, ...(p.thumbPath ? [p.thumbPath] : [])]) ?? []);
   for (let i = 0; i < paths.length; i += 100) await deletePhotos(paths.slice(i, i + 100));
   const { count } = await prisma.user.deleteMany({ where: { email: { endsWith: `@${DOMAIN}` } } });
   console.log(`Removed ${count} demonstration members and ${paths.length} stored photo files.`);

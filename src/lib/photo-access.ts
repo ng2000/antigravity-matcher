@@ -1,5 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isBlockedPair, PUBLIC_PROFILE } from "@/lib/visibility";
+import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
 type PhotoViewer = {
   id: string;
@@ -28,31 +29,28 @@ export async function getPhotoAccess(
   const isManager = Boolean(viewer.bureau && candidate.managedByBureauId === viewer.bureau.id);
   if (viewer.role === "ADMIN" || isOwner || isManager) return ORIGINAL;
 
-  const isPublic = await prisma.candidateProfile.count({ where: { AND: [{ id: candidate.id }, PUBLIC_PROFILE] } });
-  if (!isPublic) return DENIED;
-
   // Who, on the viewer's side, could have been accepted by this person.
-  let viewerSide;
+  let viewerSide: Prisma.CandidateProfileWhereInput;
+  let unblocked: Prisma.CandidateProfileWhereInput = {};
   if (viewer.role === "USER" && viewer.candidate) {
-    if (await isBlockedPair(viewer.candidate.id, candidate.id)) return DENIED;
     viewerSide = { id: viewer.candidate.id };
+    unblocked = notBlockedWith(viewer.candidate.id);
   } else if (viewer.role === "BUREAU" && viewer.bureau) {
     if (viewer.bureau.approvalStatus !== "APPROVED" || !candidate.visibleToBureaus) return DENIED;
     viewerSide = { managedByBureauId: viewer.bureau.id, userId: null };
   } else {
     return DENIED;
   }
-  if (!candidate.blurPhotos) return ORIGINAL;
 
-  const matched = await prisma.interest.findFirst({
-    where: {
-      status: "ACCEPTED",
-      OR: [
-        { toCandidateId: candidate.id, fromCandidate: { is: viewerSide } },
-        { fromCandidateId: candidate.id, toCandidate: { is: viewerSide } },
-      ],
+  // Visible, not blocked and matched or not, asked in one query.
+  const found = await prisma.candidateProfile.findFirst({
+    where: { AND: [{ id: candidate.id }, PUBLIC_PROFILE, unblocked] },
+    select: {
+      interestsReceived: { where: { status: "ACCEPTED", fromCandidate: { is: viewerSide } }, select: { id: true }, take: 1 },
+      interestsSent: { where: { status: "ACCEPTED", toCandidate: { is: viewerSide } }, select: { id: true }, take: 1 },
     },
-    select: { id: true },
   });
-  return { allowed: true, showOriginal: Boolean(matched) };
+  if (!found) return DENIED;
+  if (!candidate.blurPhotos) return ORIGINAL;
+  return { allowed: true, showOriginal: found.interestsReceived.length + found.interestsSent.length > 0 };
 }

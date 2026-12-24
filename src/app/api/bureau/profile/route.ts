@@ -1,3 +1,4 @@
+import { plainError } from "@/lib/field-errors";
 import { NextResponse } from "next/server";
 import { readJson } from "@/lib/api";
 import { z } from "zod";
@@ -23,7 +24,7 @@ export async function PATCH(req: Request) {
   }
 
   const body = await readJson(req);
-  const parsed = profileSchema.safeParse(body);
+  const parsed = profileSchema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid bureau profile details." },

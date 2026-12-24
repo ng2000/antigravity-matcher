@@ -1,3 +1,4 @@
+import { plainError } from "@/lib/field-errors";
 import { NextResponse } from "next/server";
 import { fail, readJson } from "@/lib/api";
 import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
@@ -139,8 +140,11 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   }
 
   const body = await readJson(req);
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid update." }, { status: 400 });
+  const parsed = schema.safeParse(body, { error: plainError });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return fail(400, issue?.message || "Check the highlighted details.", undefined, { field: String(issue?.path[0] ?? "") || undefined });
+  }
 
   const existing = await prisma.candidateProfile.findUnique({
     where: { id: (await context.params).id },

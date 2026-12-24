@@ -43,14 +43,14 @@ function startedLine(s: Started, full: boolean): string {
   return `${line} ${list} ${names.length === 1 ? "comes" : "come"} first.`;
 }
 
-function Card({ c, actions, saved, onOpen }: { c: Candidate; actions: ProfileActions; saved: boolean; onOpen: () => void }) {
+function Card({ c, actions, saved, onOpen, priority }: { c: Candidate; actions: ProfileActions; saved: boolean; onOpen: () => void; priority: boolean }) {
   const met = c.criteria.filter((x) => x.met).length;
   const likesMe = c.interest?.direction === "received" && c.interest.status === "PENDING";
   const id = useId();
   return (
     <article className="card flex flex-col overflow-hidden transition-shadow hover:shadow-lift">
       <div className="relative aspect-[4/5] w-full">
-        <Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && c.interest?.status !== "ACCEPTED"} />
+        <Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && c.interest?.status !== "ACCEPTED"} priority={priority} />
         <div id={`${id}c`} className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-4 pb-4 pt-20 text-white">
           <h2 className="flex items-center gap-2 font-serif text-2xl leading-tight">
             {c.fullName}, {c.age}
@@ -251,12 +251,18 @@ export function MatchesView({
 
   /** Requests behind the cards go one at a time, in the order the cards were answered. */
   const enqueue = (work: () => Promise<void>) => {
-    queue.current = queue.current.then(work).catch((err) => toast.error(messageOf(err)));
+    queue.current = queue.current.then(work).catch(refused);
   };
   const refused = (err: unknown) => {
     if (err instanceof RequestError && err.status === 429) {
       dailyLimitReached = true;
       setLimited(true);
+    }
+    // An interest that changed meanwhile: the list and the badge are read again.
+    if (err instanceof RequestError && err.status === 409) {
+      setOpenId(null);
+      void load();
+      onChanged();
     }
     toast.error(messageOf(err), err instanceof RequestError && err.status === 403 ? { label: "Settings", run: onSettings } : undefined);
   };
@@ -573,7 +579,7 @@ export function MatchesView({
       ) : (
         <>
           <div className={`grid gap-5 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${state === "loading" ? "opacity-50" : ""}`} aria-busy={state === "loading"}>
-            {shown.map((c) => <Card key={c.id} c={c} actions={actionsFor(c)} saved={scope !== "all"} onOpen={() => setOpenId(c.id)} />)}
+            {shown.map((c, i) => <Card key={c.id} c={c} actions={actionsFor(c)} saved={scope !== "all"} onOpen={() => setOpenId(c.id)} priority={i < 3} />)}
           </div>
           {nextOffset !== null && (
             <div className="mt-8 text-center"><Button variant="secondary" busy={state === "more"} onClick={more}>Show more profiles</Button></div>
@@ -613,8 +619,8 @@ export function MatchesView({
             <SelectField label="Diet" placeholder="Any" value={draft.diet} options={DIETS} onChange={(diet) => setDraft({ ...draft, diet })} />
             <SelectField label="Youngest age" placeholder="From your preferences" value={draft.minAge} options={AGES} onChange={(minAge) => setDraft({ ...draft, minAge, maxAge: draft.maxAge && minAge && Number(draft.maxAge) < Number(minAge) ? minAge : draft.maxAge })} />
             <SelectField label="Oldest age" placeholder="From your preferences" value={draft.maxAge} options={AGES} onChange={(maxAge) => setDraft({ ...draft, maxAge, minAge: draft.minAge && maxAge && Number(draft.minAge) > Number(maxAge) ? maxAge : draft.minAge })} />
-            <SelectField label="Shortest height" placeholder="Any" value={draft.minHeight} options={HEIGHTS} onChange={(minHeight) => setDraft({ ...draft, minHeight })} />
-            <SelectField label="Tallest height" placeholder="Any" value={draft.maxHeight} options={HEIGHTS} onChange={(maxHeight) => setDraft({ ...draft, maxHeight })} />
+            <SelectField label="Shortest height" placeholder="Any" value={draft.minHeight} options={HEIGHTS} onChange={(minHeight) => setDraft({ ...draft, minHeight, maxHeight: draft.maxHeight && minHeight && Number(draft.maxHeight) < Number(minHeight) ? minHeight : draft.maxHeight })} />
+            <SelectField label="Tallest height" placeholder="Any" value={draft.maxHeight} options={HEIGHTS} onChange={(maxHeight) => setDraft({ ...draft, maxHeight, minHeight: draft.minHeight && maxHeight && Number(draft.minHeight) > Number(maxHeight) ? maxHeight : draft.minHeight })} />
             <SelectField label="Education" placeholder="Any" value={draft.education} options={EDUCATIONS} onChange={(education) => setDraft({ ...draft, education })} />
             <SelectField label="Yearly income" placeholder="Any" value={draft.minIncome} options={INCOMES} onChange={(minIncome) => setDraft({ ...draft, minIncome })} />
             <SelectField label="Manglik" placeholder="Any" value={draft.manglik} options={MANGLIK_OPTIONS} onChange={(manglik) => setDraft({ ...draft, manglik })} />

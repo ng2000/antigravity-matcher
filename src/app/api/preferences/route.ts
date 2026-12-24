@@ -25,8 +25,9 @@ const prefSchema = z.object({
   mustHaveReligion: z.boolean().optional(),
   mustHaveLocation: z.boolean().optional(),
 })
-  .refine((d) => (d.minAge ?? 0) <= (d.maxAge ?? 200), "The youngest age can't be above the oldest.")
-  .refine((d) => (d.minHeightCm ?? 0) <= (d.maxHeightCm ?? 300), "The minimum height can't be above the maximum.");
+  // Checked against what will be stored: an end that is left out takes its default.
+  .refine((d) => (d.minAge ?? 22) <= (d.maxAge ?? 35), "The youngest age can't be above the oldest.")
+  .refine((d) => (d.minHeightCm ?? 150) <= (d.maxHeightCm ?? 195), "The minimum height can't be above the maximum.");
 
 export async function GET() {
   const user = await getCurrentUser();

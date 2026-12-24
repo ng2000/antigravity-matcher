@@ -76,7 +76,7 @@ export async function DELETE(
   }
 
   try {
-    await deletePhotos([photo.pathname, photo.previewPath]);
+    await deletePhotos([photo.pathname, photo.previewPath, ...(photo.thumbPath ? [photo.thumbPath] : [])]);
   } catch (error) {
     console.error("Could not delete profile photo from private storage.", error);
     return NextResponse.json(

@@ -1,3 +1,4 @@
+import { plainError } from "@/lib/field-errors";
 import { NextResponse } from "next/server";
 import { readJson } from "@/lib/api";
 import { Prisma } from "@prisma/client";
@@ -43,7 +44,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
   }
 
   const body = await readJson(req);
-  const parsed = schema.safeParse(body);
+  const parsed = schema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid update." },

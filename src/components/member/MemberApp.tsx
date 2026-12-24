@@ -176,6 +176,15 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
   }, [greeting, toldKey]);
   const seenAccepted = useCallback((ids: string[]) => keepIds(seenKey, ids), [seenKey]);
 
+  // Partner preferences is a screen, not a tab: it lights the tab it was opened from and returns there.
+  const [prefFrom, setPrefFrom] = useState<Tab>("matches");
+  const leaveGuard = useRef<((leave: () => void) => void) | null>(null);
+  const openPreferences = () => {
+    if (tab !== "preferences") setPrefFrom(tab);
+    places.current.preferences = 0;
+    go("preferences");
+  };
+
   const message = (id: string) => {
     setMatch(null);
     setNews([]);
@@ -212,7 +221,7 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
   ] as const;
 
   const shared = {
-    onEditPreferences: () => go("preferences"),
+    onEditPreferences: openPreferences,
     onBrowse: () => go("matches"),
     onMessage: message,
     onMatched: setMatch,
@@ -232,8 +241,12 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     <ViewerContext.Provider value={{ profile, openBirth: () => openOnYou("birth") }}>
     <AppShell<Tab>
       nav={nav}
-      active={tab === "preferences" ? "matches" : tab}
-      onNavigate={go}
+      active={tab === "preferences" ? prefFrom : tab}
+      onNavigate={(key) => {
+        // Leaving a half-changed preferences screen asks first.
+        if (tab === "preferences" && leaveGuard.current) leaveGuard.current(() => go(key));
+        else go(key);
+      }}
       userName={profile.fullName}
       context={profile.profileCode}
       email={email}
@@ -262,8 +275,8 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
         />
       )}
       {tab === "chats" && <ChatsView myId={profile.id} activeId={chatId} onOpen={setChatId} onChanged={refresh} onBrowse={() => go("matches")} onImmersive={setInChat} />}
-      {tab === "preferences" && <PreferencesView preference={preference} myGender={profile.gender} onSaved={(p) => { setPreference(p); setMatchesVersion((v) => v + 1); go("matches"); }} onBack={() => window.history.back()} />}
-      {tab === "you" && <YouView profile={profile} email={email} view={view} onView={setView} onProfile={setProfile} onPreferences={() => go("preferences")} checkWaiting={checkWaiting} onCheck={onCheck} open={youOpen} onOpened={() => setYouOpen(null)} onPassesRestored={() => setMatchesVersion((v) => v + 1)} />}
+      {tab === "preferences" && <PreferencesView preference={preference} me={profile} onSaved={(p) => { setPreference(p); setMatchesVersion((v) => v + 1); }} onBack={() => go(prefFrom)} guard={leaveGuard} />}
+      {tab === "you" && <YouView profile={profile} email={email} view={view} onView={setView} onProfile={setProfile} onPreferences={openPreferences} checkWaiting={checkWaiting} onCheck={onCheck} open={youOpen} onOpened={() => setYouOpen(null)} onPassesRestored={() => setMatchesVersion((v) => v + 1)} />}
       {person && <MatchMoment key={person.id} me={profile} person={person} accepted={!match} onMessage={() => message(person.id)} onClose={dismiss} onAddPhone={() => { setNews([]); openOnYou("contact"); }} />}
     </AppShell>
     </ViewerContext.Provider>

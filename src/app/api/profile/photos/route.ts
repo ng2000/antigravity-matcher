@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { deletePhotos, storePhoto } from "@/lib/storage";
 import sharp from "sharp";
+import { makeThumb, thumbPathFor } from "@/lib/thumbnail";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
@@ -107,6 +108,7 @@ export async function POST(request: Request) {
   // Re-encoding strips EXIF, which can include the GPS location where the photo was taken.
   let original: Buffer;
   let preview: Buffer;
+  let thumb: Buffer;
   try {
     original = await sharp(bytes, { limitInputPixels: 50_000_000 })
       .rotate()
@@ -118,6 +120,7 @@ export async function POST(request: Request) {
       .blur(28)
       .webp({ quality: 45 })
       .toBuffer();
+    thumb = await makeThumb(original);
   } catch {
     return NextResponse.json(
       { error: "This image could not be processed. Try another photo." },
@@ -129,14 +132,19 @@ export async function POST(request: Request) {
   const basePath = `profiles/${candidateId}/${photoId}`;
   const pathname = `${basePath}.webp`;
   const previewPath = `${basePath}-preview.webp`;
+  const thumbPath = thumbPathFor(pathname);
   const storedPaths: string[] = [];
 
   try {
-    await storePhoto(pathname, original, "image/webp");
-    storedPaths.push(pathname);
-
-    await storePhoto(previewPath, preview, "image/webp");
-    storedPaths.push(previewPath);
+    // Stored together. Every write is waited for, so a failure can remove whatever did land.
+    const writes = await Promise.allSettled(
+      ([[pathname, original], [previewPath, preview], [thumbPath, thumb]] as const).map(async ([path, data]) => {
+        await storePhoto(path, data, "image/webp");
+        storedPaths.push(path);
+      })
+    );
+    const failed = writes.find((write) => write.status === "rejected");
+    if (failed) throw failed.reason;
 
     // A member's first photo is blurred for everyone else until the member says who can see it.
     const { photo, askVisibility } = await prisma.$transaction(async (tx) => {
@@ -145,6 +153,7 @@ export async function POST(request: Request) {
           candidateId,
           pathname,
           previewPath,
+          thumbPath,
           sortOrder: existingCount,
           isPrimary: existingCount === 0,
         },

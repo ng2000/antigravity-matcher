@@ -148,7 +148,7 @@ export function BiodataModal({
       <div id="biodata-print-area" className="bg-surface p-6 sm:p-9">
         <header className="flex items-start gap-5 border-b-2 border-marigold pb-6">
           <span className="relative h-32 w-28 shrink-0 overflow-hidden rounded-xl">
-            <Photo photo={cover} name={c.fullName} tone={c.avatarTone} locked={locked} />
+            <Photo photo={cover} name={c.fullName} tone={c.avatarTone} locked={locked} size="full" priority />
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="font-serif text-3xl leading-tight text-stone-900">{c.fullName}</h3>

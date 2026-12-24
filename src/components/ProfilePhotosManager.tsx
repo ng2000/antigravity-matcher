@@ -1,14 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ArrowRight, ArrowLeft, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
+import { Eye, ImagePlus, Loader2, Plus, Star, Trash2 } from "lucide-react";
 import { messageOf, request } from "@/lib/client";
-import { PhotoGallery, PhotoReference } from "./PhotoGallery";
-import { ChoiceGroup, revealAbove } from "./ui";
+import { Photo, PhotoCarousel, type PhotoReference } from "./PhotoGallery";
+import { Button, ChoiceGroup, ErrorState, FormError, revealAbove, Sheet, useToast } from "./ui";
 
 interface ProfilePhoto extends PhotoReference {
   createdAt: string;
 }
+
+/** A chosen photo that is not on the server yet. */
+interface Pending {
+  key: string;
+  file: File;
+  url: string;
+  state: "uploading" | "failed";
+  message?: string;
+  /** A file that can never be accepted has no "Try again". */
+  retry: boolean;
+}
+
+/** What the sheet over one photo shows. */
+type Opened = { id: string; view: "menu" | "view" | "delete" };
+
+const ROW = "flex min-h-[44px] w-full items-center gap-3 px-5 text-left text-[15px] font-medium hover:bg-stone-100";
 
 const ASKED = "sutra:askPhotos";
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -39,6 +55,7 @@ export function ProfilePhotosManager({
   candidateId,
   step,
   onBusy,
+  onSaving,
   onState,
   onBlur,
   questionError,
@@ -56,6 +73,8 @@ export function ProfilePhotosManager({
   step?: { blurPhotos: boolean };
   /** True while a photo is uploading. */
   onBusy?: (busy: boolean) => void;
+  /** True while the answer to "Who can see the photos?" is being saved. */
+  onSaving?: (saving: boolean) => void;
   /** `unanswered`: a first photo was added and nobody has said who can see it. */
   onState?: (state: { count: number; unanswered: boolean }) => void;
   /** The stored blur setting changed. */
@@ -72,10 +91,21 @@ export function ProfilePhotosManager({
   const [photos, setPhotos] = useState<ProfilePhoto[]>([]);
   const [maxPhotos, setMaxPhotos] = useState(6);
   const [isLoading, setIsLoading] = useState(true);
-  const [isUploading, setIsUploading] = useState(false);
-  const [pendingPhotoAction, setPendingPhotoAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
+  /** "2 of 4" while a batch is going up. */
+  const [progress, setProgress] = useState<{ at: number; of: number } | null>(null);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const toast = useToast();
+  const staff = Boolean(candidateId);
+  const isUploading = progress !== null;
+  const urls = useRef(new Set<string>());
+  useEffect(() => {
+    const made = urls.current;
+    return () => made.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
   const inputRef = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLElement>(null);
   useImperativeHandle(ref, () => ({
@@ -93,19 +123,15 @@ export function ProfilePhotosManager({
 
   const loadPhotos = useCallback(async () => {
     setIsLoading(true);
-    setError(null);
+    setLoadError("");
     try {
       const query = candidateId ? `?candidateId=${encodeURIComponent(candidateId)}` : "";
-      const response = await fetch(`/api/profile/photos${query}`);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not load your photos.");
+      const data = await request<{ photos?: ProfilePhoto[]; maxPhotos?: number }>(`/api/profile/photos${query}`);
       loaded.current = true;
       setPhotos(data.photos ?? []);
       setMaxPhotos(data.maxPhotos ?? 6);
-    } catch (loadError) {
-      setError(
-        loadError instanceof Error ? loadError.message : "Could not load your photos."
-      );
+    } catch (err) {
+      setLoadError(messageOf(err));
     } finally {
       setIsLoading(false);
     }
@@ -115,131 +141,110 @@ export function ProfilePhotosManager({
     void loadPhotos();
   }, [loadPhotos]);
 
-  async function uploadSelected(event: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = "";
-    setError(null);
-    setNotice(null);
-    if (files.length === 0) return;
-    if (files.length + photos.length > maxPhotos) {
-      setError(`You can add ${Math.max(0, maxPhotos - photos.length)} more photos.`);
-      return;
-    }
+  const drop = (item: Pending) => {
+    URL.revokeObjectURL(item.url);
+    urls.current.delete(item.url);
+    setPending((list) => list.filter((p) => p.key !== item.key));
+  };
+  const mark = (key: string, change: Partial<Pending>) => setPending((list) => list.map((p) => (p.key === key ? { ...p, ...change } : p)));
 
-    for (const file of files) {
-      if (!ALLOWED_TYPES.has(file.type)) {
-        setError("Use JPEG, PNG, or WebP images.");
-        return;
-      }
-      if (file.size === 0 || file.size > MAX_SOURCE_SIZE) {
-        setError("That photo is too large. Choose one under 40 MB.");
-        return;
-      }
-    }
-
-    setIsUploading(true);
-    try {
-      for (let index = 0; index < files.length; index += 1) {
-        const formData = new FormData();
-        const file = await shrink(files[index]);
+  /** One at a time, so the order is kept. A failure does not stop the files after it. */
+  async function upload(items: Pending[]) {
+    let added = 0;
+    for (const [index, item] of items.entries()) {
+      setProgress({ at: index + 1, of: items.length });
+      mark(item.key, { state: "uploading", message: undefined });
+      try {
+        const file = await shrink(item.file);
         if (file.size > MAX_FILE_SIZE) throw new Error("That photo is too large. Choose a smaller one.");
-        formData.append("file", file);
-        if (candidateId) formData.append("candidateId", candidateId);
-        const response = await fetch("/api/profile/photos", {
-          method: "POST",
-          body: formData,
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Photo upload failed.");
+        const body = new FormData();
+        body.append("file", file);
+        if (candidateId) body.append("candidateId", candidateId);
+        const data = await request<{ photo: ProfilePhoto; askVisibility?: boolean }>("/api/profile/photos", { method: "POST", body });
         setPhotos((current) => [...current, data.photo]);
+        drop(item);
+        added += 1;
         if (data.askVisibility && !candidateId) {
           window.sessionStorage.setItem(ASKED, data.photo.id);
           setAsked(data.photo.id);
           setAnswer("");
           onBlur?.(true);
         }
+      } catch (err) {
+        mark(item.key, { state: "failed", message: messageOf(err) });
       }
-      setNotice(`${files.length === 1 ? "Photo" : "Photos"} added to your profile.`);
-    } catch (uploadError) {
-      await loadPhotos();
-      setError(
-        uploadError instanceof Error ? uploadError.message : "Photo upload failed."
-      );
-    } finally {
-      setIsUploading(false);
     }
+    setProgress(null);
+    if (added) toast(staff ? (added === 1 ? "Photo added." : "Photos added.") : `${added === 1 ? "Photo" : "Photos"} added to your profile.`);
   }
 
-  async function saveOrder(photoIds: string[], actionKey: string) {
-    if (pendingPhotoAction || isUploading) return;
-    setPendingPhotoAction(actionKey);
-    setError(null);
-    try {
-      const response = await fetch(`/api/profile/photos/${photoIds[0]}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ photoIds }),
+  function uploadSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    setError("");
+    if (files.length === 0 || isUploading) return;
+    const free = Math.max(0, maxPhotos - photos.length - pending.length);
+    if (files.length > free) {
+      setError(free === 0 ? `There is room for ${maxPhotos} photos. Delete or remove one first.` : `You can add ${free} more ${free === 1 ? "photo" : "photos"}.`);
+      return;
+    }
+    const items = files.map((file): Pending => {
+      const url = URL.createObjectURL(file);
+      urls.current.add(url);
+      const message = !ALLOWED_TYPES.has(file.type)
+        ? "Use JPEG, PNG, or WebP images."
+        : file.size === 0 || file.size > MAX_SOURCE_SIZE
+          ? "That photo is too large. Choose one under 40 MB."
+          : undefined;
+      return { key: url, file, url, message, state: message ? "failed" : "uploading", retry: !message };
+    });
+    setPending((list) => [...list, ...items]);
+    const good = items.filter((item) => item.retry);
+    if (good.length) void upload(good);
+  }
+
+  /** Puts the photos in this order, on the screen and on the server. */
+  async function saveOrder(ids: string[]) {
+    await request(`/api/profile/photos/${ids[0]}`, { method: "PATCH", json: { photoIds: ids } });
+    setPhotos((current) => {
+      const byId = new Map(current.map((photo) => [photo.id, photo]));
+      return ids.flatMap((id, sortOrder) => {
+        const photo = byId.get(id);
+        return photo ? [{ ...photo, sortOrder, isPrimary: sortOrder === 0 }] : [];
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Could not update your photo order.");
-      }
-      setPhotos((current) => {
-        const byId = new Map(current.map((photo) => [photo.id, photo]));
-        return photoIds.flatMap((id, sortOrder) => {
-          const photo = byId.get(id);
-          return photo ? [{ ...photo, sortOrder, isPrimary: sortOrder === 0 }] : [];
-        });
-      });
-      setNotice("Photo order updated.");
-    } catch (orderError) {
-      await loadPhotos();
-      setError(
-        orderError instanceof Error
-          ? orderError.message
-          : "Connection issue. Could not update your photo order."
-      );
-    } finally {
-      setPendingPhotoAction(null);
-    }
+    });
   }
 
-  async function movePhoto(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction;
-    if (
-      targetIndex < 0 ||
-      targetIndex >= photos.length ||
-      pendingPhotoAction ||
-      isUploading
-    ) return;
-    const ordered = [...photos];
-    [ordered[index], ordered[targetIndex]] = [ordered[targetIndex], ordered[index]];
-    await saveOrder(
-      ordered.map((photo) => photo.id),
-      `order:${photos[index].id}:${direction}`
-    );
-  }
-
-  async function deletePhoto(photo: ProfilePhoto) {
-    if (pendingPhotoAction || isUploading) return;
-    if (!window.confirm("Delete this photo from your profile?")) return;
-    setPendingPhotoAction(`delete:${photo.id}`);
-    setError(null);
-    setNotice(null);
+  async function change(work: () => Promise<void>) {
+    if (working || isUploading) return;
+    setWorking(true);
+    setError("");
     try {
-      const response = await fetch(`/api/profile/photos/${photo.id}`, { method: "DELETE" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not delete the photo.");
-      setPhotos((current) => current.filter((item) => item.id !== photo.id));
-      setNotice("Photo deleted.");
-    } catch (deleteError) {
-      setError(
-        deleteError instanceof Error ? deleteError.message : "Could not delete the photo."
-      );
+      await work();
+      setOpened(null);
+    } catch (err) {
+      setOpened(null);
+      setError(messageOf(err));
+      await loadPhotos();
     } finally {
-      setPendingPhotoAction(null);
+      setWorking(false);
     }
   }
+
+  const makeCover = (id: string) =>
+    change(async () => {
+      const before = photos.map((photo) => photo.id);
+      await saveOrder([id, ...before.filter((other) => other !== id)]);
+      toast("Cover photo changed.", { label: "Undo", run: () => void saveOrder(before).catch((err) => toast.error(messageOf(err))) });
+    });
+
+  const deletePhoto = (id: string) =>
+    change(async () => {
+      await request(`/api/profile/photos/${id}`, { method: "DELETE" });
+      // The server makes the next one the cover.
+      setPhotos((current) => current.filter((item) => item.id !== id).map((item, sortOrder) => ({ ...item, sortOrder, isPrimary: sortOrder === 0 })));
+      toast("Photo deleted.");
+    });
 
   const waiting = !candidateId && photos.some((photo) => photo.id === asked);
   const showQuestion = !candidateId && !isLoading && photos.length > 0 && (step ? true : waiting || answer !== "");
@@ -258,7 +263,8 @@ export function ProfilePhotosManager({
   async function choose(next: string) {
     const before = answer;
     setAnswer(next as "all" | "blur");
-    setError(null);
+    setError("");
+    onSaving?.(true);
     try {
       await request("/api/profile", { method: "PATCH", json: { blurPhotos: next === "blur" } });
       window.sessionStorage.removeItem(ASKED);
@@ -267,10 +273,13 @@ export function ProfilePhotosManager({
     } catch (saveError) {
       setAnswer(before);
       setError(messageOf(saveError));
+    } finally {
+      onSaving?.(false);
     }
   }
 
-  const locked = isLoading || isUploading || pendingPhotoAction !== null;
+  const locked = isLoading || isUploading || working;
+  const full = photos.length + pending.length >= maxPhotos;
   const pickFile = () => inputRef.current?.click();
   const input = (
     <input
@@ -284,12 +293,13 @@ export function ProfilePhotosManager({
       tabIndex={-1}
     />
   );
-  const tile = (label: string, wide: boolean) => (
-    <button type="button" onClick={pickFile} disabled={locked} aria-busy={isUploading} className={`flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stone-400 bg-surface p-4 font-semibold text-stone-800 hover:bg-stone-100 ${wide ? "col-span-2 aspect-[4/3]" : "min-h-[10rem]"}`}>
-      {isUploading ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" /> : <ImagePlus className="h-8 w-8 text-brand-600" aria-hidden="true" />}
-      {isUploading ? "Uploading" : label}
-    </button>
-  );
+  const DASHED = "flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stone-400 bg-surface p-2 text-center font-semibold text-stone-800 hover:bg-stone-100";
+  /** The first tile, the cover, is the large one. */
+  const size = (index: number) => (index === 0 ? "col-span-2 row-span-2" : "");
+  const count = photos.length + pending.length;
+  const free = Math.max(0, maxPhotos - count);
+  const shownAt = opened ? photos.findIndex((photo) => photo.id === opened.id) : -1;
+  const shown = photos[shownAt];
 
   return (
     <section ref={section} className={step ? "space-y-4" : "card scroll-mt-20 space-y-4 p-5"} aria-labelledby={step ? undefined : "profile-photos-heading"} aria-label={step ? "Photos" : undefined}>
@@ -304,115 +314,107 @@ export function ProfilePhotosManager({
             Add up to {maxPhotos}. The first is the cover. Location data is removed from every photo.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          disabled={isLoading || isUploading || pendingPhotoAction !== null || photos.length >= maxPhotos}
-          aria-busy={isUploading}
-          className="btn-primary shrink-0 py-2 text-xs"
-        >
+        <button type="button" onClick={pickFile} disabled={locked || full} aria-busy={isUploading} className="btn-primary shrink-0">
           {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
-          {isUploading ? "Uploading..." : "Add photos"}
+          Add photos
         </button>
         {input}
       </div>
       )}
 
-      {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-      {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+      <FormError message={error} />
+      {progress && <p role="status" className="text-sm text-stone-600">Uploading {progress.at} of {progress.of}</p>}
 
-      {isLoading ? (
+      {isLoading && !loaded.current ? (
         <p role="status" className="flex items-center justify-center gap-2 py-6 text-sm text-stone-500">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading your photos...
         </p>
-      ) : photos.length === 0 ? (
-        step ? <div className="grid grid-cols-2">{tile("Add a photo", true)}</div> :
-        <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-8 text-center">
-          <ImagePlus className="mx-auto h-8 w-8 text-stone-400" />
-          <p className="mt-2 text-sm font-semibold text-stone-700">Profiles with a clear, recent photo get more replies</p>
-          <p className="mt-1 text-xs text-stone-500">JPEG, PNG or WebP.</p>
-        </div>
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={loadPhotos} />
+      ) : step && count === 0 ? (
+        <button type="button" onClick={pickFile} disabled={locked} className={`${DASHED} aspect-[4/3] w-full`}>
+          <ImagePlus className="h-8 w-8 text-brand-600" aria-hidden="true" />
+          Add a photo
+        </button>
       ) : (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          {photos.map((photo, index) => (
-            <div key={photo.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-surface">
-              <PhotoGallery
-                photos={[photo]}
-                name={name}
-                tone={tone}
-                className="aspect-[4/5] w-full"
-              />
-              <div className="flex flex-wrap items-center justify-between gap-1 p-2">
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600">
-                  {photo.isPrimary ? <><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" /> Cover photo</> : `Photo ${index + 1}`}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => movePhoto(index, -1)}
-                    disabled={index === 0 || isUploading || pendingPhotoAction !== null}
-                    aria-busy={pendingPhotoAction === `order:${photo.id}:-1`}
-                    className="rounded-lg p-2 text-stone-500 hover:bg-stone-100 disabled:opacity-30"
-                    aria-label={`Move photo ${index + 1} earlier`}
-                  >
-                    {pendingPhotoAction === `order:${photo.id}:-1` ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowLeft className="h-4 w-4" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => movePhoto(index, 1)}
-                    disabled={index === photos.length - 1 || isUploading || pendingPhotoAction !== null}
-                    aria-busy={pendingPhotoAction === `order:${photo.id}:1`}
-                    className="rounded-lg p-2 text-stone-500 hover:bg-stone-100 disabled:opacity-30"
-                    aria-label={`Move photo ${index + 1} later`}
-                  >
-                    {pendingPhotoAction === `order:${photo.id}:1` ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowRight className="h-4 w-4" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deletePhoto(photo)}
-                    disabled={isUploading || pendingPhotoAction !== null}
-                    aria-busy={pendingPhotoAction === `delete:${photo.id}`}
-                    className="rounded-lg p-2 text-rose-600 hover:bg-rose-50 disabled:opacity-30"
-                    aria-label={`Delete photo ${index + 1}`}
-                  >
-                    {pendingPhotoAction === `delete:${photo.id}` ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-4 w-4" />
-                    )}
-                  </button>
+        <>
+          {!step && count === 0 && <p className="text-sm text-stone-600">Profiles with a clear, recent photo get more replies. JPEG, PNG or WebP.</p>}
+          <ul className="grid grid-cols-3 gap-2">
+            {photos.map((photo, index) => (
+              <li key={photo.id} className={`relative aspect-square ${size(index)}`}>
+                <button type="button" onClick={() => setOpened({ id: photo.id, view: "menu" })} disabled={locked} aria-haspopup="dialog" aria-label={index === 0 ? "Photo 1, cover photo. Options" : `Photo ${index + 1}. Options`} className="absolute inset-0 overflow-hidden rounded-2xl border border-stone-200 bg-stone-100">
+                  <Photo photo={photo} name={name} tone={tone} />
+                  {index === 0 && (
+                    <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-medium text-white">
+                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" /> Cover photo
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+            {pending.map((item, at) => (
+              <li key={item.key} className={`relative aspect-square overflow-hidden rounded-2xl border border-stone-200 bg-stone-100 ${size(photos.length + at)}`}>
+                {/* A local preview of the chosen file: there is nothing for the image optimiser to do. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={item.url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-60" />
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 overflow-y-auto p-1 text-center text-xs font-semibold">
+                  {item.state === "uploading" ? (
+                    <span role="status" className="rounded-full bg-black/65 p-2 text-white"><Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /><span className="sr-only">Uploading</span></span>
+                  ) : (
+                    <>
+                      <span role="alert" className="rounded-lg bg-rose-50 px-2 py-1 text-rose-700">{item.message}</span>
+                      {item.retry && <button type="button" disabled={locked} onClick={() => void upload([item])} className="min-h-[44px] rounded-lg bg-surface px-3 text-stone-900">Try again</button>}
+                      <button type="button" disabled={locked} onClick={() => drop(item)} className="min-h-[44px] rounded-lg bg-surface px-3 text-stone-900">Remove</button>
+                    </>
+                  )}
                 </div>
-              </div>
-            </div>
-          ))}
-          {step && photos.length < maxPhotos && tile("Add another", false)}
-        </div>
+              </li>
+            ))}
+            {step
+              ? free > 0 && (
+                  <li className="aspect-square">
+                    <button type="button" onClick={pickFile} disabled={locked} className={`${DASHED} h-full w-full text-sm`}>
+                      <Plus className="h-6 w-6 text-brand-600" aria-hidden="true" />
+                      Add another
+                    </button>
+                  </li>
+                )
+              : Array.from({ length: free }, (_, i) => (
+                  <li key={i} className={`aspect-square ${size(count + i)}`}>
+                    <button type="button" onClick={pickFile} disabled={locked} aria-label="Add a photo" className={`${DASHED} h-full w-full`}>
+                      <Plus className="h-6 w-6 text-brand-600" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+          </ul>
+        </>
       )}
       {showQuestion && (
         <div ref={question}>
           <ChoiceGroup label="Who can see the photos?" options={[{ value: "all", label: "All members" }, { value: "blur", label: "Blurred until a match" }]} value={chosen} error={unanswered ? questionError : undefined} selectOnMove={false} onChange={(next) => void choose(next)} />
         </div>
       )}
-      {isUploading && (
-        <p role="status" className="flex items-center gap-2 text-xs text-stone-500">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Uploading your photos securely...
-        </p>
-      )}
-      {pendingPhotoAction?.startsWith("order:") && (
-        <p role="status" className="flex items-center gap-2 text-xs text-stone-500">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Updating photo order...
-        </p>
+      {opened && shown && (
+        <Sheet title={opened.view === "delete" ? "Delete this photo?" : shownAt === 0 ? "Cover photo" : `Photo ${shownAt + 1}`} size={opened.view === "view" ? "lg" : "sm"} onClose={() => setOpened(null)}>
+          {opened.view === "menu" ? (
+            <div className="divide-y divide-stone-200 py-1">
+              <button type="button" className={ROW} onClick={() => setOpened({ ...opened, view: "view" })}><Eye className="h-4 w-4" aria-hidden="true" /> View</button>
+              {shownAt > 0 && <button type="button" className={ROW} disabled={working} onClick={() => makeCover(shown.id)}><Star className="h-4 w-4" aria-hidden="true" /> Make cover</button>}
+              <button type="button" className={`${ROW} text-rose-700`} onClick={() => setOpened({ ...opened, view: "delete" })}><Trash2 className="h-4 w-4" aria-hidden="true" /> Delete</button>
+            </div>
+          ) : opened.view === "view" ? (
+            <PhotoCarousel photos={[shown]} name={name} tone={tone} contain className="h-[72dvh] bg-stone-900" />
+          ) : (
+            <div className="space-y-5 p-5">
+              <p className="text-stone-700">It is removed from {staff ? "this" : "your"} profile for good.</p>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setOpened(null)}>Cancel</Button>
+                <Button variant="danger" busy={working} onClick={() => deletePhoto(shown.id)}>Delete photo</Button>
+              </div>
+            </div>
+          )}
+        </Sheet>
       )}
     </section>
   );

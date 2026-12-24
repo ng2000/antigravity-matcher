@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, readJson } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, getSessionMember } from "@/lib/auth";
 import { calcAge } from "@/lib/matching";
 import { contactPersonFor } from "@/lib/privacy";
 import { rateLimit } from "@/lib/rate-limit";
@@ -34,7 +34,7 @@ async function canChat(me: string, peerId: string): Promise<boolean> {
 }
 
 export async function GET(req: Request) {
-  const user = await getCurrentUser();
+  const user = await getSessionMember();
   if (!user?.candidate) return fail(401, "Unauthorized");
   const me = user.candidate.id;
   const { searchParams } = new URL(req.url);

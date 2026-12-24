@@ -91,6 +91,11 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   const [introTo, setIntroTo] = useState<BureauCandidate | null>(null);
   const [introFrom, setIntroFrom] = useState("");
   const [introNote, setIntroNote] = useState("");
+  // The follow-up as it was opened, so only a real change is asked about before closing.
+  const noteStart = useRef("");
+  if (!noteFor) noteStart.current = "";
+  else if (!noteStart.current) noteStart.current = JSON.stringify(noteFor);
+  const noteChanged = Boolean(noteFor) && JSON.stringify(noteFor) !== noteStart.current;
   const [busy, setBusy] = useState<string | null>(null);
   const [introTab, setIntroTab] = useState<"received" | "sent">("received");
   // A failure in the note or introduction sheet shows inside that sheet.
@@ -441,7 +446,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         />
       )}
       {noteFor && (
-        <Sheet title={`Follow-up: ${noteFor.fullName}`} size="sm" onClose={() => setNoteFor(null)}>
+        <Sheet title={`Follow-up: ${noteFor.fullName}`} size="sm" onClose={() => setNoteFor(null)} dirty={noteChanged}>
           <form className="space-y-4 p-5" onSubmit={(e) => {
             e.preventDefault();
             void act("note", async () => {
@@ -461,7 +466,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         </Sheet>
       )}
       {introTo && (
-        <Sheet title={`Introduce to ${introTo.fullName}`} size="sm" onClose={() => setIntroTo(null)}>
+        <Sheet title={`Introduce to ${introTo.fullName}`} size="sm" onClose={() => setIntroTo(null)} dirty={introNote.trim() !== ""}>
           {introOptions.length === 0 ? (
             <div className="space-y-4 p-5">
               <p className="text-stone-700">You don&apos;t have a {introTo.gender === "Female" ? "groom" : "bride"} among your clients yet.</p>

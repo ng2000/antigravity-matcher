@@ -1,3 +1,4 @@
+import { plainError } from "@/lib/field-errors";
 import { NextResponse } from "next/server";
 import { fail, readJson } from "@/lib/api";
 import type { Prisma } from "@prisma/client";
@@ -419,12 +420,10 @@ export async function POST(req: Request) {
   }
 
   const body = await readJson(req);
-  const parsed = createClientSchema.safeParse(body);
+  const parsed = createClientSchema.safeParse(body, { error: plainError });
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid client profile details." },
-      { status: 400 }
-    );
+    const issue = parsed.error.issues[0];
+    return fail(400, issue?.message || "Check the highlighted details.", undefined, { field: String(issue?.path[0] ?? "") || undefined });
   }
 
   const limited = await rateLimit(`client:${user.bureau.id}`, 30, 24 * 3600);
@@ -532,12 +531,10 @@ export async function PATCH(req: Request) {
   const body = await readJson(req);
   const clientId = typeof body.id === "string" ? body.id : "";
   if (!clientId) return NextResponse.json({ error: "Client profile id is required." }, { status: 400 });
-  const parsed = updateManagedClientSchema.safeParse(body);
+  const parsed = updateManagedClientSchema.safeParse(body, { error: plainError });
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid client profile details." },
-      { status: 400 }
-    );
+    const issue = parsed.error.issues[0];
+    return fail(400, issue?.message || "Check the highlighted details.", undefined, { field: String(issue?.path[0] ?? "") || undefined });
   }
 
   const existing = await prisma.candidateProfile.findFirst({

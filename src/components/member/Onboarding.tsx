@@ -58,7 +58,9 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
   const [draft, setDraft] = useState(() => profileDraft(initialProfile));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; fix?: () => void }>({ message: "" });
+  const [error, setError] = useState<{ message: string; field?: string; fix?: () => void }>({ message: "" });
+  /** The answer about the photos is being saved. */
+  const [choosing, setChoosing] = useState(false);
   const [bar, setBar] = useState<BirthBar | null>(null);
   const [uploading, setUploading] = useState(false);
   const [photos, setPhotos] = useState({ count: initialProfile.photos?.length ?? 0, unanswered: false });
@@ -135,7 +137,9 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
 
   const required = new Set(step === "background" || step === "basics" || step === "work" ? (requiredKeys(step) as FieldKey[]) : []);
   const check = validateDraft(fields, draft, required);
-  const errors: Errors = tried ? check : {};
+  // A refusal that names a box on this screen is shown under it, not above the button.
+  const underField = Boolean(error.field && (fields as readonly string[]).includes(error.field));
+  const errors: Errors = tried ? { ...(underField ? { [error.field!]: error.message } : {}), ...check } : {};
 
   const set = (patch: Partial<Draft>) => {
     setError({ message: "" });
@@ -180,8 +184,9 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
       await patch(json);
       after();
     } catch (err) {
-      setError({ message: messageOf(err) });
+      setError({ message: messageOf(err), field: err instanceof RequestError ? err.field : undefined });
       setBusy(false);
+      focusFirstError(form.current);
     }
   }
 
@@ -189,7 +194,7 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
     e.preventDefault();
     setTried(true);
     if (step === "photo") {
-      if (uploading) return;
+      if (uploading || choosing) return;
       if (Object.keys(check).length > 0 || photos.unanswered) return focusFirstError(form.current);
       return void send({ contactPhone: normalisePhone(draft.contactPhone) }, () => { forget(step); advance(); });
     }
@@ -271,7 +276,7 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
   };
 
   const backButton = back && <Button variant="quiet" onClick={back}>Back</Button>;
-  const above = error.message ? (
+  const above = error.message && !underField ? (
     <div className="space-y-2">
       <FormError message={error.message} />
       {error.fix && <Button variant="secondary" className="w-full" onClick={error.fix}>Add it</Button>}
@@ -358,6 +363,7 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
                     tone={profile.avatarTone}
                     step={{ blurPhotos: profile.blurPhotos }}
                     onBusy={setUploading}
+                    onSaving={setChoosing}
                     onState={setPhotos}
                     onBlur={(blurPhotos) => accept({ blurPhotos })}
                     questionError={tried ? "Select who can see the photos." : undefined}
@@ -379,7 +385,7 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
                 </>
               }
             >
-              <Button type="submit" busy={busy} disabled={step === "photo" && uploading}>{step === "photo" ? uploadingLabel : "Save and continue"}</Button>
+              <Button type="submit" busy={busy || choosing} disabled={step === "photo" && uploading}>{step === "photo" ? uploadingLabel : "Save and continue"}</Button>
             </StickyActions>
           </form>
         )}

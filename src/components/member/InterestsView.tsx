@@ -103,8 +103,14 @@ export function InterestsView({
       onChanged();
       await load();
     } catch (err) {
+      // The sheet showed the old state: close it, and bring the list and the badge up to date.
+      setOpen(null);
+      await load();
+      onChanged();
       refused(err);
       await load();
+      onChanged();
+      toast.error(messageOf(err));
     } finally {
       setBusy(null);
     }
