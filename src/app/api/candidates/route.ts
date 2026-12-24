@@ -57,6 +57,10 @@ export async function GET(req: Request) {
   if (user.role === "USER" && !me) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Guna milan for a chosen client is only for the bureau that manages that client.
+  const forClientId = searchParams.get("forClientId");
+  const forClient = forClientId && bureau ? await ownClient(bureau.id, forClientId) : null;
+  if (forClientId !== null && !forClient) return fail(404, "Client not found.");
   if (user.role === "BUREAU" && bureau?.approvalStatus !== "APPROVED" && scope !== "my-clients") {
     return NextResponse.json({
       candidates: [],
@@ -108,6 +112,8 @@ export async function GET(req: Request) {
   if (bureau && scope !== "my-clients") {
     and.push({ OR: [{ managedByBureauId: bureau.id }, { AND: [{ visibleToBureaus: true }, notBlockedWithBureau(bureau.id)] }] });
     if (scope === "shortlist") and.push({ shortlistedBy: { some: { bureauId: bureau.id } } });
+    // The directory is for finding other people, unless asked to show the bureau's own too.
+    else if (searchParams.get("includeMine") !== "1") and.push({ OR: [{ managedByBureauId: null }, { managedByBureauId: { not: bureau.id } }] });
   }
 
   for (const key of ["gender", "religion", "community", "maritalStatus", "diet", "motherTongue", "education"] as const) {
@@ -193,6 +199,7 @@ export async function GET(req: Request) {
       drinking: true,
       smoking: true,
       completionScore: true,
+      profileStatus: true,
       _count: { select: { photos: true } },
       ...(me ? { interestsSent: { where: { toCandidateId: me.id, status: "PENDING" }, select: { id: true } } } : {}),
     },
@@ -236,7 +243,8 @@ export async function GET(req: Request) {
   const hasMore = scope !== "my-clients" && start + PAGE_SIZE < ranked.length;
   const ids = visible.map((r) => r.id);
 
-  const [cards, interests, shortlists, notes] = await Promise.all([
+  const statusById = new Map(slim.map((c) => [c.id, c.profileStatus]));
+  const [cards, interests, shortlists, notes, introduced] = await Promise.all([
     prisma.candidateProfile.findMany({ where: { id: { in: ids } }, select: CARD_SELECT }),
     me
       ? prisma.interest.findMany({
@@ -261,14 +269,42 @@ export async function GET(req: Request) {
     bureau
       ? prisma.bureauNote.findMany({
           where: { bureauId: bureau.id, candidateId: { in: ids } },
-          select: { candidateId: true, pipelineStage: true, note: true },
+          select: { candidateId: true, pipelineStage: true, note: true, forClientId: true },
+        })
+      : [],
+    // What already stands between the listed people and this bureau's clients.
+    bureau && scope !== "my-clients"
+      ? prisma.interest.findMany({
+          where: {
+            status: { not: "WITHDRAWN" },
+            OR: [
+              { fromCandidate: { is: { managedByBureauId: bureau.id, userId: null } }, toCandidateId: { in: ids } },
+              { toCandidate: { is: { managedByBureauId: bureau.id, userId: null } }, fromCandidateId: { in: ids } },
+            ],
+          },
+          select: {
+            status: true,
+            fromCandidateId: true,
+            toCandidateId: true,
+            fromCandidate: { select: { id: true, fullName: true, managedByBureauId: true } },
+            toCandidate: { select: { id: true, fullName: true } },
+          },
+          orderBy: { updatedAt: "desc" },
         })
       : [],
   ]);
 
   const cardById = new Map(cards.map((c) => [c.id, c]));
   const saved = new Set(shortlists.map((s) => s.targetCandidateId));
-  const noteById = new Map(notes.map((n) => [n.candidateId, { pipelineStage: n.pipelineStage, note: n.note }]));
+  const noteById = new Map(notes.map(({ candidateId, ...note }) => [candidateId, note]));
+  /** The interests between one listed person and this bureau's clients. */
+  const introductionsOf = (id: string) =>
+    introduced.flatMap((i) => {
+      if (i.fromCandidateId !== id && i.toCandidateId !== id) return [];
+      const fromClient = i.toCandidateId === id && i.fromCandidate.managedByBureauId === bureau!.id;
+      const client = fromClient ? i.fromCandidate : i.toCandidate;
+      return [{ clientId: client.id, clientName: client.fullName, status: i.status, sent: fromClient }];
+    });
 
   const candidates = visible.flatMap(({ id, match }) => {
     const card = cardById.get(id);
@@ -296,7 +332,9 @@ export async function GET(req: Request) {
         matchReasons: match.reasons,
         criteria: match.criteria,
         shortlisted: saved.has(id),
-        guna: me ? gunaBetween(me, card) : null,
+        guna: me ? gunaBetween(me, card) : forClient ? gunaBetween(forClient, card) : null,
+        ...(bureau ? { introductions: introductionsOf(id) } : {}),
+        ...(bureau && card.managedByBureauId === bureau.id ? { profileStatus: statusById.get(id) } : {}),
         interest: interest
           ? { id: interest.id, status: interest.status, direction: interest.fromCandidateId === me?.id ? "sent" : "received" }
           : null,

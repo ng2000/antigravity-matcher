@@ -1,7 +1,11 @@
 import type { Candidate } from "../member/types";
 
 export interface BureauCandidate extends Candidate {
-  bureauNote: { pipelineStage: string; note: string } | null;
+  bureauNote: { pipelineStage: string; note: string; forClientId?: string | null } | null;
+  /** Interests between this person and the bureau's clients. */
+  introductions?: { clientId: string; clientName: string; status: string; sent: boolean }[];
+  /** Sent for the bureau's own clients only. */
+  profileStatus?: string;
 }
 
 /** The other side of an introduction. The facts are there only for someone open to bureaus. */
@@ -20,6 +24,7 @@ export interface FollowUp {
   id: string;
   pipelineStage: string;
   note: string;
+  forClientId: string | null;
   updatedAt: string;
   candidate: { id: string; profileCode: string; fullName: string; city: string; profession: string };
 }
