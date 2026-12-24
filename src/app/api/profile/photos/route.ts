@@ -137,15 +137,24 @@ export async function POST(request: Request) {
     await storePhoto(previewPath, preview, "image/webp");
     storedPaths.push(previewPath);
 
-    const photo = await prisma.candidatePhoto.create({
-      data: {
-        candidateId,
-        pathname,
-        previewPath,
-        sortOrder: existingCount,
-        isPrimary: existingCount === 0,
-      },
-      select: { id: true, sortOrder: true, isPrimary: true, createdAt: true },
+    // A member's first photo is blurred for everyone else until the member says who can see it.
+    const { photo, askVisibility } = await prisma.$transaction(async (tx) => {
+      const photo = await tx.candidatePhoto.create({
+        data: {
+          candidateId,
+          pathname,
+          previewPath,
+          sortOrder: existingCount,
+          isPrimary: existingCount === 0,
+        },
+        select: { id: true, sortOrder: true, isPrimary: true, createdAt: true },
+      });
+      if (existingCount > 0) return { photo, askVisibility: false };
+      const { count } = await tx.candidateProfile.updateMany({
+        where: { id: candidateId, userId: { not: null } },
+        data: { blurPhotos: true },
+      });
+      return { photo, askVisibility: count > 0 };
     });
 
     await logAudit({
@@ -157,7 +166,7 @@ export async function POST(request: Request) {
       summary: `Uploaded a profile photo for candidate ${candidateId}.`,
     });
 
-    return NextResponse.json({ photo }, { status: 201 });
+    return NextResponse.json({ photo, askVisibility }, { status: 201 });
   } catch (error) {
     if (storedPaths.length > 0) {
       try {

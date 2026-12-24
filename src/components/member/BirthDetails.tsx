@@ -102,6 +102,13 @@ function birthErrors(value: BirthValue, gate: boolean, required: boolean): Birth
   return out;
 }
 
+/** What "Save and finish later" can send from an unsaved form: invalid answers are left out. */
+export function savableBirth(value: BirthValue, subject: BirthSubject): Record<string, unknown> {
+  const errors = birthErrors(value, false, false);
+  const broken = Boolean(errors.time || errors.band) || value.outsidePending;
+  return birthPayload(broken ? { ...value, birthTimeStatus: "" } : value, subject);
+}
+
 /** Moves to the first field with a message under it. */
 export function focusFirstError(container: HTMLElement | null) {
   setTimeout(() => {
@@ -380,7 +387,9 @@ export function BirthResult({
   onEdit,
   onAddPlace,
   save = patchProfile,
+  onError,
 }: {
+  onError?: (message: string) => void;
   profile: BirthSubject & { shareHoroscope?: boolean | null };
   horoscope: HoroscopeResult;
   mode?: VoiceMode;
@@ -415,12 +424,14 @@ export function BirthResult({
   async function send(json: Record<string, unknown>, key: "keep" | "share" | "part", then?: () => void) {
     setBusy(key);
     setError("");
+    onError?.("");
     try {
       onSaved(await save(json));
       then?.();
       setBusy("");
     } catch (err) {
-      setError(messageOf(err));
+      if (onError) onError(messageOf(err));
+      else setError(messageOf(err));
       setBusy("");
     }
   }
@@ -548,6 +559,14 @@ type SaveProps = {
   onNext: () => void;
   onDirty?: (dirty: boolean) => void;
   voice?: VoiceMode;
+  /** Answers typed earlier on this visit and not saved: the form opens with them. */
+  draft?: BirthValue;
+  /** The answers not saved yet, or null. */
+  onDraft?: (value: BirthValue | null) => void;
+  /** A line under the helper, and above the result. */
+  lead?: React.ReactNode;
+  /** Takes failures that belong to no field, so the screen can show them beside its bar. */
+  onError?: (message: string) => void;
 };
 
 /** The whole of the birth question: asked, saved and answered with the result (spec 3.4 and 3.5). */
@@ -584,13 +603,13 @@ function FieldsBlock({ profile, value, onChange, stored, voice = "member", requi
   );
 }
 
-function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member" }: SaveProps) {
-  const [value, setValue] = useState(() => birthValueOf(profile));
-  const [stored, setStored] = useState(value);
+function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member", draft, onDraft, lead, onError }: SaveProps) {
+  const [value, setValue] = useState(() => draft ?? birthValueOf(profile));
+  const [stored, setStored] = useState(() => birthValueOf(profile));
   const [subject, setSubject] = useState(profile);
   const [horoscope, setHoroscope] = useState(profile.horoscope);
   const answeredAlready = isBirthStatus(profile.birthTimeStatus) && profile.birthTimeStatus !== "NOT_USED" && Boolean(profile.horoscope);
-  const [stage, setStage] = useState<"form" | "result">(answeredAlready ? "result" : "form");
+  const [stage, setStage] = useState<"form" | "result">(answeredAlready && !draft ? "result" : "form");
   const [fresh, setFresh] = useState(false);
   const [round, setRound] = useState(0);
   const [tried, setTried] = useState(false);
@@ -601,6 +620,7 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member" 
   const gate = usesHoroscopeGate(profile.religion) && !value.birthTimeStatus;
   const dirty = stage === "form" && JSON.stringify(value) !== JSON.stringify(stored);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
+  useEffect(() => onDraft?.(dirty ? value : null), [dirty, value, onDraft]);
 
   const accept = (reply: SaveReply) => {
     setSubject((s) => ({ ...s, ...reply.profile }));
@@ -611,8 +631,14 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member" 
     onSaved(reply);
   };
 
+  const fail = (next: { message: string; field?: string }) => {
+    setError(next);
+    onError?.(next.field === "birthPlace" ? "" : next.message);
+  };
+
   async function submit(answer: BirthValue) {
     setTried(true);
+    onError?.("");
     if (Object.keys(birthErrors(answer, gate, true)).length > 0) {
       focusFirstError(root.current);
       return;
@@ -633,7 +659,7 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member" 
       setRound((n) => n + 1);
       setStage("result");
     } catch (err) {
-      setError({ message: messageOf(err), field: err instanceof RequestError ? err.field : undefined });
+      fail({ message: messageOf(err), field: err instanceof RequestError ? err.field : undefined });
       setBusy(false);
     }
   }
@@ -648,7 +674,10 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member" 
   return (
     <div ref={root}>
       {stage === "result" && horoscope ? (
+        <div className="space-y-4">
+        {lead}
         <BirthResult
+          onError={onError}
           key={round}
           profile={subject}
           horoscope={horoscope}
@@ -660,12 +689,14 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member" 
           onEdit={() => setStage("form")}
           onAddPlace={() => { setOpenOutside(true); setStage("form"); }}
         />
+        </div>
       ) : (
         <div className="space-y-4">
           <p className="text-[15px] text-stone-600">We use these to work out rashi, nakshatra and manglik. Nobody sees them unless you choose to share.</p>
+          {lead}
           <BirthInputs
             value={value}
-            set={(patch) => { setError({ message: "" }); setValue((v) => ({ ...v, ...patch })); }}
+            set={(patch) => { fail({ message: "" }); setValue((v) => ({ ...v, ...patch })); }}
             stored={stored}
             subject={subject}
             mode={voice}
@@ -673,7 +704,7 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member" 
             openOutside={openOutside}
             onSkip={() => void submit({ ...value, birthTimeStatus: "NOT_USED" })}
           />
-          <FormError message={error.field === "birthPlace" ? "" : error.message} />
+          <FormError message={onError || error.field === "birthPlace" ? "" : error.message} />
         </div>
       )}
     </div>

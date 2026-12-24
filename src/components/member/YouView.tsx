@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ChevronRight, Eye, FileText, Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { birthTimeLabel, isBirthStatus } from "@/lib/birth";
-import { messageOf, request, RequestError } from "@/lib/client";
+import { messageOf, request } from "@/lib/client";
 import { calcAge, safeJsonArray } from "@/lib/matching";
 import { formatPhone } from "@/lib/phone";
 import { factRows, NOT_ADDED, pickFacts, withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
@@ -14,57 +14,13 @@ import { BiodataModal, type BiodataCandidate } from "../BiodataModal";
 import type { PhotoReference } from "../PhotoGallery";
 import { PageTitle } from "../AppShell";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
-import { Button, Segmented, Sheet, SheetCancel, Switch, useToast, FormError, type SheetHandle } from "../ui";
-import { BirthDetails, focusFirstError, horoscopeRows, type BirthBar } from "./BirthDetails";
-import { draftPayload, profileDraft, requiredFor, SECTION_KEYS, SECTIONS, SectionFields, sectionTitle, validateDraft, type Errors, type SectionKey } from "./ProfileFields";
+import { Button, Segmented, Sheet, SheetCancel, Switch, useToast, type SheetHandle } from "../ui";
+import { BirthDetails, horoscopeRows, type BirthBar } from "./BirthDetails";
+import { EditSheet } from "./EditSheet";
+import { SECTION_KEYS, SECTIONS, sectionTitle, type SectionKey } from "./ProfileFields";
 import { ProfilePreview } from "./ProfilePreview";
 import { Facts } from "./ProfileSheet";
 import type { MyProfile } from "./types";
-
-/** Sections whose changes are the ones a reviewer vouched for. */
-const REVIEWED_SECTIONS: SectionKey[] = ["basics", "background", "work", "about"];
-const REVIEW_NOTICE = "Changing your photos or main details sends your profile for review again. It stays visible meanwhile.";
-
-function EditSheet({ section, profile, onSaved, onClose }: { section: SectionKey; profile: MyProfile; onSaved: (p: Partial<MyProfile>) => void; onClose: () => void }) {
-  const toast = useToast();
-  const [draft, setDraft] = useState(() => profileDraft(profile));
-  const [initial] = useState(draft);
-  const [tried, setTried] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<{ message: string; field?: string }>({ message: "" });
-  const form = useRef<HTMLFormElement>(null);
-  const keys = SECTIONS[section].keys;
-  const check = validateDraft(keys, draft, requiredFor(keys, draft, initial));
-  const underField = refused.field && (keys as string[]).includes(refused.field) ? { [refused.field]: refused.message } : {};
-  const errors: Errors = tried ? { ...underField, ...check } : {};
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setTried(true);
-    setRefused({ message: "" });
-    if (Object.keys(check).length > 0) return focusFirstError(form.current);
-    setBusy(true);
-    try {
-      const { profile: saved, horoscope } = await request<{ profile: MyProfile; horoscope: MyProfile["horoscope"] }>("/api/profile", { method: "PATCH", json: draftPayload(keys, draft) });
-      onSaved({ ...saved, horoscope, ...(draft.accountName.trim() ? { accountName: draft.accountName.trim() } : {}) });
-      toast("Saved.");
-      onClose();
-    } catch (err) {
-      setRefused({ message: messageOf(err), field: err instanceof RequestError ? err.field : undefined });
-      setBusy(false);
-      focusFirstError(form.current);
-    }
-  }
-  return (
-    <Sheet title={sectionTitle(section, voice(draft))} onClose={onClose} dirty={JSON.stringify(draft) !== JSON.stringify(initial)} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-section" busy={busy}>Save</Button></div>}>
-      <form id="edit-section" ref={form} noValidate onSubmit={save} className="space-y-4 p-5">
-        {REVIEWED_SECTIONS.includes(section) && profile.verificationStatus === "VERIFIED" && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{REVIEW_NOTICE}</p>}
-        <SectionFields section={section} draft={draft} set={(patch) => { setRefused({ message: "" }); setDraft((d) => ({ ...d, ...patch })); }} errors={errors} birthPlace={profile.birthPlace} />
-        <FormError message={Object.keys(underField).length ? "" : refused.message} />
-      </form>
-    </Sheet>
-  );
-}
 
 /** The birth details card's sheet: it opens on the result and stays open on a new one. */
 function BirthSheet({ profile, onSaved, onClose }: { profile: MyProfile; onSaved: (p: Partial<MyProfile>) => void; onClose: () => void }) {
@@ -244,7 +200,7 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
             <span><span className="block font-semibold">Partner preferences</span><span className="text-sm text-stone-600">Age, community, city and what matters to you</span></span>
             <ChevronRight className="h-5 w-5 text-stone-500" aria-hidden="true" />
           </button>
-          <ProfilePhotosManager name={profile.fullName} tone={profile.avatarTone} />
+          <ProfilePhotosManager name={profile.fullName} tone={profile.avatarTone} onBlur={(blurPhotos) => onProfile({ ...profile, blurPhotos })} />
           <div className="grid gap-4 lg:grid-cols-2">
             {SECTION_KEYS.map((key) => {
               const title = sectionTitle(key, voice(profile));

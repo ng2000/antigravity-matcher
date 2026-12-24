@@ -5,7 +5,7 @@ import { COMMUNITIES_BY_RELIGION, COMMUNITY_OTHER, PREFER_NOT_TO_SAY } from "@/l
 import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
 import { locationChanges } from "@/lib/places";
 import {
-  communityRule, LIVE_REQUIREMENTS, lostRequirement, missingForLive, oldDefaultKeys, savedCleanUps, type RequirementKey,
+  LIVE_REQUIREMENTS, lostRequirement, missingForLive, oldDefaultKeys, savedCleanUps, type RequirementKey,
 } from "@/lib/profile-tiers";
 import { voice } from "@/lib/voice";
 import { getCurrentUser } from "@/lib/auth";
@@ -78,16 +78,6 @@ const schema = z.object({
   confirmDetails: z.literal(true).optional(),
   familyAnswer: z.enum(["correct", "remove"]).optional(),
 });
-
-const ESSENTIALS = {
-  religion: "religion",
-  community: "community",
-  motherTongue: "mother tongue",
-  city: "city",
-  state: "state",
-  education: "education",
-  profession: "profession",
-} as const;
 
 /** What "These are my details" must send again, so nothing is confirmed by leaving it alone. */
 const CONFIRMED_IN_REQUEST = ["heightCm", "maritalStatus", "diet"] as const;
@@ -171,16 +161,18 @@ export async function PATCH(req: Request) {
   const birth = await horoscopeChanges(current.id, { ...fields, birthPlaceId, birthPlaceCountry });
   if (!birth.ok) return fail(400, birth.message, undefined, { field: birth.field });
 
+  // Going live: every required answer, the bureau answer, and a relative's own name.
   if (completeOnboarding) {
-    for (const [key, label] of Object.entries(ESSENTIALS)) {
-      // A state belongs to India only, and some religions have no community question.
-      if (key === "state" && merged.country.trim().toLowerCase() !== "india") continue;
-      if (key === "community" && communityRule(merged.religion) === "hidden") continue;
-      if (!merged[key as keyof typeof ESSENTIALS]) return fail(400, speaker.addToFinish(label), undefined, { field: key });
-    }
-    if (merged.about.length < 40) {
-      const about = speaker.kind === "self" ? "yourself" : speaker.who;
-      return fail(400, `Write at least 40 characters about ${about} to finish.`, undefined, { field: "about" });
+    const gap = missingForLive({ ...merged, ...birth.data })[0];
+    if (gap) return fail(400, speaker.addToFinish(gap.label), undefined, { field: gap.key, step: gap.step });
+    if (!current.onboardedAt) {
+      if (sent.visibleToBureaus === undefined) {
+        return fail(400, "Select yes or no for marriage bureaus.", undefined, { field: "visibleToBureaus" });
+      }
+      const plain = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+      if (merged.managedByLabel !== "Self" && plain(accountName ?? user.fullName) === plain(merged.fullName)) {
+        return fail(400, "Enter your own name.", undefined, { field: "accountName" });
+      }
     }
   }
 

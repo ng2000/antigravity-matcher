@@ -616,8 +616,9 @@ export function useTab<T extends string>(keys: readonly T[], initial: T): [T, (n
 }
 
 /** The current address with one key set or removed. */
-function addressWith(key: string, value: string | null, extra: Record<string, string> = {}) {
+function addressWith(key: string, value: string | null, extra: Record<string, string> = {}, drop: string[] = []) {
   const params = new URLSearchParams(window.location.search);
+  for (const k of drop) params.delete(k);
   if (value === null) params.delete(key);
   else params.set(key, value);
   for (const [k, v] of Object.entries(extra)) params.set(k, v);
@@ -693,14 +694,14 @@ export function useStepHistory(flow: string, initial: string | null = null) {
       /** Puts another step in place of this one, for an address that is out of order. */
       replace(to: string) {
         setStep(to);
-        window.history.replaceState({ flow, depth: depth() }, "", addressWith("step", to));
+        window.history.replaceState({ flow, depth: depth() }, "", addressWith("step", to, {}, ["return"]));
       },
       /** A step opened by "Change" returns to where it came from. */
       returnFrom: () => window.history.back(),
       back(previous: string) {
         if (depth() > 0) return window.history.back();
         setStep(previous);
-        window.history.replaceState({ flow, depth: 0 }, "", addressWith("step", previous));
+        window.history.replaceState({ flow, depth: 0 }, "", addressWith("step", previous, {}, ["return"]));
       },
       /** Drops the flow's entries, for the hand-offs out of it. */
       collapse() {

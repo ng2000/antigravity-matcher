@@ -1,18 +1,20 @@
 "use client";
 
 import { Bookmark, Heart, MessageCircle, Sparkles, UserRound } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "@/lib/client";
+import type { FirstRunStep } from "@/lib/profile-tiers";
+import { voice } from "@/lib/voice";
 import { AppShell, ToastProvider } from "../AppShell";
 import { Photo, type PhotoReference } from "../PhotoGallery";
-import { Button, Sheet, useTab } from "../ui";
+import { Sheet, useTab, useToast } from "../ui";
 import { ChatsView } from "./ChatsView";
 import { InterestsView } from "./InterestsView";
 import { MatchesView } from "./MatchesView";
 import { Onboarding } from "./Onboarding";
 import { PreferencesView } from "./PreferencesView";
 import { YouView } from "./YouView";
-import type { MyProfile, Preference } from "./types";
+import type { MyProfile, Preference, Started } from "./types";
 
 const TABS = ["matches", "interests", "chats", "saved", "you", "preferences"] as const;
 interface Person {
@@ -51,13 +53,31 @@ function MatchMoment({ me, person, onMessage, onClose }: { me: MyProfile; person
   );
 }
 
-function Workspace({ profile, setProfile, initialPreference, email, welcome }: { profile: MyProfile; setProfile: (p: MyProfile) => void; initialPreference: Preference | null; email: string; welcome: boolean }) {
+function Workspace({ profile, setProfile, initialPreference, email, started }: { profile: MyProfile; setProfile: (p: MyProfile) => void; initialPreference: Preference | null; email: string; started: Started | null }) {
   const [tab, go] = useTab(TABS, "matches");
   const [preference, setPreference] = useState(initialPreference);
   const [chatId, setChatId] = useState<string | null>(null);
   const [match, setMatch] = useState<Person | null>(null);
   const [counts, setCounts] = useState({ pendingInterests: 0, unreadMessages: 0 });
-  const [showWelcome, setShowWelcome] = useState(welcome);
+  // What the first view of Matches says it is showing. Gone once closed, and on the next visit.
+  const [strip, setStrip] = useState(started);
+  const toast = useToast();
+  const greeted = useRef(false);
+
+  useEffect(() => {
+    // A visible profile has no first-run step.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("step")) {
+      url.searchParams.delete("step");
+      url.searchParams.delete("return");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search);
+    }
+    if (!started || greeted.current) return;
+    greeted.current = true;
+    window.scrollTo(0, 0);
+    toast(voice(profile).nowVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const refresh = useCallback(() => {
     request<typeof counts>("/api/me/summary").then(setCounts).catch(() => {});
@@ -93,44 +113,38 @@ function Workspace({ profile, setProfile, initialPreference, email, welcome }: {
       context={profile.profileCode}
       immersive={tab === "chats" && chatId !== null}
     >
-      {tab === "matches" && <MatchesView key="matches" {...shared} />}
+      {tab === "matches" && <MatchesView key="matches" strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />}
       {tab === "saved" && <MatchesView key="saved" saved {...shared} />}
       {tab === "interests" && <InterestsView onMessage={message} onMatched={setMatch} onChanged={refresh} onBrowse={() => go("matches")} />}
       {tab === "chats" && <ChatsView myId={profile.id} activeId={chatId} onOpen={setChatId} onChanged={refresh} onBrowse={() => go("matches")} />}
       {tab === "preferences" && <PreferencesView preference={preference} myGender={profile.gender} onSaved={(p) => { setPreference(p); go("matches"); }} onBack={() => window.history.back()} />}
       {tab === "you" && <YouView profile={profile} email={email} onProfile={setProfile} onPreferences={() => go("preferences")} />}
       {match && <MatchMoment me={profile} person={match} onMessage={() => message(match.id)} onClose={() => setMatch(null)} />}
-      {showWelcome && (
-        <Sheet title="Your profile is live" size="sm" onClose={() => setShowWelcome(false)}>
-          <div className="space-y-5 p-5">
-            <p className="text-stone-700">We&apos;ve set a sensible age range to start. Tell us what else matters and we&apos;ll put the best fits first.</p>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => { setShowWelcome(false); go("preferences"); }}>Set my preferences</Button>
-              <Button variant="secondary" onClick={() => setShowWelcome(false)}>Look around first</Button>
-            </div>
-          </div>
-        </Sheet>
-      )}
     </AppShell>
   );
 }
 
-export function MemberApp({ initialProfile, initialPreference, email }: { initialProfile: MyProfile; initialPreference: Preference | null; email: string }) {
+export function MemberApp({ initialProfile, initialPreference, email: initialEmail, firstStep, resumed }: { initialProfile: MyProfile; initialPreference: Preference | null; email: string; firstStep: FirstRunStep; resumed: boolean }) {
   const [profile, setProfile] = useState(initialProfile);
   const [preference, setPreference] = useState(initialPreference);
-  const [welcome, setWelcome] = useState(false);
+  const [email, setEmail] = useState(initialEmail);
+  const [started, setStarted] = useState<Started | null>(null);
   // API responses don't include photos, so keep the ones already known.
   const update = useCallback((next: MyProfile) => setProfile((p) => ({ ...p, ...next, photos: next.photos ?? p.photos })), []);
   return (
     <ToastProvider>
       {profile.onboardedAt ? (
-        <Workspace profile={profile} setProfile={update} initialPreference={preference} email={email} welcome={welcome} />
+        <Workspace profile={profile} setProfile={update} initialPreference={preference} email={email} started={started} />
       ) : (
         <Onboarding
           profile={profile}
-          onDone={async (next) => {
-            await request<{ preference: Preference | null }>("/api/preferences").then((d) => setPreference(d.preference)).catch(() => {});
-            setWelcome(true);
+          email={email}
+          onEmail={setEmail}
+          firstStep={firstStep}
+          resumed={resumed}
+          onDone={(next, nextPreference, nextStarted) => {
+            setPreference(nextPreference);
+            setStarted(nextStarted);
             update(next);
           }}
         />

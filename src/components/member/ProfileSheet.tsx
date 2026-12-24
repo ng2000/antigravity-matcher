@@ -5,6 +5,7 @@ import { useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CREATED_BY_LABEL } from "@/lib/constants";
 import { safeJsonArray } from "@/lib/matching";
+import { formatPhone } from "@/lib/phone";
 import { factRows } from "@/lib/profile-tiers";
 import { BiodataModal } from "../BiodataModal";
 import { PhotoCarousel } from "../PhotoGallery";
@@ -138,6 +139,25 @@ export function InterestButton({ c, actions, className = "" }: { c: Candidate; a
   );
 }
 
+/** First run's check step: where each part of the preview is corrected. */
+export interface ProfileEdits {
+  /** The Basics sheet: name, bride or groom, date of birth, who it is for, own name. */
+  name: () => void;
+  step: (step: "background" | "birth" | "basics" | "work" | "photo") => void;
+  about: (withDraft: boolean) => void;
+  email: () => void;
+  /** The sign-in email, when the profile has no contact email. */
+  signInEmail: string;
+}
+
+function EditLink({ what, onClick, children = "Change" }: { what?: string; onClick: () => void; children?: string }) {
+  return (
+    <button type="button" className="link min-h-[44px] min-w-[44px] shrink-0" aria-label={what ? `${children}: ${what}` : undefined} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
 /**
  * Photos and every section of a profile, as one reader sees it. The full profile and the member's
  * preview of their own both draw it, so the preview cannot differ from what others get.
@@ -148,7 +168,9 @@ export function ProfileBody({
   locked,
   bureauName,
   children,
+  edit,
 }: {
+  edit?: ProfileEdits;
   c: Candidate;
   /** Both have accepted: what arrives after a match is no longer promised. */
   matched: boolean;
@@ -161,17 +183,47 @@ export function ProfileBody({
   const hobbies = safeJsonArray(c.hobbies);
   const about = c.about.trim();
   // Facts with no answer, and "Prefer not to say", are left out, and so is a group with nothing in it.
-  const facts = factRows(c);
+  let facts = factRows(c);
+  if (edit) {
+    // Diet is asked with the basics, so it is shown and corrected with them.
+    const diet = facts.find((group) => group.key === "lifestyle")?.rows.filter((row) => row.key === "diet") ?? [];
+    facts = facts
+      .map((group) =>
+        group.key === "basics" ? { ...group, rows: [...group.rows, ...diet] }
+          : group.key === "lifestyle" ? { ...group, rows: group.rows.filter((row) => row.key !== "diet") }
+            : group)
+      .filter((group) => group.rows.length > 0);
+  }
+  const stepOf = { basics: "basics", religion: "background", work: "work" } as const;
   const horoscope = facts.find((group) => group.key === "horoscope");
   const createdBy = CREATED_BY_LABEL[c.managedByLabel];
   const met = c.criteria.filter((x) => x.met).length;
   const heading = "mb-3 text-lg font-semibold";
   return (
     <div className="sm:grid sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[62dvh] w-full sm:sticky sm:top-0 sm:max-h-none" />
+      {edit ? (
+        <div>
+          <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[45dvh] w-full sm:max-h-none" />
+          <div className="px-5 pt-2 sm:px-4">
+            <Button variant="secondary" onClick={() => edit.step("photo")}>{c.photos?.length ? "Change photo" : "Add a photo"}</Button>
+            {Boolean(c.photos?.length) && (
+              <p className="flex flex-wrap items-center gap-x-2 text-sm text-stone-600">
+                {c.blurPhotos ? "Photos: blurred until a match." : "Photos: all members see them."}
+                <EditLink what="who can see the photos" onClick={() => edit.step("photo")} />
+              </p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[62dvh] w-full sm:sticky sm:top-0 sm:max-h-none" />
+      )}
       <div className="space-y-7 p-5 sm:p-6">
         <div>
-          <h3 className="font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
+          <div className="flex items-start justify-between gap-3">
+            <h3 className="min-w-0 break-words font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
+            {edit && <EditLink what="name and date of birth" onClick={edit.name} />}
+          </div>
+          {edit && <p className="mt-1 text-stone-600">{c.gender === "Female" ? "Bride" : "Groom"}</p>}
           {(c.profession || c.city) && <p className="mt-1 text-stone-600">{[c.profession, c.city].filter(Boolean).join(", ")}</p>}
           <div className="mt-3 flex flex-wrap gap-2 text-sm">
             {c.verificationStatus === "VERIFIED" && (
@@ -185,7 +237,24 @@ export function ProfileBody({
           </div>
         </div>
 
-        {c.contactUnlocked && (c.contactPhone || c.contactEmail || c.contactPerson) && (
+        {edit && matched && (
+          <section className="rounded-2xl bg-emerald-50 p-4 text-[15px]">
+            <h4 className="font-semibold text-emerald-800">Contact details</h4>
+            <p className="flex flex-wrap items-center gap-x-2">
+              <Phone className="h-4 w-4" aria-hidden="true" />
+              {c.contactPhone ? <span className="font-medium">{formatPhone(c.contactPhone)}</span> : <>No phone added. <EditLink onClick={() => edit.step("photo")}>Add one</EditLink></>}
+            </p>
+            <p className="flex flex-wrap items-center gap-x-2">
+              <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="break-all font-medium">{c.contactEmail || edit.signInEmail}.</span>
+              <EditLink what="email" onClick={edit.email} />
+            </p>
+            {c.managedByLabel !== "Self" && (c.contactPerson
+              ? <p className="font-medium">Contact: {c.contactPerson.name} ({c.contactPerson.relation})</p>
+              : <p className="flex flex-wrap items-center gap-x-2">Contact person: not added. <EditLink onClick={edit.name}>Add your own name</EditLink></p>)}
+          </section>
+        )}
+        {!edit && c.contactUnlocked && (c.contactPhone || c.contactEmail || c.contactPerson) && (
           <section className="rounded-2xl bg-emerald-50 p-4">
             <h4 className="font-semibold text-emerald-800">Contact details</h4>
             <div className="mt-2 space-y-1.5 text-[15px]">
@@ -210,7 +279,23 @@ export function ProfileBody({
           </section>
         )}
 
-        {(about || hobbies.length > 0) && (
+        {edit && (
+          <section>
+            <div className="flex items-center justify-between gap-3">
+              <h4 className="text-lg font-semibold">About</h4>
+              {about && <EditLink what="About" onClick={() => edit.about(false)} />}
+            </div>
+            {about ? (
+              <p className="whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p className="text-stone-600">A few lines help families decide.</p>
+                <Button variant="secondary" onClick={() => edit.about(true)}>Start with a draft</Button>
+              </div>
+            )}
+          </section>
+        )}
+        {!edit && (about || hobbies.length > 0) && (
           <section>
             {/* With no about text there is nothing for an "About" heading to introduce. */}
             <h4 className={heading}>{about ? "About" : "Interests"}</h4>
@@ -224,11 +309,27 @@ export function ProfileBody({
         )}
         {facts.filter((group) => group.key !== "horoscope").map((group) => (
           <section key={group.key}>
-            <h4 className={heading}>{group.title}</h4>
+            {edit && group.key in stepOf ? (
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <h4 className="text-lg font-semibold">{group.title}</h4>
+                <EditLink what={group.title} onClick={() => edit.step(stepOf[group.key as keyof typeof stepOf])} />
+              </div>
+            ) : (
+              <h4 className={heading}>{group.title}</h4>
+            )}
             <Facts rows={group.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />
           </section>
         ))}
-        {horoscope && (
+        {edit && (
+          <section>
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <h4 className="text-lg font-semibold">Horoscope</h4>
+              <EditLink what="Horoscope" onClick={() => edit.step("birth")} />
+            </div>
+            {horoscope ? <Facts rows={horoscope.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} /> : <p className="text-stone-600">Not shared.</p>}
+          </section>
+        )}
+        {!edit && horoscope && (
           <section>
             <h4 className={heading}>{horoscope.title}</h4>
             <Facts rows={horoscope.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />

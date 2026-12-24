@@ -210,8 +210,6 @@ interface Props {
   byBureau?: boolean;
   /** The stored place of birth, offered as the current city when it is a town in India. */
   birthPlace?: string | null;
-  /** Only the old onboarding asks for a minimum. */
-  minLength?: number;
 }
 
 function Religion({ draft, set, error }: { draft: Draft; set: Props["set"]; error?: string }) {
@@ -269,16 +267,14 @@ export function bornOffer(birthPlace: string | null | undefined): PlaceOffer | u
   return { label: `Born in ${name}. Use ${name}`, place: { kind: "listed", name, state, label: `${name}, ${state}`, id: null } };
 }
 
-function About({ draft, set, v, error, minLength }: { draft: Draft; set: Props["set"]; v: Voice; error?: string; minLength?: number }) {
+function About({ draft, set, v, error }: { draft: Draft; set: Props["set"]; v: Voice; error?: string }) {
   const [confirming, setConfirming] = useState(false);
   const length = draft.about.trim().length;
   const start = () => {
     setConfirming(false);
     set({ about: aboutDraft(tierOf(draft), v) });
   };
-  const hint = minLength && length < minLength
-    ? `At least ${minLength} characters. ${minLength - length} to go.`
-    : length === 0
+  const hint = length === 0
       ? "A few lines help families decide. Leave out phone numbers and addresses."
       : length < 40
         ? `${40 - length} more to reach 40 characters.`
@@ -307,7 +303,7 @@ function About({ draft, set, v, error, minLength }: { draft: Draft; set: Props["
 }
 
 /** One renderer per field, used by every screen that edits a profile. */
-export function SectionFields({ section, draft, set, voice = "member", errors = {}, fields, byBureau = false, birthPlace, minLength }: Props) {
+export function SectionFields({ section, draft, set, voice = "member", errors = {}, fields, byBureau = false, birthPlace }: Props) {
   const v = voiceFor(draft, voice);
   const staff = voice === "staff";
   const own = !staff && draft.managedByLabel === "Self";
@@ -386,7 +382,7 @@ export function SectionFields({ section, draft, set, voice = "member", errors = 
       case "annualIncomeLakhs":
         return <TextField label="Yearly income in lakhs (optional)" type="number" inputMode="numeric" min={0} max={100000} step={1} value={draft.annualIncomeLakhs} onChange={(annualIncomeLakhs) => set({ annualIncomeLakhs })} hint="Leave empty to keep income off the profile." />;
       case "about":
-        return <About draft={draft} set={set} v={v} error={error} minLength={minLength} />;
+        return <About draft={draft} set={set} v={v} error={error} />;
       // Drawn with the about text.
       case "hobbies":
         return null;

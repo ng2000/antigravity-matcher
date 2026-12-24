@@ -24,7 +24,7 @@ export function ChangeEmailSheet({ onClose, onChanged }: { onClose: () => void; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   return (
-    <Sheet title="Change email" size="sm" onClose={onClose}>
+    <Sheet title="Change email" size="sm" history onClose={onClose}>
       <form className="space-y-4 p-5" noValidate onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -41,6 +41,37 @@ export function ChangeEmailSheet({ onClose, onChanged }: { onClose: () => void; 
         <PasswordField label="Password" autoComplete="current-password" value={password} onChange={setPassword} error={error?.field === "password" ? error.message : undefined} />
         <FormError message={error && !error.field ? error.message : ""} />
         <Button type="submit" busy={busy} className="w-full">Change email</Button>
+      </form>
+    </Sheet>
+  );
+}
+
+/** The delete confirm, which asks for the password. Used by Settings and by first run. */
+export function DeleteAccountSheet({ role = "USER", onClose }: { role?: "USER" | "BUREAU" | "ADMIN"; onClose: () => void }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Sheet title="Delete your account?" size="sm" history onClose={onClose}>
+      <form className="space-y-4 p-5" onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError("");
+        try {
+          await request("/api/account", { method: "DELETE", json: { password } });
+          window.location.assign("/");
+        } catch (err) {
+          setError(messageOf(err));
+          setBusy(false);
+        }
+      }}>
+        <p className="text-stone-700">{role === "BUREAU" ? "This permanently removes your bureau, your managed client profiles, their photos, notes and introductions." : "This permanently removes your profile, photos, matches and messages."} It can&apos;t be undone.</p>
+        <PasswordField label="Enter your password to confirm" autoComplete="current-password" required value={password} onChange={setPassword} />
+        <FormError message={error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Keep account</Button>
+          <Button type="submit" variant="danger" busy={busy}>Delete account</Button>
+        </div>
       </form>
     </Sheet>
   );
@@ -147,25 +178,7 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
           </form>
         </Sheet>
       )}
-      {dialog === "delete" && (
-        <Sheet title="Delete your account?" size="sm" onClose={() => open(null)}>
-          <form className="space-y-4 p-5" onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              await request("/api/account", { method: "DELETE", json: { password: current } });
-              window.location.assign("/");
-            });
-          }}>
-            <p className="text-stone-700">{role === "BUREAU" ? "This permanently removes your bureau, your managed client profiles, their photos, notes and introductions." : "This permanently removes your profile, photos, matches and messages."} It can&apos;t be undone.</p>
-            <PasswordField label="Enter your password to confirm" autoComplete="current-password" required value={current} onChange={setCurrent} />
-            <FormError message={error} />
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => open(null)}>Keep account</Button>
-              <Button type="submit" variant="danger" busy={busy}>Delete account</Button>
-            </div>
-          </form>
-        </Sheet>
-      )}
+      {dialog === "delete" && <DeleteAccountSheet role={role} onClose={() => open(null)} />}
     </>
   );
 }

@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowLeft, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
+import { messageOf, request } from "@/lib/client";
 import { PhotoGallery, PhotoReference } from "./PhotoGallery";
+import { ChoiceGroup, revealAbove } from "./ui";
 
 interface ProfilePhoto extends PhotoReference {
   createdAt: string;
 }
 
+const ASKED = "sutra:askPhotos";
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_FILE_SIZE = 4 * 1024 * 1024;
 const MAX_SOURCE_SIZE = 40 * 1024 * 1024;
@@ -34,11 +37,32 @@ export function ProfilePhotosManager({
   name,
   tone,
   candidateId,
+  step,
+  onBusy,
+  onState,
+  onBlur,
+  questionError,
 }: {
   name: string;
   tone?: string;
   candidateId?: string;
+  /** First run's photo step: large tiles, and the question stays with the stored answer selected. */
+  step?: { blurPhotos: boolean };
+  /** True while a photo is uploading. */
+  onBusy?: (busy: boolean) => void;
+  /** `unanswered`: a first photo was added and nobody has said who can see it. */
+  onState?: (state: { count: number; unanswered: boolean }) => void;
+  /** The stored blur setting changed. */
+  onBlur?: (blurPhotos: boolean) => void;
+  questionError?: string;
 }) {
+  // The id of a first photo that is still waiting for the answer, kept across a refresh.
+  const [asked, setAsked] = useState("");
+  const [answer, setAnswer] = useState<"" | "all" | "blur">("");
+  const question = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!candidateId) setAsked(window.sessionStorage.getItem(ASKED) ?? "");
+  }, [candidateId]);
   const [photos, setPhotos] = useState<ProfilePhoto[]>([]);
   const [maxPhotos, setMaxPhotos] = useState(6);
   const [isLoading, setIsLoading] = useState(true);
@@ -108,6 +132,12 @@ export function ProfilePhotosManager({
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Photo upload failed.");
         setPhotos((current) => [...current, data.photo]);
+        if (data.askVisibility && !candidateId) {
+          window.sessionStorage.setItem(ASKED, data.photo.id);
+          setAsked(data.photo.id);
+          setAnswer("");
+          onBlur?.(true);
+        }
       }
       setNotice(`${files.length === 1 ? "Photo" : "Photos"} added to your profile.`);
     } catch (uploadError) {
@@ -191,8 +221,60 @@ export function ProfilePhotosManager({
     }
   }
 
+  const waiting = !candidateId && photos.some((photo) => photo.id === asked);
+  const showQuestion = !candidateId && !isLoading && photos.length > 0 && (step ? true : waiting || answer !== "");
+  const chosen = answer || (step && !waiting ? (step.blurPhotos ? "blur" : "all") : "");
+  const unanswered = waiting && answer === "";
+  useEffect(() => {
+    onBusy?.(isUploading);
+  }, [isUploading, onBusy]);
+  useEffect(() => {
+    if (!isLoading) onState?.({ count: photos.length, unanswered });
+  }, [isLoading, photos.length, unanswered, onState]);
+  useEffect(() => {
+    if (waiting) revealAbove(question.current);
+  }, [waiting]);
+
+  async function choose(next: string) {
+    const before = answer;
+    setAnswer(next as "all" | "blur");
+    setError(null);
+    try {
+      await request("/api/profile", { method: "PATCH", json: { blurPhotos: next === "blur" } });
+      window.sessionStorage.removeItem(ASKED);
+      setAsked("");
+      onBlur?.(next === "blur");
+    } catch (saveError) {
+      setAnswer(before);
+      setError(messageOf(saveError));
+    }
+  }
+
+  const locked = isLoading || isUploading || pendingPhotoAction !== null;
+  const pickFile = () => inputRef.current?.click();
+  const input = (
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      multiple
+      className="sr-only"
+      onChange={uploadSelected}
+      aria-label="Choose profile photos"
+      tabIndex={-1}
+    />
+  );
+  const tile = (label: string, wide: boolean) => (
+    <button type="button" onClick={pickFile} disabled={locked} aria-busy={isUploading} className={`flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stone-400 bg-surface p-4 font-semibold text-stone-800 hover:bg-stone-100 ${wide ? "col-span-2 aspect-[4/3]" : "min-h-[10rem]"}`}>
+      {isUploading ? <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" /> : <ImagePlus className="h-8 w-8 text-brand-600" aria-hidden="true" />}
+      {isUploading ? "Uploading" : label}
+    </button>
+  );
+
   return (
-    <section className="card space-y-4 p-5" aria-labelledby="profile-photos-heading">
+    <section className={step ? "space-y-4" : "card space-y-4 p-5"} aria-labelledby={step ? undefined : "profile-photos-heading"} aria-label={step ? "Photos" : undefined}>
+      {step && input}
+      {!step && (
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="profile-photos-heading" className="text-lg font-semibold text-stone-900">
@@ -212,16 +294,9 @@ export function ProfilePhotosManager({
           {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
           {isUploading ? "Uploading..." : "Add photos"}
         </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          multiple
-          className="sr-only"
-          onChange={uploadSelected}
-          aria-label="Choose profile photos"
-        />
+        {input}
       </div>
+      )}
 
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
@@ -232,6 +307,7 @@ export function ProfilePhotosManager({
           Loading your photos...
         </p>
       ) : photos.length === 0 ? (
+        step ? <div className="grid grid-cols-2">{tile("Add a photo", true)}</div> :
         <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-8 text-center">
           <ImagePlus className="mx-auto h-8 w-8 text-stone-400" />
           <p className="mt-2 text-sm font-semibold text-stone-700">Profiles with a clear, recent photo get more replies</p>
@@ -298,6 +374,12 @@ export function ProfilePhotosManager({
               </div>
             </div>
           ))}
+          {step && photos.length < maxPhotos && tile("Add another", false)}
+        </div>
+      )}
+      {showQuestion && (
+        <div ref={question}>
+          <ChoiceGroup label="Who can see the photos?" options={[{ value: "all", label: "All members" }, { value: "blur", label: "Blurred until a match" }]} value={chosen} error={unanswered ? questionError : undefined} selectOnMove={false} onChange={(next) => void choose(next)} />
         </div>
       )}
       {isUploading && (

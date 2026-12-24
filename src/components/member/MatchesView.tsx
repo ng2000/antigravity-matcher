@@ -12,7 +12,7 @@ import { Button, EmptyState, ErrorState, SelectField, Sheet, Switch, useToast } 
 import { InterestButton, ProfileSheet, type ProfileActions } from "./ProfileSheet";
 import { HEIGHTS } from "./ProfileFields";
 import { SwipeDeck } from "./SwipeDeck";
-import type { Candidate, InterestLink } from "./types";
+import type { Candidate, InterestLink, Started } from "./types";
 
 const EMPTY = { city: "", religion: "", community: "", motherTongue: "", maritalStatus: "", diet: "", education: "", manglik: "", minAge: "", maxAge: "", minHeight: "", maxHeight: "", minIncome: "", verified: "", withPhoto: "", active: "", viewedMe: "" };
 type Filters = typeof EMPTY;
@@ -32,6 +32,15 @@ const LABELS: Partial<Record<keyof Filters, (value: string) => string>> = {
   minIncome: (v) => `₹${v} LPA or more`,
   manglik: (v) => `Manglik: ${v}`,
 };
+
+/** "Showing grooms aged 27 to 34. Hindu, Brahmin and Pune come first." */
+function startedLine(s: Started, full: boolean): string {
+  const line = `Showing ${s.gender === "Male" ? "grooms" : "brides"} aged ${s.minAge} to ${s.maxAge}.`;
+  const names = [s.religion, s.community, s.city].filter((n): n is string => Boolean(n));
+  if (!full || names.length === 0) return line;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${line} ${list} ${names.length === 1 ? "comes" : "come"} first.`;
+}
 
 function Card({ c, actions, saved, onOpen }: { c: Candidate; actions: ProfileActions; saved: boolean; onOpen: () => void }) {
   const met = c.criteria.filter((x) => x.met).length;
@@ -84,7 +93,12 @@ export function MatchesView({
   onMessage,
   onMatched,
   onChanged,
+  strip,
+  onCloseStrip,
 }: {
+  /** First session only: what the starting preference shows. */
+  strip?: Started | null;
+  onCloseStrip?: () => void;
   saved?: boolean;
   /** The member's own profile is hidden, so interests can't be sent. */
   hidden?: boolean;
@@ -261,6 +275,18 @@ export function MatchesView({
       <PageTitle title={saved ? "Saved profiles" : "Matches"} action={!saved && <button type="button" onClick={onEditPreferences} className="link">Edit partner preferences</button>}>
         {saved ? "Only you can see who you've saved." : undefined}
       </PageTitle>
+
+      {strip && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl bg-brand-100 py-1 pl-4 pr-1 text-sm text-brand-700">
+          <p className="min-w-0 flex-1 py-2.5">
+            {startedLine(strip, view === "list")}{" "}
+            <button type="button" onClick={onEditPreferences} className="link -my-3 inline-flex min-h-[44px] items-center align-middle">Change</button>
+          </p>
+          <button type="button" onClick={onCloseStrip} className="icon-btn shrink-0" aria-label="Hide this note">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {hidden && !saved && (
         <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Your profile is hidden, so you can browse but not send interests. You can make it visible in You, under Settings.</p>
