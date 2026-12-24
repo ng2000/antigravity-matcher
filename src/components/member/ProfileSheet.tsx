@@ -145,7 +145,7 @@ export function EndMatchSheet({ name, interestId, iSentInterest, onClose, onEnde
   async function end() {
     setBusy(true);
     try {
-      await request("/api/interests", { method: "PATCH", json: { id: interestId, status: iSentInterest ? "WITHDRAWN" : "DECLINED" } });
+      await request("/api/interests", { method: "PATCH", json: { id: interestId, status: iSentInterest ? "WITHDRAWN" : "DECLINED", from: "ACCEPTED" } });
       toast(`Your match with ${name} has ended.`);
       sheet.current?.close(onEnded);
     } catch (err) {

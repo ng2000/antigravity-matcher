@@ -5,7 +5,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { messageOf } from "@/lib/client";
 import { echoDate, partsOf, readDate, type DateParts } from "@/lib/date-of-birth";
 import { calcAge } from "@/lib/matching";
-import { Button, Field, Sheet, Spinner, useFieldMessages, useRovingFocus } from "./index";
+import { Button, Field, Sheet, Spinner, useFieldMessages, useRovingFocus, type SheetHandle } from "./index";
 
 /* ---------------------------------------------------------------- ChoiceGroup */
 
@@ -144,6 +144,8 @@ export function PickerSheet({
   const [otherOpen, setOtherOpen] = useState(typed.length > 0);
   const [otherText, setOtherText] = useState(typed[0] ?? "");
   const searchRef = useRef<HTMLInputElement>(null);
+  // Closing through the sheet takes its history entry away first, so nothing steps back later.
+  const sheet = useRef<SheetHandle>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const openAt = useRef(selected[0] ?? startAt);
   // After the sheet has opened: nothing inside a closed dialog can be scrolled.
@@ -189,7 +191,7 @@ export function PickerSheet({
     if (multi) onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
     else {
       onChange([value]);
-      onClose();
+      sheet.current?.close();
     }
   };
   const useOther = () => {
@@ -197,12 +199,12 @@ export function PickerSheet({
     if (!value) return;
     if (multi) onChange([...selected.filter((v) => !typed.includes(v)), value]);
     else onChange([value]);
-    onClose();
+    sheet.current?.close();
   };
   const row = "flex min-h-[48px] w-full items-center justify-between gap-3 px-5 py-2 text-left text-[15px] hover:bg-stone-100";
 
   return (
-    <Sheet title={title} full onClose={onClose} footer={footer ?? (multi ? <Button className="w-full" onClick={onClose}>Done</Button> : undefined)}>
+    <Sheet ref={sheet} title={title} full onClose={onClose} footer={footer ?? (multi ? <Button className="w-full" onClick={() => sheet.current?.close()}>Done</Button> : undefined)}>
       {(searchable || common.length > 0) && (
         <div className="sticky top-0 z-10 space-y-3 border-b border-stone-200 bg-surface p-4">
           {searchable && <input ref={searchRef} type="search" aria-label={searchLabel} placeholder={searchLabel} className="input" value={query} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} onChange={(e) => setQuery(e.target.value)} />}

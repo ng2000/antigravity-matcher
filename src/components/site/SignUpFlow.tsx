@@ -107,7 +107,7 @@ export function SignUpFlow({ onSignIn, onBureau }: { onSignIn: () => void; onBur
     try {
       const { redirectTo } = await request<{ redirectTo: string }>("/api/auth/register", {
         method: "POST",
-        signal: AbortSignal.timeout(30000),
+        timeoutMs: 30_000,
         json: {
           role: "USER",
           ...profile,

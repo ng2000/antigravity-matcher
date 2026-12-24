@@ -254,7 +254,7 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     >
       {matchesSeen && (
         <div hidden={tab !== "matches"}>
-          <MatchesView key={matchesVersion} looking={looking} next={next} onInterestSent={(c) => { if (photoCount === 0) nudges.interestSent(firstName(c.fullName)); }} strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />
+          <MatchesView key={matchesVersion} onScreen={tab === "matches"} looking={looking} next={next} onInterestSent={(c) => { if (photoCount === 0) nudges.interestSent(firstName(c.fullName)); }} strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />
         </div>
       )}
       {tab === "saved" && <MatchesView scope="saved" {...shared} />}

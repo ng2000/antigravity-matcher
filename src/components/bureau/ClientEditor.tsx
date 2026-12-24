@@ -105,6 +105,7 @@ export function ClientEditor({ client, bureau, onSaved, onClose }: Props) {
   const [birthDirty, setBirthDirty] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const birthBlock = useRef<BirthHandle>(null);
+  const savedBirth = useRef<HTMLElement>(null);
 
   // A client already on the books may lack an answer from before: only what was answered is insisted on.
   const required = client ? requiredFor(KEYS, draft, initialDraft) : REQUIRED;
@@ -141,6 +142,12 @@ export function ClientEditor({ client, bureau, onSaved, onClose }: Props) {
     const birthOk = client ? true : birthBlock.current?.validate() ?? true;
     if (Object.keys(check).length > 0) return focusFirstError(form.current);
     if (!birthOk) return;
+    // An existing client's birth answers have their own button. Closing now would throw them away.
+    if (client && birthDirty) {
+      toast.error("The birth details are not saved yet. Use the button under them, then save your other changes.");
+      savedBirth.current?.scrollIntoView({ block: "center" });
+      return;
+    }
     if (!client && !consent) return setRefused({ message: "Tick the box to say your client agrees." });
     setBusy(true);
     try {
@@ -261,7 +268,7 @@ export function ClientEditor({ client, bureau, onSaved, onClose }: Props) {
         </form>
         {/* Outside the form: it has its own button, and Enter in a time box must not save the client. */}
         {client && birthSubject && (
-          <section className="space-y-3">
+          <section ref={savedBirth} className="space-y-3">
             <h3 className="text-lg font-semibold">{sectionTitle("birth", voice(draft, "staff"))}</h3>
             <BirthDetails
               key={birthRound}

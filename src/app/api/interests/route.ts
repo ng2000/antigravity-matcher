@@ -274,6 +274,8 @@ const STALE = "This changed while you were looking. The list is now up to date."
 const respondSchema = z.object({
   id: z.string().min(1),
   status: z.enum(["ACCEPTED", "DECLINED", "WITHDRAWN", "PENDING"]),
+  /** The status the screen was showing. A change meant for one state must not land on another. */
+  from: z.enum(["PENDING", "ACCEPTED", "DECLINED", "WITHDRAWN"]).optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -281,7 +283,7 @@ export async function PATCH(req: Request) {
   if (!user || (!user.candidate && !user.bureau)) return fail(401, "Unauthorized");
   const parsed = respondSchema.safeParse(await readJson(req));
   if (!parsed.success) return fail(400, "Invalid update.");
-  const { id, status } = parsed.data;
+  const { id, status, from } = parsed.data;
 
   const existing = await prisma.interest.findUnique({
     where: { id },
@@ -304,6 +306,8 @@ export async function PATCH(req: Request) {
     return fail(403, actor === "sender" ? "Only the sender can withdraw." : "Only the recipient can respond.");
   }
   if (existing.status === status) return NextResponse.json({ interest: { id, status } });
+  // "Decline" or "Withdraw" on a stale card would otherwise end a match made since.
+  if (from && existing.status !== from) return fail(409, STALE);
   if (!canTransition(existing.status, status, actor)) return fail(409, STALE);
   if (status === "ACCEPTED") {
     if (user.candidate?.id !== existing.toCandidateId && user.bureau?.approvalStatus !== "APPROVED") {

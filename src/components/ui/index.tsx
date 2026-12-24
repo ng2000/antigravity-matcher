@@ -751,8 +751,19 @@ export function useUrlState(key: string, initial: string | null = null): [string
 export function useViewFocus(key: string, title: string, { skipFirst = false }: { skipFirst?: boolean } = {}) {
   const first = useRef(key);
   const changed = useRef(false);
+  // The page's own title can arrive after this has run (it is streamed in), and would replace it.
   useEffect(() => {
-    document.title = title;
+    const path = window.location.pathname;
+    const keep = () => {
+      // Not after leaving for another page, whose title is its own.
+      if (window.location.pathname === path && document.title !== title) document.title = title;
+    };
+    keep();
+    const observer = new MutationObserver(keep);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [title]);
+  useEffect(() => {
     if (key !== first.current) changed.current = true;
     if (skipFirst && !changed.current) return;
     const focus = () => {

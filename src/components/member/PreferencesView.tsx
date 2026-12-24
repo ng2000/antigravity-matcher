@@ -8,6 +8,7 @@ import { ANY_HEIGHT, safeJsonArray } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
 import { PageTitle } from "../AppShell";
 import { Button, ChipGroup, ChoiceGroup, FormError, PickerSheet, SelectField, Sheet, Switch, TextField, useToast } from "../ui";
+import { setBackGuard } from "../ui/sheet-stack";
 import { HEIGHTS } from "./ProfileFields";
 import type { MyProfile, Preference } from "./types";
 
@@ -106,7 +107,7 @@ export function PreferencesView({
     };
   }, [guard, dirty]);
 
-  // The phone's Back button: stay on this screen and ask. Capture, so the tabs do not see it first.
+  // The phone's Back button: stay on this screen and ask, before the tabs see the new address.
   const goBack = useRef(onBack);
   goBack.current = onBack;
   useEffect(() => {
@@ -114,14 +115,12 @@ export function PreferencesView({
     const address = window.location.pathname + window.location.search;
     // Without any open sheet's marker: the entry put back belongs to this screen alone.
     const { sheets: _sheets, ...state } = (window.history.state ?? {}) as Record<string, unknown>;
-    const onPop = (e: PopStateEvent) => {
-      if (passing.current || !e.isTrusted || new URLSearchParams(window.location.search).get("tab") === "preferences") return;
-      e.stopImmediatePropagation();
+    return setBackGuard(() => {
+      if (passing.current || new URLSearchParams(window.location.search).get("tab") === "preferences") return false;
       window.history.pushState(state, "", address);
       setLeaving({ go: () => goBack.current() });
-    };
-    window.addEventListener("popstate", onPop, true);
-    return () => window.removeEventListener("popstate", onPop, true);
+      return true;
+    });
   }, [dirty]);
 
   async function save(then: () => void) {

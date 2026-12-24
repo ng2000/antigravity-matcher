@@ -23,14 +23,14 @@ function either(a: AbortSignal, b: AbortSignal): AbortSignal {
 
 /**
  * Same-origin JSON request. Throws an Error whose message is safe to show to the user.
- * Gives up after 15 seconds, or 60 for an upload.
+ * Gives up after 15 seconds, or 60 for an upload, unless `timeoutMs` says otherwise.
  */
 export async function request<T = Record<string, unknown>>(
   url: string,
-  options: { method?: string; json?: unknown; body?: BodyInit; signal?: AbortSignal } = {}
+  options: { method?: string; json?: unknown; body?: BodyInit; signal?: AbortSignal; timeoutMs?: number } = {}
 ): Promise<T> {
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), options.body instanceof FormData ? 60_000 : 15_000);
+  const timer = setTimeout(() => timeout.abort(), options.timeoutMs ?? (options.body instanceof FormData ? 60_000 : 15_000));
   let res: Response;
   let data;
   try {

@@ -14,7 +14,7 @@ import { NextStepCard, type NextStep } from "./Checklist";
 import { AcceptSheet, CONTACT_HREF, InterestButton, ProfileSheet, type ProfileActions } from "./ProfileSheet";
 import { HEIGHTS } from "./ProfileFields";
 import { PhotoChips, SwipeDeck } from "./SwipeDeck";
-import type { Candidate, InterestLink, Started } from "./types";
+import type { Candidate, InterestItem, InterestLink, Started } from "./types";
 
 const EMPTY = { city: "", religion: "", community: "", motherTongue: "", maritalStatus: "", diet: "", education: "", manglik: "", minAge: "", maxAge: "", minHeight: "", maxHeight: "", minIncome: "", verified: "", withPhoto: "", active: "" };
 type Filters = typeof EMPTY;
@@ -126,7 +126,10 @@ export function MatchesView({
   onCloseStrip,
   next = null,
   onInterestSent,
+  onScreen = true,
 }: {
+  /** False while the list is kept but another tab is showing. */
+  onScreen?: boolean;
   /** "viewers" is the list behind "viewed your profile" on Interests. */
   scope?: "all" | "saved" | "viewers";
   /** The member's own profile status: hidden and restricted profiles cannot send interests. */
@@ -190,6 +193,8 @@ export function MatchesView({
 
   /** How many of the server's list this screen already holds: where the next page starts. */
   const held = useRef(0);
+  /** The last next page did not arrive, so the swipe view waits before asking again. */
+  const failed = useRef(false);
   const unanswered = (c: Candidate) => !dropped.has(c.id) && !sending.has(c.id) && (!c.interest || received(c, "PENDING"));
   held.current = main && !q ? items.filter(unanswered).length : items.length;
 
@@ -212,8 +217,10 @@ export function MatchesView({
         setNextOffset(data.nextOffset);
         setTotal(data.totalCandidates);
         setState("ready");
+        failed.current = false;
       } catch (err) {
         if (id !== requestId.current) return;
+        failed.current = offset > 0;
         if (offset === 0) {
           setError(messageOf(err));
           setState("error");
@@ -229,6 +236,24 @@ export function MatchesView({
     void load();
   }, [load]);
   const more = () => load(held.current);
+
+  // Interests may have been answered on another tab, or by the other person, since these cards were
+  // read. Coming back reads where each one stands, and leaves the list itself as it was.
+  const wasHidden = useRef(false);
+  useEffect(() => {
+    if (!onScreen) {
+      wasHidden.current = true;
+      return;
+    }
+    if (!wasHidden.current) return;
+    wasHidden.current = false;
+    request<{ interests: InterestItem[] }>("/api/interests")
+      .then(({ interests }) => {
+        const links = new Map(interests.map((i) => [i.otherCandidate.id, i.status === "WITHDRAWN" ? null : { id: i.id, status: i.status, direction: i.direction }]));
+        setItems((list) => list.map((c) => ({ ...c, interest: (links.get(c.id) ?? null) as InterestLink | null })));
+      })
+      .catch(() => {});
+  }, [onScreen]);
 
   const patch = (id: string, change: Partial<Candidate>) => setItems((list) => list.map((c) => (c.id === id ? { ...c, ...change } : c)));
   const remove = (id: string) => {
@@ -293,7 +318,7 @@ export function MatchesView({
 
   function withdraw(c: Candidate, say = true) {
     enqueue(async () => {
-      await request("/api/interests", { method: "PATCH", json: { id: c.interest!.id, status: "WITHDRAWN" } });
+      await request("/api/interests", { method: "PATCH", json: { id: c.interest!.id, status: "WITHDRAWN", from: "PENDING" } });
       patch(c.id, { interest: null });
       if (say) toast("Interest withdrawn.");
       onChanged();
@@ -323,7 +348,7 @@ export function MatchesView({
     if (hide) setDropped((set) => new Set(set).add(c.id));
     enqueue(async () => {
       try {
-        await request("/api/interests", { method: "PATCH", json: { id: link.id, status: "DECLINED" } });
+        await request("/api/interests", { method: "PATCH", json: { id: link.id, status: "DECLINED", from: "PENDING" } });
       } catch (err) {
         setDropped((set) => without(set, c.id));
         throw err;
@@ -334,7 +359,7 @@ export function MatchesView({
         label: "Undo",
         run: () =>
           enqueue(async () => {
-            await request("/api/interests", { method: "PATCH", json: { id: link.id, status: "PENDING" } });
+            await request("/api/interests", { method: "PATCH", json: { id: link.id, status: "PENDING", from: "DECLINED" } });
             patch(c.id, { interest: { ...link, status: "PENDING" } });
             setDropped((set) => without(set, c.id));
             onChanged();
@@ -377,7 +402,8 @@ export function MatchesView({
     onWithdraw: (c) => withdraw(c),
     onDecline: decline,
     onEnded: (c) => {
-      patch(c.id, { interest: null });
+      // Ending a match they started leaves their request declined, so saying yes again asks first.
+      patch(c.id, { interest: c.interest?.direction === "received" ? { ...c.interest, status: "DECLINED" } : null });
       setOpenId(null);
       onChanged();
     },
@@ -428,7 +454,9 @@ export function MatchesView({
   const undecided = shown.filter(unanswered);
   const deckNeedsMore = deck && state === "ready" && nextOffset !== null && undecided.length < 3;
   useEffect(() => {
-    if (deckNeedsMore) void more();
+    if (!deckNeedsMore) return;
+    const timer = setTimeout(() => void more(), failed.current ? 10_000 : 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deckNeedsMore, nextOffset]);
 
@@ -551,7 +579,8 @@ export function MatchesView({
         </div>
       )}
 
-      <div ref={results} style={{ "--deck-h": `calc(100dvh - ${top}px - 68px - env(safe-area-inset-bottom))` } as React.CSSProperties}>
+      {/* The margin takes back the page padding the deck's height already allows for, so it does not scroll. */}
+      <div ref={results} className={deck ? "-mb-11 sm:mb-0" : undefined} style={{ "--deck-h": `calc(100dvh - ${top}px - 68px - env(safe-area-inset-bottom))` } as React.CSSProperties}>
       {state === "loading" && items.length === 0 ? (
         <div role="status" aria-label="Loading profiles" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => <div key={i} className="card aspect-[4/6] animate-pulse bg-stone-200/60" />)}

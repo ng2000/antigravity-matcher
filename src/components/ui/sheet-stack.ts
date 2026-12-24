@@ -73,7 +73,21 @@ export function afterSheets(change: () => void) {
   else change();
 }
 
+/** A screen with unsaved changes, asked about the browser's Back. True: it has kept itself on screen. */
+let backGuard: (() => boolean) | null = null;
+export function setBackGuard(guard: () => boolean) {
+  backGuard = guard;
+  return () => {
+    if (backGuard === guard) backGuard = null;
+  };
+}
+
 if (typeof window !== "undefined") {
+  // Added as the app loads and in the capture phase, so it is asked before anything can redraw the
+  // screen for the new address. Steps back made from here (`popping`) are not the reader's.
+  window.addEventListener("popstate", (e) => {
+    if (e.isTrusted && !popping && backGuard?.()) e.stopImmediatePropagation();
+  }, true);
   window.addEventListener("popstate", () => {
     popping = false;
     prune();

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { messageOf, request, RequestError } from "@/lib/client";
 import { SignOutSheet } from "./AppShell";
-import { Button, PasswordField, Segmented, Sheet, useToast, FormError, TextField } from "./ui";
+import { Button, PasswordField, Segmented, Sheet, useToast, FormError, TextField, type SheetHandle } from "./ui";
 
 type Theme = "system" | "light" | "dark";
 
@@ -24,15 +24,17 @@ export function ChangeEmailSheet({ onClose, onChanged }: { onClose: () => void; 
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
+  const sheet = useRef<SheetHandle>(null);
   return (
-    <Sheet title="Change email" size="sm" onClose={onClose} dirty={email !== "" || password !== ""}>
+    <Sheet ref={sheet} title="Change email" size="sm" onClose={onClose} dirty={email !== "" || password !== ""}>
       <form className="space-y-4 p-5" noValidate onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
         setError(null);
         try {
-          onChanged(await request<ChangedEmail>("/api/account", { method: "PATCH", json: { email, password } }));
-          onClose();
+          const changed = await request<ChangedEmail>("/api/account", { method: "PATCH", json: { email, password } });
+          // The sheet's history entry goes first: reloading the page data while stepping back reloads the page.
+          sheet.current?.close(() => onChanged(changed));
         } catch (err) {
           setError({ field: err instanceof RequestError ? err.field : undefined, message: messageOf(err) });
           setBusy(false);

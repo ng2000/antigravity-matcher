@@ -60,7 +60,8 @@ export function BriefEditor({ brief, client, clients, onSaved, onClose }: Props)
     const start = !brief && client ? briefStart(client) : null;
     return {
       label: brief?.label ?? start?.label ?? "",
-      forClientId: client?.id ?? brief?.forClientId ?? "",
+      // A client deleted since is no one, not a bare id in the list.
+      forClientId: client?.id ?? clients.find((c) => c.id === brief?.forClientId)?.id ?? "",
       gender: brief?.gender ?? start?.gender ?? "",
       minAge: String(brief?.minAge ?? start?.minAge ?? 21),
       maxAge: String(brief?.maxAge ?? start?.maxAge ?? 40),

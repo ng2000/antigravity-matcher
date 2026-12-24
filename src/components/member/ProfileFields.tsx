@@ -174,6 +174,11 @@ export function validateDraft(
       else if (list.length > 30) errors.hobbies = INTEREST_COUNT;
       continue;
     }
+    if (key === "annualIncomeLakhs") {
+      // Rupees typed where lakhs are asked: the server takes no more than this.
+      if (Number(draft.annualIncomeLakhs) > 100000) errors.annualIncomeLakhs = "Enter the yearly income in lakhs, for example 12.";
+      continue;
+    }
     if (key === "dateOfBirth" && draft.dobProblem) errors.dateOfBirth = draft.dobProblem;
     if (!required.has(key)) continue;
     if (key === "about") {
@@ -365,7 +370,7 @@ export function SectionFields({ section, draft, set, voice = "member", errors = 
       case "education":
         return <PickerField label="Highest education" options={EDUCATIONS} value={draft.education} onChange={(education) => set({ education })} error={error} />;
       case "college":
-        return <TextField label="College (optional)" value={draft.college} onChange={(college) => set({ college })} maxLength={160} />;
+        return <TextField label="College (optional)" value={draft.college} onChange={(college) => set({ college })} maxLength={160} error={error} />;
       case "profession":
         return (
           <div>
@@ -385,9 +390,9 @@ export function SectionFields({ section, draft, set, voice = "member", errors = 
           </div>
         );
       case "company":
-        return <TextField label="Company (optional)" value={draft.company} onChange={(company) => set({ company })} maxLength={160} />;
+        return <TextField label="Company (optional)" value={draft.company} onChange={(company) => set({ company })} maxLength={160} error={error} />;
       case "annualIncomeLakhs":
-        return <TextField label="Yearly income in lakhs (optional)" type="number" inputMode="numeric" min={0} max={100000} step={1} value={draft.annualIncomeLakhs} onChange={(annualIncomeLakhs) => set({ annualIncomeLakhs })} hint="Leave empty to keep income off the profile." />;
+        return <TextField label="Yearly income in lakhs (optional)" type="number" inputMode="numeric" min={0} max={100000} step={1} value={draft.annualIncomeLakhs} onChange={(annualIncomeLakhs) => set({ annualIncomeLakhs })} hint="Leave empty to keep income off the profile." error={error} />;
       case "about":
         return <About draft={draft} set={set} v={v} error={error} interestsError={errors.hobbies} />;
       // Drawn with the about text.
@@ -398,9 +403,9 @@ export function SectionFields({ section, draft, set, voice = "member", errors = 
       case "familyValues":
         return <ChoiceGroup label="Family values" options={FAMILY_VALUES} value={draft.familyValues} onChange={(familyValues) => set({ familyValues })} error={error} />;
       case "fatherOccupation":
-        return <TextField label="Father's occupation (optional)" value={draft.fatherOccupation} onChange={(fatherOccupation) => set({ fatherOccupation })} maxLength={120} />;
+        return <TextField label="Father's occupation (optional)" value={draft.fatherOccupation} onChange={(fatherOccupation) => set({ fatherOccupation })} maxLength={120} error={error} />;
       case "motherOccupation":
-        return <TextField label="Mother's occupation (optional)" value={draft.motherOccupation} onChange={(motherOccupation) => set({ motherOccupation })} maxLength={120} />;
+        return <TextField label="Mother's occupation (optional)" value={draft.motherOccupation} onChange={(motherOccupation) => set({ motherOccupation })} maxLength={120} error={error} />;
       case "siblingsCount":
         return (
           <ChoiceGroup

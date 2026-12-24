@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { request } from "@/lib/client";
 import { CITY_STATE, INDIA_STATES } from "@/lib/constants";
-import { Button, Field, SelectField, Sheet, Spinner, TextField, useFieldMessages } from "./ui";
+import { Button, Field, SelectField, Sheet, Spinner, TextField, useFieldMessages, type SheetHandle } from "./ui";
 
 /** What the sheet gives back. A place outside India never carries a list id. */
 export type PickedPlace =
@@ -90,6 +90,8 @@ function PlaceSheet({ kind, title, offer, start, onPick, onClose }: { kind: "cit
   const [tried, setTried] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const birth = kind === "birth";
+  // Closing through the sheet takes its history entry away first, so nothing steps back later.
+  const sheet = useRef<SheetHandle>(null);
   const found = useSearch(view === "unlisted" && near ? "" : query, view === "outside");
 
   // After the sheet has opened: a field inside a closed dialog cannot take focus.
@@ -103,7 +105,7 @@ function PlaceSheet({ kind, title, offer, start, onPick, onClose }: { kind: "cit
   };
   const pick = (place: PickedPlace) => {
     onPick(place);
-    onClose("search");
+    sheet.current?.close();
   };
   const listed = (p: Row) => pick({ kind: "listed", name: p.name, state: p.state, label: p.label, id: p.id ?? null });
   const outsideRow = (p: Row) => pick({ kind: "outside", name: p.name, country: p.country!, countryCode: p.countryCode!, label: p.label.slice(0, 100) });
@@ -149,7 +151,7 @@ function PlaceSheet({ kind, title, offer, start, onPick, onClose }: { kind: "cit
   );
 
   return (
-    <Sheet title={title} full onClose={() => onClose(view)}>
+    <Sheet ref={sheet} title={title} full onClose={() => onClose(view)}>
       {view === "search" && (
         <>
           <div className="sticky top-0 z-10 space-y-3 border-b border-stone-200 bg-surface p-4">

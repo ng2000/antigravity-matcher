@@ -221,16 +221,20 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
       toast(shortlisted ? "Saved." : "Removed from saved.");
     });
 
-  const setStatus = async (id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN" | "PENDING") => {
-    await request("/api/interests", { method: "PATCH", json: { id, status } });
-    await loadSide();
+  const setStatus = async (id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN" | "PENDING", from: string) => {
+    try {
+      await request("/api/interests", { method: "PATCH", json: { id, status, from } });
+    } finally {
+      // Also after a refusal: it usually means the list on screen is out of date.
+      await loadSide();
+    }
   };
   const answer = (item: Introduction, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN" | "PENDING") =>
     act(`${item.id}:${status}`, async () => {
-      await setStatus(item.id, status);
+      await setStatus(item.id, status, item.status);
       const said = { ACCEPTED: "Accepted. Contact details are now shared both ways.", DECLINED: "Declined.", WITHDRAWN: "Introduction withdrawn.", PENDING: "Back to waiting. Accept or decline it when you are ready." }[status];
       // Undo is run later, from the toast, so it does not go through act()'s busy guard.
-      toast(said, status === "DECLINED" ? { label: "Undo", run: () => void setStatus(item.id, "PENDING").catch((err) => toast.error(messageOf(err))) } : undefined);
+      toast(said, status === "DECLINED" ? { label: "Undo", run: () => void setStatus(item.id, "PENDING", "DECLINED").catch((err) => toast.error(messageOf(err))) } : undefined);
     });
 
   const closeProfile = () => {
@@ -256,10 +260,12 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
     setIntroTo(c);
   }
 
+  /** A client deleted since is no one, not a bare id in the list. */
+  const knownClient = (id: string) => (clients && !clients.some((x) => x.id === id) ? "" : id);
   const noteEditor = (c: BureauCandidate) => {
     setSheetError("");
     const note = followUps.find((f) => f.candidate.id === c.id) ?? c.bureauNote;
-    setNoteFor({ id: c.id, fullName: c.fullName, pipelineStage: note?.pipelineStage ?? "SHORTLISTED", note: note?.note ?? "", forClientId: note?.forClientId ?? (c.id === forClientId ? "" : forClientId), was: note?.pipelineStage ?? null });
+    setNoteFor({ id: c.id, fullName: c.fullName, pipelineStage: note?.pipelineStage ?? "SHORTLISTED", note: note?.note ?? "", forClientId: knownClient(note?.forClientId ?? (c.id === forClientId ? "" : forClientId)), was: note?.pipelineStage ?? null });
   };
 
   const forClient = clients?.find((c) => c.id === forClientId);
@@ -511,7 +517,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
                           {f.note && <p className="mt-1 line-clamp-3 whitespace-pre-line text-[15px] text-stone-700">{f.note}</p>}
                           <p className="mt-1 flex items-center justify-between gap-2 text-sm text-stone-500">
                             {updatedAgo(f.updatedAt)}
-                            <button type="button" className="link min-h-[44px]" aria-label={`Edit follow-up for ${f.candidate.fullName}`} onClick={() => { setSheetError(""); setNoteFor({ id: f.candidate.id, fullName: f.candidate.fullName, pipelineStage: f.pipelineStage, note: f.note, forClientId: f.forClientId ?? "", was: f.pipelineStage }); }}>Edit</button>
+                            <button type="button" className="link min-h-[44px]" aria-label={`Edit follow-up for ${f.candidate.fullName}`} onClick={() => { setSheetError(""); setNoteFor({ id: f.candidate.id, fullName: f.candidate.fullName, pipelineStage: f.pipelineStage, note: f.note, forClientId: knownClient(f.forClientId ?? ""), was: f.pipelineStage }); }}>Edit</button>
                           </p>
                         </li>
                       );

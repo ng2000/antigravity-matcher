@@ -83,7 +83,7 @@ export function InterestsView({
     if (busy) return;
     setBusy(`${item.id}:${next}`);
     try {
-      await request("/api/interests", { method: "PATCH", json: { id: item.id, status: next } });
+      await request("/api/interests", { method: "PATCH", json: { id: item.id, status: next, from: item.status } });
       setOpen(null);
       if (next === "ACCEPTED") onMatched(item.otherCandidate);
       else if (next === "WITHDRAWN") toast("Interest withdrawn.");
@@ -91,7 +91,7 @@ export function InterestsView({
         toast("Declined. They see 'Not a match' and nothing else.", {
           label: "Undo",
           run: () => {
-            request("/api/interests", { method: "PATCH", json: { id: item.id, status: "PENDING" } })
+            request("/api/interests", { method: "PATCH", json: { id: item.id, status: "PENDING", from: "DECLINED" } })
               .then(() => {
                 onChanged();
                 return load();

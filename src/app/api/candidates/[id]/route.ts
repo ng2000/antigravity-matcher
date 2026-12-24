@@ -152,7 +152,13 @@ export async function DELETE(
     }
   }
 
-  await prisma.candidateProfile.delete({ where: { id: candidate.id } });
+  // Briefs and follow-up notes name a client by a plain id, so it is taken off them here. Left behind,
+  // the next save of one would be refused with "Client not found."
+  await prisma.$transaction([
+    prisma.partnerPreference.updateMany({ where: { forClientId: candidate.id }, data: { forClientId: null } }),
+    prisma.bureauNote.updateMany({ where: { forClientId: candidate.id }, data: { forClientId: null } }),
+    prisma.candidateProfile.delete({ where: { id: candidate.id } }),
+  ]);
   if (candidate.userId === null) {
     await logAudit({
       actorUserId: user.id,
