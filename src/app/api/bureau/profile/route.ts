@@ -3,6 +3,7 @@ import { readJson } from "@/lib/api";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
+import { clearCopiedContacts } from "@/lib/client-contact";
 
 export const runtime = "nodejs";
 
@@ -31,9 +32,12 @@ export async function PATCH(req: Request) {
     );
   }
 
-  const profile = await prisma.bureauProfile.update({
-    where: { id: user.bureau.id },
-    data: parsed.data,
+  const before = user.bureau;
+  // Clients still holding a copy of the old number or email go back to using the bureau's.
+  const profile = await prisma.$transaction(async (tx) => {
+    const saved = await tx.bureauProfile.update({ where: { id: before.id }, data: parsed.data });
+    await clearCopiedContacts(tx, before.id, before, saved);
+    return saved;
   });
 
   await logAudit({

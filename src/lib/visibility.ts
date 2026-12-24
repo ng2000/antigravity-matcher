@@ -34,6 +34,11 @@ export function notBlockedWith(candidateId: string): Prisma.CandidateProfileWher
   };
 }
 
+/** The one check for an id a bureau passes to act for a client: its own offline client, or nothing. */
+export async function ownClient(bureauId: string, id: string) {
+  return prisma.candidateProfile.findFirst({ where: { id, managedByBureauId: bureauId, userId: null } });
+}
+
 export async function isBlockedPair(a: string, b: string): Promise<boolean> {
   const block = await prisma.block.findFirst({
     where: { OR: [{ blockerId: a, blockedId: b }, { blockerId: b, blockedId: a }] },

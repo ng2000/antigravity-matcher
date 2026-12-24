@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { refuseLoosening } from "@/lib/profile-rules";
+import { clearCopiedContacts } from "@/lib/client-contact";
 
 export const runtime = "nodejs";
 
@@ -61,7 +62,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     select: {
       id: true,
       candidate: { select: { id: true, userId: true, hideContactInfo: true, visibleToBureaus: true } },
-      bureau: { select: { id: true } },
+      bureau: { select: { id: true, contactPhone: true, contactEmail: true } },
     },
   });
   if (!existing) return NextResponse.json({ error: "Account not found." }, { status: 404 });
@@ -102,7 +103,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       }
 
       if (existing.bureau && (data.bureau || data.email || data.phone !== undefined)) {
-        await tx.bureauProfile.update({
+        const saved = await tx.bureauProfile.update({
           where: { id: existing.bureau.id },
           data: {
             ...data.bureau,
@@ -110,6 +111,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
             ...(data.phone !== undefined ? { contactPhone: data.phone || "Not provided" } : {}),
           },
         });
+        await clearCopiedContacts(tx, existing.bureau.id, existing.bureau, saved);
       }
 
       if (data.status && data.status !== "ACTIVE") {

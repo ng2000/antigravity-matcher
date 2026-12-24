@@ -13,7 +13,7 @@ import { ProfileSheet } from "../member/ProfileSheet";
 import { Button, EmptyState, ErrorState, Field, FormError, Segmented, SelectField, Sheet, TextField, useTab, useToast } from "../ui";
 import { BriefEditor, type Brief } from "./BriefEditor";
 import { ClientEditor } from "./ClientEditor";
-import type { BureauCandidate, BureauInfo, FollowUp, Introduction, Party } from "./types";
+import type { BureauCandidate, BureauInfo, FollowUp, Introduction, OtherParty, Party } from "./types";
 
 const TABS = ["directory", "clients", "introductions", "followups", "bureau"] as const;
 const EMPTY = { gender: "", city: "", religion: "", diet: "", minAge: "", maxAge: "", minIncome: "" };
@@ -93,6 +93,8 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   const [introNote, setIntroNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [introTab, setIntroTab] = useState<"received" | "sent">("received");
+  /** The introduction whose sender's profile is open, so it can be answered there. */
+  const [answering, setAnswering] = useState<Introduction | null>(null);
   // A failure in the note or introduction sheet shows inside that sheet.
   const [sheetError, setSheetError] = useState("");
 
@@ -182,11 +184,27 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
       toast(shortlisted ? "Saved." : "Removed from saved.");
     });
 
-  const answer = (item: Introduction, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN") =>
+  const setStatus = async (id: string, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN" | "PENDING") => {
+    await request("/api/interests", { method: "PATCH", json: { id, status } });
+    await loadSide();
+  };
+  const answer = (item: Introduction, status: "ACCEPTED" | "DECLINED" | "WITHDRAWN" | "PENDING") =>
     act(`${item.id}:${status}`, async () => {
-      await request("/api/interests", { method: "PATCH", json: { id: item.id, status } });
-      toast({ ACCEPTED: "Accepted. Contact details are now shared both ways.", DECLINED: "Declined.", WITHDRAWN: "Introduction withdrawn." }[status]);
-      await loadSide();
+      await setStatus(item.id, status);
+      const said = { ACCEPTED: "Accepted. Contact details are now shared both ways.", DECLINED: "Declined.", WITHDRAWN: "Introduction withdrawn.", PENDING: "Back to waiting. Accept or decline it when you are ready." }[status];
+      // Undo is run later, from the toast, so it does not go through act()'s busy guard.
+      toast(said, status === "DECLINED" ? { label: "Undo", run: () => void setStatus(item.id, "PENDING").catch((err) => toast.error(messageOf(err))) } : undefined);
+    });
+
+  const closeProfile = () => {
+    setOpen(null);
+    setAnswering(null);
+  };
+  const openById = (id: string, item: Introduction | null = null) =>
+    act(`open:${id}`, async () => {
+      const { candidate } = await request<{ candidate: BureauCandidate }>(`/api/candidates/${id}`);
+      setAnswering(item);
+      setOpen(candidate);
     });
 
   function startIntro(c: BureauCandidate) {
@@ -216,12 +234,29 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
     { key: "bureau", label: "Bureau", icon: Building2 },
   ] as const;
 
-  const introCard = (item: Introduction, mine: Party, other: Party, direction: "received" | "sent") => (
+  const introCard = (item: Introduction, mine: Party, other: OtherParty, direction: "received" | "sent") => {
+    // The server sends the facts only for someone who is open to bureaus.
+    const open = other.age !== undefined;
+    const ownOther = (clients ?? []).some((c) => c.id === other.id);
+    const facts = open ? [other.profession, other.education, other.religion, other.community].filter(Boolean).join(", ") : "";
+    return (
     <li key={item.id} className="card flex flex-col gap-3 p-5">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold">{other.fullName} <span className="text-sm font-normal text-stone-500">{other.profileCode}, {other.city}</span></p>
+        <div className="min-w-0">
+          {open ? (
+            <button type="button" onClick={() => openById(other.id, item)} className="flex items-center gap-3 text-left">
+              <span className="relative h-20 w-16 shrink-0 overflow-hidden rounded-xl"><Photo photo={other.photos?.[0]} name={other.fullName} tone={other.avatarTone} locked={other.blurPhotos && item.status !== "ACCEPTED"} /></span>
+              <span className="min-w-0">
+                <span className="block font-semibold">{other.fullName}, {other.age}</span>
+                <span className="block text-sm text-stone-600">{other.city}. {facts}</span>
+                <span className="block text-sm text-stone-500">{other.profileCode}</span>
+              </span>
+            </button>
+          ) : (
+            <p className="font-semibold">{other.fullName} <span className="text-sm font-normal text-stone-500">{other.profileCode}, {other.city}</span></p>
+          )}
           <p className="text-[15px] text-stone-600">{direction === "received" ? "is interested in your client" : "introduced to your client"} <strong className="font-semibold text-stone-900">{mine.fullName}</strong></p>
+          {!open && approved && !ownOther && <p className="text-sm text-stone-500">This member has not opened their profile to bureaus.</p>}
         </div>
         <Pill className={{ ACCEPTED: "bg-emerald-50 text-emerald-700", PENDING: "bg-amber-100 text-amber-900" }[item.status] ?? "bg-stone-100 text-stone-600"}>{{ ACCEPTED: "Matched", PENDING: "Waiting", DECLINED: "Declined", WITHDRAWN: "Withdrawn" }[item.status] ?? item.status}</Pill>
       </div>
@@ -233,25 +268,38 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         </div>
       )}
       {item.status === "PENDING" && (
-        <div className="mt-auto flex gap-2">
+        <div className="mt-auto space-y-2">
           {direction === "received" ? (
-            <>
-              <Button variant="secondary" className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:DECLINED`} onClick={() => answer(item, "DECLINED")}>Decline</Button>
-              <Button className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:ACCEPTED`} onClick={() => answer(item, "ACCEPTED")}>Accept</Button>
-            </>
+            answerButtons(item)
           ) : (
             <Button variant="secondary" disabled={busy !== null} busy={busy === `${item.id}:WITHDRAWN`} onClick={() => answer(item, "WITHDRAWN")}>Withdraw</Button>
           )}
         </div>
       )}
+      {item.status === "DECLINED" && direction === "received" && (
+        <div className="mt-auto">
+          <Button variant="secondary" disabled={busy !== null} busy={busy === `${item.id}:PENDING`} onClick={() => answer(item, "PENDING")}>Reconsider</Button>
+        </div>
+      )}
     </li>
+    );
+  };
+
+  const answerButtons = (item: Introduction, after?: () => void) => (
+    <div className="space-y-2">
+      <p className="text-sm text-stone-600">Accepting shares phone and email both ways.</p>
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:DECLINED`} onClick={() => { after?.(); void answer(item, "DECLINED"); }}>Decline</Button>
+        <Button className="flex-1" disabled={busy !== null} busy={busy === `${item.id}:ACCEPTED`} onClick={() => { after?.(); void answer(item, "ACCEPTED"); }}>Accept</Button>
+      </div>
+    </div>
   );
 
   return (
     <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={go} userName={userName} context={bureau.businessName}>
       {!approved && (
         <p role="status" className="mb-5 rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900">
-          {bureau.approvalStatus === "REJECTED" ? "Your bureau wasn't approved, so the directory is closed to you. Contact support if you think this is a mistake." : "We're reviewing your bureau. You can add clients now. Members see them, and the directory opens, once you're approved."}
+          {bureau.approvalStatus === "REJECTED" ? "Your bureau wasn't approved, so the directory is closed to you. Contact support if you think this is a mistake." : "We're reviewing your bureau. You can add clients now. Members see them once you're approved."}
         </p>
       )}
       {sideError && tab !== "directory" && tab !== "bureau" && <div className="mb-5"><ErrorState message={sideError} onRetry={loadSide} /></div>}
@@ -294,7 +342,9 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
               </div>
             </div>
           )}
-          {!approved ? (
+          {bureau.approvalStatus === "REJECTED" ? (
+            <EmptyState title="The directory is closed">Your bureau wasn&apos;t approved, so members can&apos;t see your clients. Contact support if you think this is a mistake.</EmptyState>
+          ) : !approved ? (
             <EmptyState title="The directory opens after review" action={<Button onClick={() => go("clients")}>Add clients meanwhile</Button>}>Adding your registration number under Bureau helps us review you faster.</EmptyState>
           ) : state === "loading" && people.length === 0 ? (
             <div role="status" aria-label="Loading directory" className="card h-80 animate-pulse bg-stone-200/60" />
@@ -388,19 +438,20 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         <ProfileSheet
           c={open}
           bureauName={bureau.businessName}
-          onClose={() => setOpen(null)}
-          footer={
+          onClose={closeProfile}
+          footer={answering?.status === "PENDING" && received.some((r) => r.id === answering.id) ? answerButtons(answering, closeProfile) : (
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => { noteEditor(open); setOpen(null); }}><StickyNote className="h-4 w-4" aria-hidden="true" /> Follow-up</Button>
               {isMine(open) ? <Button onClick={() => { setEditing(open); setOpen(null); }}>Edit client</Button> : <Button onClick={() => startIntro(open)}>Introduce a client</Button>}
             </div>
-          }
+          )}
         />
       )}
       {editing && (
         <ClientEditor
           key={editing === "new" ? "new" : editing.id}
           client={editing === "new" ? null : editing}
+          bureau={bureau}
           onClose={() => { setEditing(null); void loadClients().catch(() => {}); }}
           onSaved={async (id, isNew) => {
             const list = await loadClients().catch(() => null);

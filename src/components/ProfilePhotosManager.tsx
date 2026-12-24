@@ -98,13 +98,13 @@ export function ProfilePhotosManager({
       const query = candidateId ? `?candidateId=${encodeURIComponent(candidateId)}` : "";
       const response = await fetch(`/api/profile/photos${query}`);
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not load your photos.");
+      if (!response.ok) throw new Error(data.error || "Could not load the photos.");
       loaded.current = true;
       setPhotos(data.photos ?? []);
       setMaxPhotos(data.maxPhotos ?? 6);
     } catch (loadError) {
       setError(
-        loadError instanceof Error ? loadError.message : "Could not load your photos."
+        loadError instanceof Error ? loadError.message : "Could not load the photos."
       );
     } finally {
       setIsLoading(false);
@@ -159,7 +159,7 @@ export function ProfilePhotosManager({
           onBlur?.(true);
         }
       }
-      setNotice(`${files.length === 1 ? "Photo" : "Photos"} added to your profile.`);
+      setNotice(`${files.length === 1 ? "Photo" : "Photos"} added to ${candidateId ? "the" : "your"} profile.`);
     } catch (uploadError) {
       await loadPhotos();
       setError(
@@ -197,7 +197,7 @@ export function ProfilePhotosManager({
       setError(
         orderError instanceof Error
           ? orderError.message
-          : "Connection issue. Could not update your photo order."
+          : "Connection issue. Could not update the photo order."
       );
     } finally {
       setPendingPhotoAction(null);
@@ -222,7 +222,7 @@ export function ProfilePhotosManager({
 
   async function deletePhoto(photo: ProfilePhoto) {
     if (pendingPhotoAction || isUploading) return;
-    if (!window.confirm("Delete this photo from your profile?")) return;
+    if (!window.confirm(`Delete this photo from ${candidateId ? "this" : "your"} profile?`)) return;
     setPendingPhotoAction(`delete:${photo.id}`);
     setError(null);
     setNotice(null);
@@ -324,7 +324,7 @@ export function ProfilePhotosManager({
       {isLoading ? (
         <p role="status" className="flex items-center justify-center gap-2 py-6 text-sm text-stone-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading your photos...
+          Loading {candidateId ? "the" : "your"} photos...
         </p>
       ) : photos.length === 0 ? (
         step ? <div className="grid grid-cols-2">{tile("Add a photo", true)}</div> :
@@ -405,7 +405,7 @@ export function ProfilePhotosManager({
       {isUploading && (
         <p role="status" className="flex items-center gap-2 text-xs text-stone-500">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Uploading your photos securely...
+          Uploading {candidateId ? "the" : "your"} photos securely...
         </p>
       )}
       {pendingPhotoAction?.startsWith("order:") && (

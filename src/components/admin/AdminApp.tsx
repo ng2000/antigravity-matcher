@@ -589,7 +589,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
         </>
       ) : (
         <>
-          <PageTitle title="Bureaus" action={<Filter label="Bureau status" value={view.bureausStatus} options={[{ value: "", label: "All bureaus" }, { value: "PENDING", label: "Waiting for review" }, { value: "APPROVED", label: "Approved" }, { value: "REJECTED", label: "Rejected" }]} onChange={(bureausStatus) => filter("bureaus", { bureausStatus })} />}>An approved bureau can see every member who allows introductions. Check who they are first.</PageTitle>
+          <PageTitle title="Bureaus" action={<Filter label="Bureau status" value={view.bureausStatus} options={[{ value: "", label: "All bureaus" }, { value: "PENDING", label: "Waiting for review" }, { value: "APPROVED", label: "Approved" }, { value: "REJECTED", label: "Rejected" }]} onChange={(bureausStatus) => filter("bureaus", { bureausStatus })} />}>An approved bureau can see every member who allows introductions. Check who they are first. Reject or Remove access closes the directory to that bureau and hides its clients from members.</PageTitle>
           {data.bureaus.length === 0 ? <EmptyState title="No bureaus here" /> : (
             <ul className={list}>
               {data.bureaus.map((b) => (

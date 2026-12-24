@@ -2,14 +2,15 @@ import { deletePhotos } from "@/lib/storage";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { gunaBetween } from "@/lib/horoscope-fill";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, logAudit } from "@/lib/auth";
+import { withBureauContact } from "@/lib/client-contact";
 import { calcAge, computeMatchScore } from "@/lib/matching";
 import { PROFILE_SELECT } from "@/lib/candidate-select";
 import { stateOfCity } from "@/lib/places";
 import { contactPersonFor, sanitizeCandidateForViewer } from "@/lib/privacy";
 import { withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
 import { activeInterest } from "@/lib/interest-rules";
-import { isBlockedPair, PUBLIC_PROFILE } from "@/lib/visibility";
+import { isBlockedPair, notBlockedWithBureau, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 
@@ -32,7 +33,9 @@ export async function GET(
   const isOwn = candidate.id === user.candidate?.id;
   const isManaged = Boolean(user.bureau && candidate.managedByBureauId === user.bureau.id);
   if (user.role !== "ADMIN" && !isOwn && !isManaged) {
-    const isPublic = (await prisma.candidateProfile.count({ where: { AND: [{ id: candidate.id }, PUBLIC_PROFILE] } })) > 0;
+    const isPublic = (await prisma.candidateProfile.count({
+      where: { AND: [{ id: candidate.id }, PUBLIC_PROFILE, ...(user.bureau ? [notBlockedWithBureau(user.bureau.id)] : [])] },
+    })) > 0;
     const bureauAllowed =
       user.role !== "BUREAU" || (user.bureau?.approvalStatus === "APPROVED" && candidate.visibleToBureaus);
     const blocked = user.candidate ? await isBlockedPair(user.candidate.id, candidate.id) : false;
@@ -72,7 +75,7 @@ export async function GET(
     }
   }
 
-  const { user: account, ...profile } = candidate;
+  const { user: account, ...profile } = withBureauContact(candidate);
   const safe = sanitizeCandidateForViewer(profile, {
     viewerRole: user.role,
     viewerCandidateId: user.candidate?.id,
@@ -97,7 +100,7 @@ export async function GET(
   return NextResponse.json({
     candidate: {
       ...safe,
-      managedByBureau: candidate.managedByBureau,
+      managedByBureau: profile.managedByBureau,
       contactPerson: contactPersonFor(candidate, account?.fullName, {
         matched: hasMutualMatch,
         privileged: isOwn || isManaged || user.role === "ADMIN",
@@ -150,5 +153,15 @@ export async function DELETE(
   }
 
   await prisma.candidateProfile.delete({ where: { id: candidate.id } });
+  if (candidate.userId === null) {
+    await logAudit({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: "CLIENT_PROFILE_DELETED",
+      entityType: "CandidateProfile",
+      entityId: candidate.id,
+      summary: `${user.bureau?.businessName ?? "Admin"} deleted client profile ${candidate.fullName} (${candidate.profileCode}).`,
+    });
+  }
   return NextResponse.json({ ok: true });
 }

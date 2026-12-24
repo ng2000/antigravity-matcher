@@ -367,7 +367,7 @@ const partTime = (part: DayPart, index: number, count: number) => {
   return `from about ${formatTime(part.start)} to about ${formatTime(part.end)}`;
 };
 
-type SaveReply = { profile: MyProfile; horoscope: HoroscopeResult };
+export type SaveReply = { profile: MyProfile; horoscope: HoroscopeResult };
 const patchProfile = (json: Record<string, unknown>) => request<SaveReply>("/api/profile", { method: "PATCH", json });
 
 const shareable = (h: HoroscopeResult, gotra: string | null | undefined) => Boolean(h.rashi || h.nakshatra || h.manglik || gotra);
@@ -567,6 +567,8 @@ type SaveProps = {
   lead?: React.ReactNode;
   /** Takes failures that belong to no field, so the screen can show them beside its bar. */
   onError?: (message: string) => void;
+  /** Where the answers are saved: the member's own profile unless said otherwise. */
+  save?: (json: Record<string, unknown>) => Promise<SaveReply>;
 };
 
 /** The whole of the birth question: asked, saved and answered with the result (spec 3.4 and 3.5). */
@@ -603,7 +605,7 @@ function FieldsBlock({ profile, value, onChange, stored, voice = "member", requi
   );
 }
 
-function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member", draft, onDraft, lead, onError }: SaveProps) {
+function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member", draft, onDraft, lead, onError, save = patchProfile }: SaveProps) {
   const [value, setValue] = useState(() => draft ?? birthValueOf(profile));
   const [stored, setStored] = useState(() => birthValueOf(profile));
   const [subject, setSubject] = useState(profile);
@@ -646,7 +648,7 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member",
     setBusy(true);
     setError({ message: "" });
     try {
-      const reply = await patchProfile(birthPayload(answer, subject));
+      const reply = await save(birthPayload(answer, subject));
       accept(reply);
       setBusy(false);
       setTried(false);
@@ -684,6 +686,7 @@ function SaveBlock({ profile, onSaved, onBar, onNext, onDirty, voice = "member",
           mode={voice}
           fresh={fresh}
           onSaved={accept}
+          save={save}
           onBar={onBar}
           onNext={onNext}
           onEdit={() => setStage("form")}

@@ -58,5 +58,7 @@ export function canTransition(
   if (actor === "sender") return to === "WITHDRAWN" && (from === "PENDING" || from === "ACCEPTED");
   if (to === "ACCEPTED") return from === "PENDING" || from === "DECLINED";
   if (to === "DECLINED") return from === "PENDING" || from === "ACCEPTED";
+  // Undo of a decline, by the person who declined.
+  if (to === "PENDING") return from === "DECLINED";
   return false;
 }

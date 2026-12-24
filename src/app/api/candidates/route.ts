@@ -3,10 +3,11 @@ import { fail, readJson } from "@/lib/api";
 import type { Prisma } from "@prisma/client";
 import { BIRTH_STATUSES } from "@/lib/birth";
 import { CARD_SELECT } from "@/lib/candidate-select";
+import { ownContact, withBureauContact } from "@/lib/client-contact";
 import { locationChanges, stateOfCity } from "@/lib/places";
 import { normalisePhone, PHONE_MESSAGE } from "@/lib/phone";
 import {
-  communityRule, LIVE_REQUIREMENTS, lostRequirement, savedCleanUps, unconfirmedDefaults, withoutUnconfirmedDefaults,
+  communityRule, LIVE_REQUIREMENTS, lostRequirement, missingForLive, savedCleanUps, unconfirmedDefaults, withoutUnconfirmedDefaults,
   type UnconfirmedKey,
 } from "@/lib/profile-tiers";
 import { z } from "zod";
@@ -19,8 +20,8 @@ import { AVATAR_TONES, citiesMatching, PREFER_NOT_TO_SAY } from "@/lib/constants
 import { refreshCompletionScore } from "@/lib/completion";
 import { rateLimit } from "@/lib/rate-limit";
 import { activeInterest } from "@/lib/interest-rules";
-import { ageProblem, dateSchema, newProfileCode, profileFields } from "@/lib/profile-rules";
-import { notBlockedWith, notBlockedWithBureau, PUBLIC_PROFILE } from "@/lib/visibility";
+import { ageProblem, dateSchema, newProfileCode, profileFields, storedBlanks } from "@/lib/profile-rules";
+import { notBlockedWith, notBlockedWithBureau, ownClient, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
 const PAGE_SIZE = 24;
@@ -275,7 +276,7 @@ export async function GET(req: Request) {
     const interest = activeInterest(
       interests.filter((i) => i.fromCandidateId === id || i.toCandidateId === id)
     );
-    const { user: account, ...row } = card;
+    const { user: account, ...row } = withBureauContact(card);
     const matched = interest?.status === "ACCEPTED";
     const safe = sanitizeCandidateForViewer(row, {
       viewerRole: user.role,
@@ -313,29 +314,32 @@ export async function GET(req: Request) {
   });
 }
 
+/**
+ * Only the types are checked here. Which answers a client needs is the tier list's to say
+ * (missingForLive), the same list a member goes live by. Everything else is stored blank.
+ */
 const createClientSchema = z.object({
-  fullName: z.string().min(2).max(100),
-  gender: z.enum(["Male", "Female"]),
+  fullName: z.string().trim().min(2, "Enter the full name.").max(100),
+  gender: z.enum(["Male", "Female"], { error: "Select bride or groom." }),
   dateOfBirth: dateSchema,
-  heightCm: z.number({ error: "Choose a height." }).int().min(120, "Choose a height.").max(220),
-  maritalStatus: z.string().trim().min(1, "Choose a marital status.").max(40),
-  religion: z.string().trim().min(1, "Choose a religion.").max(80),
-  /** Asked of some religions only: checked after parsing. */
+  heightCm: profileFields.heightCm.optional(),
+  maritalStatus: profileFields.maritalStatus.optional(),
+  religion: z.string().trim().max(80).default(""),
   community: z.string().trim().max(100).default(""),
-  motherTongue: z.string().trim().min(1, "Choose a mother tongue.").max(80),
+  motherTongue: z.string().trim().max(80).default(""),
   children: profileFields.children.optional(),
-  city: z.string().trim().min(1, "Enter a city.").max(100),
+  city: z.string().trim().max(100).default(""),
   cityId: profileFields.cityId.optional(),
   /** Asked in India only: the location rules below refuse an Indian town without one. */
   state: z.string().trim().max(100).default(""),
   country: z.string().trim().min(1).max(100).default("India"),
-  education: z.string().trim().min(1, "Choose an education level.").max(120),
+  education: z.string().trim().max(120).default(""),
   college: z.string().trim().max(160).nullable().optional(),
-  profession: z.string().trim().min(1, "Enter a profession.").max(120),
+  profession: z.string().trim().max(120).default(""),
   company: z.string().trim().max(160).nullable().optional(),
   annualIncomeLakhs: z.number().int().min(0).max(100000).default(0),
-  familyType: z.string().trim().min(1, "Choose a family type.").max(40),
-  familyValues: z.string().trim().min(1, "Choose family values.").max(40),
+  familyType: profileFields.familyType.optional(),
+  familyValues: profileFields.familyValues.optional(),
   fatherOccupation: z.string().trim().max(120).nullable().optional(),
   motherOccupation: z.string().trim().max(120).nullable().optional(),
   birthTimeStatus: profileFields.birthTimeStatus.optional(),
@@ -346,15 +350,15 @@ const createClientSchema = z.object({
   birthPlaceCountry: profileFields.birthPlaceCountry.optional(),
   gotra: z.string().trim().max(60).nullable().optional(),
   shareHoroscope: z.boolean().optional(),
-  siblingsCount: z.number().int().min(0).max(20),
-  diet: z.string().trim().min(1, "Choose a diet.").max(40),
-  drinking: z.enum(["No", "Occasionally", "Yes"], { error: "Choose a drinking habit." }),
-  smoking: z.enum(["No", "Occasionally", "Yes"], { error: "Choose a smoking habit." }),
-  about: z.string().trim().min(40, "Write at least 40 characters about your client.").max(1500),
+  siblingsCount: profileFields.siblingsCount.optional(),
+  diet: profileFields.diet.optional(),
+  drinking: profileFields.drinking.optional(),
+  smoking: profileFields.smoking.optional(),
+  about: z.string().trim().max(1500).default(""),
   hobbies: z.array(z.string().trim().min(1).max(50)).max(30).default([]),
   contactPhone: z.string().trim().max(24).nullable().optional(),
   contactEmail: z.string().trim().email("Enter a valid contact email.").max(254).nullable().optional(),
-  visibleToBureaus: z.boolean().default(true),
+  visibleToBureaus: z.boolean().default(false),
   blurPhotos: z.boolean().default(false),
   hideContactInfo: z.boolean().default(true),
 });
@@ -378,8 +382,8 @@ const updateManagedClientSchema = z.object({
   profession: z.string().max(120).optional(),
   company: z.string().max(160).nullable().optional(),
   annualIncomeLakhs: z.number().int().min(0).max(100000).optional(),
-  familyType: z.string().max(40).optional(),
-  familyValues: z.string().max(40).optional(),
+  familyType: profileFields.familyType.optional(),
+  familyValues: profileFields.familyValues.optional(),
   fatherOccupation: z.string().max(120).nullable().optional(),
   motherOccupation: z.string().max(120).nullable().optional(),
   birthTimeStatus: profileFields.birthTimeStatus.optional(),
@@ -390,10 +394,10 @@ const updateManagedClientSchema = z.object({
   birthPlaceCountry: profileFields.birthPlaceCountry.optional(),
   gotra: z.string().trim().max(60).nullable().optional(),
   shareHoroscope: z.boolean().optional(),
-  siblingsCount: z.number().int().min(0).max(20).optional(),
+  siblingsCount: profileFields.siblingsCount.optional(),
   diet: z.string().max(40).optional(),
-  drinking: z.enum(["No", "Occasionally", "Yes"]).optional(),
-  smoking: z.enum(["No", "Occasionally", "Yes"]).optional(),
+  drinking: profileFields.drinking.optional(),
+  smoking: profileFields.smoking.optional(),
   about: z.string().max(5000).optional(),
   hobbies: z.array(z.string().trim().min(1).max(50)).max(30).optional(),
   contactPhone: z.string().max(24).nullable().optional(),
@@ -401,6 +405,8 @@ const updateManagedClientSchema = z.object({
   visibleToBureaus: z.boolean().optional(),
   blurPhotos: z.boolean().optional(),
   hideContactInfo: z.boolean().optional(),
+  /** "Pause" on the client row. A restriction by Sutra is not the bureau's to lift. */
+  profileStatus: z.enum(["ACTIVE", "HIDDEN"]).optional(),
 }).refine((data) => Object.keys(data).length > 0, "Provide at least one profile field to update.");
 
 export async function POST(req: Request) {
@@ -418,13 +424,21 @@ export async function POST(req: Request) {
     );
   }
 
-  const limited = await rateLimit(`client:${user.bureau.id}`, 30, 24 * 3600);
-  if (limited) return limited;
-
-  const d = parsed.data;
-  const problem = ageProblem(d.dateOfBirth, d.gender);
+  const problem = ageProblem(parsed.data.dateOfBirth, parsed.data.gender);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-  if (communityRule(d.religion) === "required" && !d.community) return fail(400, "Choose a community.", undefined, { field: "community" });
+  const d = {
+    ...parsed.data,
+    heightCm: parsed.data.heightCm ?? 0,
+    maritalStatus: parsed.data.maritalStatus ?? "",
+    diet: parsed.data.diet ?? "",
+    familyType: parsed.data.familyType ?? "",
+    familyValues: parsed.data.familyValues ?? "",
+    siblingsCount: parsed.data.siblingsCount ?? -1,
+    drinking: parsed.data.drinking ?? "",
+    smoking: parsed.data.smoking ?? "",
+  };
+  const missing = missingForLive({ ...d, hobbies: undefined })[0];
+  if (missing) return fail(400, missing.message, undefined, { field: missing.key, step: missing.step });
   const location = locationChanges({ city: "", state: "", country: "India" }, { cityId: d.cityId, city: d.city, state: d.state, country: d.country });
   if (!location.ok) return fail(400, "Enter a state.", undefined, { field: location.field });
   Object.assign(d, location.data);
@@ -449,6 +463,8 @@ export async function POST(req: Request) {
     contactPhone: d.contactPhone ?? null,
   });
 
+  const limited = await rateLimit(`client-create:${user.id}`, 30, 86400);
+  if (limited) return limited;
   const birth = await horoscopeChanges(null, d);
   if (!birth.ok) return NextResponse.json({ error: birth.message, field: birth.field }, { status: 400 });
   const candidate = await prisma.candidateProfile.create({
@@ -492,12 +508,13 @@ export async function POST(req: Request) {
       visibleToBureaus: d.visibleToBureaus,
       blurPhotos: d.blurPhotos,
       hideContactInfo: d.hideContactInfo,
-      contactPhone: d.contactPhone || (normalisePhone(user.bureau.contactPhone) ?? user.bureau.contactPhone),
-      contactEmail: d.contactEmail || user.bureau.contactEmail,
+      // Only a number or email typed for this client is stored; otherwise the bureau's applies.
+      ...ownContact(d, user.bureau),
       // The "reviewed" badge is only ever given by an administrator.
       verificationStatus: "PENDING",
       profileStatus: "ACTIVE",
       onboardedAt: new Date(),
+      detailsConfirmedAt: new Date(),
       completionScore,
     },
   });
@@ -543,12 +560,19 @@ export async function PATCH(req: Request) {
   const problem = ageProblem(parsed.data.dateOfBirth ?? existing.dateOfBirth, parsed.data.gender ?? existing.gender);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
-  const { hobbies, birthPlaceId, birthPlaceCountry, cityId, ...profileData } = parsed.data;
+  if (parsed.data.profileStatus && existing.profileStatus === "SUSPENDED") {
+    return fail(403, "Sutra has restricted this profile. Contact support.");
+  }
+  const { hobbies, birthPlaceId, birthPlaceCountry, cityId, ...sent } = parsed.data;
+  const profileData = storedBlanks(sent);
   if (profileData.contactPhone) {
     const phone = normalisePhone(profileData.contactPhone);
     if (!phone) return fail(400, PHONE_MESSAGE, undefined, { field: "contactPhone" });
     profileData.contactPhone = phone;
   }
+  const own = ownContact(profileData, user.bureau);
+  if (profileData.contactPhone !== undefined) profileData.contactPhone = own.contactPhone;
+  if (profileData.contactEmail !== undefined) profileData.contactEmail = own.contactEmail;
   const location = locationChanges(existing, { cityId, city: profileData.city, state: profileData.state, country: profileData.country });
   if (!location.ok) return fail(400, location.field === "state" ? "Enter a state." : "Enter a city.", undefined, { field: location.field });
   Object.assign(profileData, location.data, savedCleanUps(existing, profileData));

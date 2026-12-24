@@ -4,6 +4,18 @@ export interface BureauCandidate extends Candidate {
   bureauNote: { pipelineStage: string; note: string } | null;
 }
 
+/** The other side of an introduction. The facts are there only for someone open to bureaus. */
+export interface OtherParty extends Party {
+  age?: number;
+  profession?: string;
+  education?: string;
+  religion?: string;
+  community?: string;
+  avatarTone?: string;
+  blurPhotos?: boolean;
+  photos?: Candidate["photos"];
+}
+
 export interface FollowUp {
   id: string;
   pipelineStage: string;
@@ -25,8 +37,8 @@ export interface Introduction {
   id: string;
   status: string;
   note: string | null;
-  fromCandidate: Party;
-  toCandidate: Party;
+  fromCandidate: OtherParty;
+  toCandidate: OtherParty;
   updatedAt: string;
 }
 
