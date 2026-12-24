@@ -42,9 +42,9 @@ export function Photo({
   const [loaded, setLoaded] = useState<string | null>(null);
   const initials = (missing: boolean) => (
     <span
-      role={missing ? "img" : undefined}
-      aria-label={missing ? `${name}, no photo` : undefined}
-      aria-hidden={missing ? undefined : true}
+      role={missing && alt !== "" ? "img" : undefined}
+      aria-label={missing && alt !== "" ? `${name}, no photo` : undefined}
+      aria-hidden={missing && alt !== "" ? undefined : true}
       className="absolute inset-0 flex items-center justify-center [container-type:size]"
       style={{ background: `linear-gradient(160deg, ${tone || "#7e1f57"}, #2a0a21 130%)` }}
     >
@@ -122,10 +122,10 @@ export function PhotoCarousel({
       )}
       {many && (
         <>
-          <button type="button" onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70">
+          <button type="button" onClick={() => step(-1)} aria-label="Previous photo" className="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70">
             <ChevronLeft className="h-5 w-5" />
           </button>
-          <button type="button" onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70">
+          <button type="button" onClick={() => step(1)} aria-label="Next photo" className="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70">
             <ChevronRight className="h-5 w-5" />
           </button>
           <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-medium text-white">

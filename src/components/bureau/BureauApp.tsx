@@ -11,7 +11,9 @@ import { AppShell, PageTitle, SignOutButton, ToastProvider } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { ProfileSheet, ReportSheet } from "../member/ProfileSheet";
 import { HEIGHTS } from "../member/ProfileFields";
-import { Button, EmptyState, ErrorState, Field, FormError, Segmented, SelectField, Sheet, TextField, useTab, useToast } from "../ui";
+import { Button, EmptyState, ErrorState, Field, FormError, Segmented, SelectField, Sheet, TextField, useTab, useToast, LoadingStatus } from "../ui";
+import { afterSheets, setBackGuard } from "../ui/sheet-stack";
+import { useRefusal } from "../useRefusal";
 import { BriefEditor, briefFor, briefStart, type Brief } from "./BriefEditor";
 import { ClientEditor } from "./ClientEditor";
 import type { BureauCandidate, BureauInfo, FollowUp, Introduction, OtherParty, Party } from "./types";
@@ -55,11 +57,11 @@ function PersonRow({ c, onOpen, children }: { c: BureauCandidate; onOpen: () => 
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
       <button type="button" onClick={onOpen} className="flex min-w-[240px] flex-1 items-center gap-4 text-left">
-        <span className="relative h-20 w-16 shrink-0 overflow-hidden rounded-xl"><Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && !c.contactUnlocked} /></span>
+        <span className="relative h-20 w-16 shrink-0 overflow-hidden rounded-xl"><Photo photo={c.photos?.[0]} name={c.fullName} tone={c.avatarTone} locked={c.blurPhotos && !c.contactUnlocked} alt="" /></span>
         <span className="min-w-0">
           <span className="flex items-center gap-1.5 text-[17px] font-semibold">
             <span className="truncate">{c.fullName}, {c.age}</span>
-            {c.verificationStatus === "VERIFIED" && <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" aria-label="Reviewed by Sutra" />}
+            {c.verificationStatus === "VERIFIED" && <><ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" /><span className="sr-only">Reviewed by Sutra</span></>}
           </span>
           {work && <span className="block text-[15px] text-stone-700">{work}</span>}
           <span className="block text-sm text-stone-500">{facts}</span>
@@ -83,6 +85,8 @@ function PersonRow({ c, onOpen, children }: { c: BureauCandidate; onOpen: () => 
 function Workspace({ initialBureau, userName, email }: { initialBureau: BureauInfo; userName: string; email: string }) {
   const toast = useToast();
   const [tab, go] = useTab(TABS, "directory");
+  /** Set by the business profile while something typed there is not saved. */
+  const leaveGuard = useRef<((leave: () => void) => void) | null>(null);
   const [bureau, setBureau] = useState(initialBureau);
   const approved = bureau.approvalStatus === "APPROVED";
 
@@ -378,13 +382,15 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   );
 
   return (
-    <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={go} userName={userName} context={bureau.businessName} email={email} headerAction={<SignOutButton email={email} />}>
+    <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={(key) => (tab === "bureau" && key !== "bureau" && leaveGuard.current ? leaveGuard.current(() => go(key)) : go(key))} userName={userName} context={bureau.businessName} email={email} headerAction={<SignOutButton email={email} />}>
       {!approved && (
         <p role="status" className="mb-5 rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900">
           {bureau.approvalStatus === "REJECTED" ? <>Your bureau wasn&apos;t approved, so the directory is closed to you. <a href="/contact" className="underline underline-offset-4">Contact Sutra</a> if you think this is a mistake.</> : "We're reviewing your bureau. You can add clients now. Members see them, and the directory opens, once you're approved."}
         </p>
       )}
       {sideError && tab !== "directory" && tab !== "bureau" && <div className="mb-5"><ErrorState message={sideError} onRetry={loadSide} /></div>}
+
+      <LoadingStatus text={tab === "directory" && state === "loading" && people.length === 0 ? "Loading directory" : tab === "clients" && !clients && !sideError ? "Loading clients" : ""} />
 
       {tab === "directory" && (
         <>
@@ -435,7 +441,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
           ) : !approved ? (
             <EmptyState title="The directory opens after review" action={<Button onClick={() => go("clients")}>Add clients meanwhile</Button>}>Adding your registration number under Bureau helps us review you faster.</EmptyState>
           ) : state === "loading" && people.length === 0 ? (
-            <div role="status" aria-label="Loading directory" className="card h-80 animate-pulse bg-stone-200/60" />
+            <div aria-hidden="true" className="card h-80 animate-pulse bg-stone-200/60" />
           ) : state === "error" ? (
             <ErrorState message={error} onRetry={() => loadDirectory()} />
           ) : people.length === 0 ? (
@@ -461,7 +467,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         <>
           <PageTitle title="Your clients" action={<Button onClick={() => setEditing("new")}><Plus className="h-4 w-4" aria-hidden="true" /> Add a client</Button>}>People you represent. You answer interests on their behalf.</PageTitle>
           {!clients ? (
-            !sideError && <div role="status" aria-label="Loading clients" className="card h-60 animate-pulse bg-stone-200/60" />
+            !sideError && <div aria-hidden="true" className="card h-60 animate-pulse bg-stone-200/60" />
           ) : clients.length === 0 ? (
             <EmptyState title="No clients yet" action={<Button onClick={() => setEditing("new")}>Add your first client</Button>}>Add their biodata once, then introduce them, print it, or let members find them.</EmptyState>
           ) : (
@@ -530,7 +536,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         </>
       )}
 
-      {tab === "bureau" && <BureauSettings bureau={bureau} email={email} onSaved={setBureau} />}
+      {tab === "bureau" && <BureauSettings bureau={bureau} email={email} onSaved={setBureau} guard={leaveGuard} />}
 
       {open && (
         <ProfileSheet
@@ -726,37 +732,74 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   );
 }
 
-function BureauSettings({ bureau, email, onSaved }: { bureau: BureauInfo; email: string; onSaved: (b: BureauInfo) => void }) {
+const settingsOf = (bureau: BureauInfo) => ({ businessName: bureau.businessName, licenseNumber: bureau.licenseNumber ?? "", city: bureau.city, state: bureau.state, description: bureau.description ?? "", contactPhone: bureau.contactPhone, contactEmail: bureau.contactEmail });
+
+function BureauSettings({ bureau, email, onSaved, guard }: { bureau: BureauInfo; email: string; onSaved: (b: BureauInfo) => void; guard: React.RefObject<((leave: () => void) => void) | null> }) {
   const toast = useToast();
-  const [form, setForm] = useState({ businessName: bureau.businessName, licenseNumber: bureau.licenseNumber ?? "", city: bureau.city, state: bureau.state, description: bureau.description ?? "", contactPhone: bureau.contactPhone, contactEmail: bureau.contactEmail });
+  const [form, setForm] = useState(() => settingsOf(bureau));
   const [busy, setBusy] = useState(false);
+  const { under, above, fail, clear } = useRefusal(["businessName", "licenseNumber", "city", "state", "contactPhone", "contactEmail"]);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+  const dirty = JSON.stringify(form) !== JSON.stringify(settingsOf(bureau));
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
+  /** Set once the reader has chosen to leave, so the Back listener lets the step through. */
+  const passing = useRef(false);
+  useEffect(() => {
+    guard.current = (leave) => (dirty ? setLeaving({ go: leave }) : leave());
+    return () => {
+      guard.current = null;
+    };
+  }, [guard, dirty]);
+  useEffect(() => {
+    if (!dirty) return;
+    const address = window.location.pathname + window.location.search;
+    const { sheets: _sheets, ...state } = (window.history.state ?? {}) as Record<string, unknown>;
+    return setBackGuard(() => {
+      if (passing.current || new URLSearchParams(window.location.search).get("tab") === "bureau") return false;
+      window.history.pushState(state, "", address);
+      setLeaving({ go: () => window.history.back() });
+      return true;
+    });
+  }, [dirty]);
   return (
     <div className="max-w-3xl">
       <PageTitle title="Your bureau">{{ APPROVED: "Approved by Sutra", PENDING: "Waiting for review", REJECTED: "Not approved" }[bureau.approvalStatus]}</PageTitle>
-      <form className="card grid gap-4 p-5 sm:grid-cols-2" onSubmit={async (e) => {
+      <form className="card grid gap-4 p-5 sm:grid-cols-2" onChange={clear} onSubmit={async (e) => {
         e.preventDefault();
+        const element = e.currentTarget;
         setBusy(true);
+        clear();
         try {
           const { profile } = await request<{ profile: BureauInfo }>("/api/bureau/profile", { method: "PATCH", json: { ...form, licenseNumber: form.licenseNumber || null, description: form.description || null } });
           onSaved({ ...bureau, ...profile });
+          setForm(settingsOf({ ...bureau, ...profile }));
           toast("Bureau details saved.");
         } catch (err) {
-          toast.error(messageOf(err));
+          fail(err, element);
         } finally {
           setBusy(false);
         }
       }}>
-        <TextField label="Bureau name" value={form.businessName} onChange={(businessName) => set({ businessName })} required minLength={2} maxLength={120} />
-        <TextField label="Registration number (optional)" value={form.licenseNumber} onChange={(licenseNumber) => set({ licenseNumber })} maxLength={100} />
-        <TextField label="City" value={form.city} onChange={(city) => set({ city })} required maxLength={100} />
-        <TextField label="State" value={form.state} onChange={(state) => set({ state })} required maxLength={100} />
-        <TextField label="Phone" type="tel" value={form.contactPhone} onChange={(contactPhone) => set({ contactPhone })} required minLength={6} maxLength={24} />
-        <TextField label="Contact email" type="email" value={form.contactEmail} onChange={(contactEmail) => set({ contactEmail })} required maxLength={254} />
+        <TextField label="Bureau name" error={under("businessName")} value={form.businessName} onChange={(businessName) => set({ businessName })} required minLength={2} maxLength={120} />
+        <TextField label="Registration number (optional)" error={under("licenseNumber")} value={form.licenseNumber} onChange={(licenseNumber) => set({ licenseNumber })} maxLength={100} />
+        <TextField label="City" error={under("city")} value={form.city} onChange={(city) => set({ city })} required maxLength={100} />
+        <TextField label="State" error={under("state")} value={form.state} onChange={(state) => set({ state })} required maxLength={100} />
+        <TextField label="Phone" type="tel" error={under("contactPhone")} value={form.contactPhone} onChange={(contactPhone) => set({ contactPhone })} required minLength={6} maxLength={24} />
+        <TextField label="Contact email" type="email" error={under("contactEmail")} value={form.contactEmail} onChange={(contactEmail) => set({ contactEmail })} required maxLength={254} />
         <Field label="About your bureau (optional)" className="sm:col-span-2">{(id) => <textarea id={id} rows={4} maxLength={2000} className="input" value={form.description} onChange={(e) => set({ description: e.target.value })} />}</Field>
+        <FormError message={above} className="sm:col-span-2" />
         <div><Button type="submit" busy={busy}>Save details</Button></div>
       </form>
       <div className="mt-4"><AccountSettings email={email} role="BUREAU" /></div>
+      {leaving && (
+        <Sheet title="Discard what you entered?" size="sm" onClose={() => setLeaving(null)}>
+          <div className="flex justify-end gap-2 p-5">
+            <Button variant="secondary" onClick={() => setLeaving(null)}>Keep editing</Button>
+            {/* The sheet closes first, so its history entry is gone before the tab changes. */}
+            <Button variant="danger" onClick={() => { const { go } = leaving; passing.current = true; guard.current = null; setLeaving(null); setForm(settingsOf(bureau)); afterSheets(go); }}>Discard</Button>
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

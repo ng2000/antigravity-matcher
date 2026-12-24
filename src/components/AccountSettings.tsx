@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { messageOf, request, RequestError } from "@/lib/client";
 import { SignOutSheet } from "./AppShell";
+import { paintThemeColor } from "@/lib/theme-color";
 import { Button, PasswordField, Segmented, Sheet, useToast, FormError, TextField, type SheetHandle } from "./ui";
 
 type Theme = "system" | "light" | "dark";
@@ -11,6 +12,7 @@ type Theme = "system" | "light" | "dark";
 function applyTheme(theme: Theme) {
   const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
+  paintThemeColor(theme);
 }
 
 export interface ChangedEmail {
@@ -92,6 +94,8 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** The box the server refused: its message goes under it. */
+  const [refused, setRefused] = useState("");
 
   useEffect(() => {
     try {
@@ -114,15 +118,18 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
     setCurrent("");
     setNext("");
     setError("");
+    setRefused("");
   }
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
     setError("");
+    setRefused("");
     try {
       await work();
     } catch (err) {
       setError(messageOf(err));
+      setRefused(err instanceof RequestError ? err.field ?? "" : "");
     } finally {
       setBusy(false);
     }
@@ -176,9 +183,9 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
               toast("Password changed. Other devices are signed out.");
             });
           }}>
-            <PasswordField label="Current password" autoComplete="current-password" required value={current} onChange={setCurrent} />
-            <PasswordField label="New password" autoComplete="new-password" required minLength={8} maxLength={72} hint="At least 8 characters." value={next} onChange={setNext} />
-            <FormError message={error} />
+            <PasswordField label="Current password" autoComplete="current-password" required value={current} error={refused === "currentPassword" ? error : undefined} onChange={(value) => { setRefused(""); setError(""); setCurrent(value); }} />
+            <PasswordField label="New password" autoComplete="new-password" required minLength={8} maxLength={72} hint="At least 8 characters." value={next} error={refused === "newPassword" ? error : undefined} onChange={(value) => { setRefused(""); setError(""); setNext(value); }} />
+            <FormError message={refused ? "" : error} />
             <Button type="submit" busy={busy} className="w-full">Change password</Button>
           </form>
         </Sheet>

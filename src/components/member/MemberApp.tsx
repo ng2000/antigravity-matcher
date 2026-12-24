@@ -71,8 +71,8 @@ function MatchMoment({ me, person, accepted, onMessage, onClose, onAddPhone }: {
           <svg viewBox="0 0 288 144" className="absolute inset-0 h-full w-full" aria-hidden="true">
             <path className="thread-draw" pathLength={1} d="M0 118C48 150 60 20 96 52s60 92 96 40 60-84 96-60" fill="none" stroke="#f2a31b" strokeWidth="3" strokeLinecap="round" />
           </svg>
-          <span className="absolute left-6 top-4 h-24 w-24 overflow-hidden rounded-full border-4 border-plum"><Photo photo={myPhotos?.[0]} name={me.fullName} tone={me.avatarTone} /></span>
-          <span className="absolute bottom-2 right-6 h-24 w-24 overflow-hidden rounded-full border-4 border-plum"><Photo photo={person.photos?.[0]} name={person.fullName} tone={person.avatarTone} /></span>
+          <span className="absolute left-6 top-4 h-24 w-24 overflow-hidden rounded-full border-4 border-plum"><Photo photo={myPhotos?.[0]} name={me.fullName} tone={me.avatarTone} alt="" /></span>
+          <span className="absolute bottom-2 right-6 h-24 w-24 overflow-hidden rounded-full border-4 border-plum"><Photo photo={person.photos?.[0]} name={person.fullName} tone={person.avatarTone} alt="" /></span>
         </div>
         <p className="mt-4 font-serif text-3xl">{accepted ? `${firstName(person.fullName)} accepted your interest` : "You both said yes"}</p>
         <p className="mx-auto mt-2 max-w-xs text-white/85">{canChat ? `You and ${firstName(person.fullName)} can now message each other and see each other's phone, email and date of birth. Either of you can end the match from the chat menu.` : `${person.fullName}'s contact details are now under Interests, in Accepted.`}</p>
@@ -84,7 +84,7 @@ function MatchMoment({ me, person, accepted, onMessage, onClose, onAddPhone }: {
         )}
         <div className="mt-6 flex flex-col gap-2">
           <button type="button" onClick={() => sheet.current?.close(canChat ? onMessage : undefined)} className="min-h-[46px] rounded-xl bg-marigold px-5 font-semibold text-plum-deep hover:bg-marigold-soft">{canChat ? `Message ${person.fullName.split(" ")[0]}` : "Done"}</button>
-          {canChat && <button type="button" onClick={() => sheet.current?.close()} className="min-h-[42px] rounded-xl font-medium text-white/85 hover:text-white">Keep browsing</button>}
+          {canChat && <button type="button" onClick={() => sheet.current?.close()} className="min-h-[44px] rounded-xl font-medium text-white/85 hover:text-white">Keep browsing</button>}
         </div>
       </div>
     </Sheet>

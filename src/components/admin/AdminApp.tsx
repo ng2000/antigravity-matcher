@@ -22,6 +22,7 @@ import { draftPayload, profileDraft, SECTION_KEYS, SECTIONS, SectionFields, sect
 import { Button, EmptyState, ErrorState, Field, SelectField, Sheet, SheetCancel, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
 import { DecideReport } from "./Decide";
 import { PasswordBox } from "./PasswordBox";
+import { useRefusal } from "../useRefusal";
 import { Requests, type ResetTarget } from "./Requests";
 
 interface Overview {
@@ -311,35 +312,36 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
   const toast = useToast();
   const [form, setForm] = useState(NEW_ACCOUNT);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { under, above, fail, clear } = useRefusal(["fullName", "email", "phone", "password", "managedByLabel", "accountName", "dateOfBirth"]);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
   return (
     <Sheet title="Create an account" onClose={onClose} dirty={JSON.stringify(form) !== JSON.stringify(NEW_ACCOUNT)} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="new-account" busy={busy}>Create account</Button></div>}>
-      <form id="new-account" className="grid gap-4 p-5 sm:grid-cols-2" onSubmit={async (e) => {
+      <form id="new-account" className="grid gap-4 p-5 sm:grid-cols-2" onChange={clear} onSubmit={async (e) => {
         e.preventDefault();
+        const element = e.currentTarget;
         setBusy(true);
-        setError("");
+        clear();
         try {
           await request("/api/admin/users", { method: "POST", json: Object.fromEntries(Object.entries(form).filter(([k, v]) => v && (k !== "accountName" || (form.role === "USER" && form.managedByLabel !== "Self")))) });
           toast("Account created. Share the password with them securely.");
           onCreated();
           onClose();
         } catch (err) {
-          setError(messageOf(err));
+          fail(err, element);
           setBusy(false);
         }
       }}>
         <SelectField label="Type" value={form.role} options={Object.entries(ROLES).map(([value, label]) => ({ value, label }))} onChange={(role) => set({ role })} />
-        <TextField label="Full name" value={form.fullName} onChange={(fullName) => set({ fullName })} required minLength={2} maxLength={100} autoComplete="off" />
-        <TextField label="Email" type="email" value={form.email} onChange={(email) => set({ email })} required autoComplete="off" />
-        <TextField label={form.role === "BUREAU" ? "Phone" : "Phone (optional)"} type="tel" value={form.phone} onChange={(phone) => set({ phone })} required={form.role === "BUREAU"} />
-        <PasswordBox label="First password" value={form.password} onChange={(password) => set({ password })} />
+        <TextField label="Full name" error={under("fullName")} value={form.fullName} onChange={(fullName) => set({ fullName })} required minLength={2} maxLength={100} autoComplete="off" />
+        <TextField label="Email" type="email" error={under("email")} value={form.email} onChange={(email) => set({ email })} required autoComplete="off" />
+        <TextField label={form.role === "BUREAU" ? "Phone" : "Phone (optional)"} type="tel" error={under("phone")} value={form.phone} onChange={(phone) => set({ phone })} required={form.role === "BUREAU"} />
+        <PasswordBox label="First password" error={under("password")} value={form.password} onChange={(password) => set({ password })} />
         {form.role === "USER" && (
           <>
-            <SelectField label="Who is this profile for?" placeholder="Choose" required value={form.managedByLabel} options={PROFILE_FOR} onChange={(managedByLabel) => set({ managedByLabel })} />
-            {form.managedByLabel && form.managedByLabel !== "Self" && <TextField label="Account holder's own name" required minLength={2} maxLength={100} autoComplete="off" value={form.accountName} onChange={(accountName) => set({ accountName })} />}
+            <SelectField label="Who is this profile for?" error={under("managedByLabel")} placeholder="Choose" required value={form.managedByLabel} options={PROFILE_FOR} onChange={(managedByLabel) => set({ managedByLabel })} />
+            {form.managedByLabel && form.managedByLabel !== "Self" && <TextField label="Account holder's own name" error={under("accountName")} required minLength={2} maxLength={100} autoComplete="off" value={form.accountName} onChange={(accountName) => set({ accountName })} />}
             <SelectField label="Profile is for a" placeholder="Choose" required value={form.gender} options={[{ value: "Female", label: "Bride" }, { value: "Male", label: "Groom" }]} onChange={(gender) => set({ gender })} />
-            <TextField label="Date of birth" type="date" required value={form.dateOfBirth} onChange={(dateOfBirth) => set({ dateOfBirth })} />
+            <TextField label="Date of birth" type="date" error={under("dateOfBirth")} required value={form.dateOfBirth} onChange={(dateOfBirth) => set({ dateOfBirth })} />
             <SelectField label="Religion" placeholder="Choose" required value={form.religion} options={RELIGIONS} onChange={(religion) => set({ religion })} />
             <SelectField label="Community" placeholder="Choose" required={communityRule(form.religion) === "required"} value={form.community} options={COMMUNITIES} onChange={(community) => set({ community })} />
           </>
@@ -356,7 +358,7 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
             <TextField label="State" required value={form.state} onChange={(state) => set({ state })} maxLength={100} />
           </>
         )}
-        <FormError message={error} className="sm:col-span-2" />
+        <FormError message={above} className="sm:col-span-2" />
       </form>
     </Sheet>
   );
@@ -367,14 +369,15 @@ function EditAccount({ account, isSelf, onClose, onSaved }: { account: Account; 
   const [form, setForm] = useState({ fullName: account.fullName, email: account.email, phone: account.phone ?? "", status: account.status });
   const [bureau, setBureau] = useState({ businessName: account.bureau?.businessName ?? "", licenseNumber: account.bureau?.licenseNumber ?? "", city: account.bureau?.city ?? "", state: account.bureau?.state ?? "", description: account.bureau?.description ?? "" });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { under, above, fail, clear } = useRefusal(["fullName", "email", "phone", "bureau.businessName", "bureau.licenseNumber", "bureau.city", "bureau.state"]);
   const [initial] = useState(() => JSON.stringify([form, bureau]));
   return (
     <Sheet title={`${ROLES[account.role]} account`} onClose={onClose} dirty={JSON.stringify([form, bureau]) !== initial} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-account" busy={busy}>Save account</Button></div>}>
-      <form id="edit-account" className="grid gap-4 p-5 sm:grid-cols-2" onSubmit={async (e) => {
+      <form id="edit-account" className="grid gap-4 p-5 sm:grid-cols-2" onChange={clear} onSubmit={async (e) => {
         e.preventDefault();
+        const element = e.currentTarget;
         setBusy(true);
-        setError("");
+        clear();
         try {
           // Name, email and phone also update the linked profile, so send only real changes.
           const changes: Record<string, unknown> = {};
@@ -390,24 +393,24 @@ function EditAccount({ account, isSelf, onClose, onSaved }: { account: Account; 
           }
           onClose();
         } catch (err) {
-          setError(messageOf(err));
+          fail(err, element);
           setBusy(false);
         }
       }}>
-        <TextField label="Full name" value={form.fullName} onChange={(fullName) => setForm({ ...form, fullName })} required minLength={2} maxLength={100} />
-        <TextField label="Email" type="email" value={form.email} onChange={(email) => setForm({ ...form, email })} required />
-        <TextField label="Phone" type="tel" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} maxLength={24} required={account.role === "BUREAU"} />
+        <TextField label="Full name" error={under("fullName")} value={form.fullName} onChange={(fullName) => setForm({ ...form, fullName })} required minLength={2} maxLength={100} />
+        <TextField label="Email" type="email" error={under("email")} value={form.email} onChange={(email) => setForm({ ...form, email })} required />
+        <TextField label="Phone" type="tel" error={under("phone")} value={form.phone} onChange={(phone) => setForm({ ...form, phone })} maxLength={24} required={account.role === "BUREAU"} />
         {!isSelf && <SelectField label="Access" value={form.status} options={[{ value: "ACTIVE", label: "Active" }, { value: account.status === "BANNED" ? "BANNED" : "SUSPENDED", label: "Blocked from signing in" }]} onChange={(status) => setForm({ ...form, status })} hint={form.status !== "ACTIVE" ? "They're signed out everywhere and can't sign in." : undefined} />}
         {account.bureau && (
           <>
-            <TextField label="Bureau name" value={bureau.businessName} onChange={(businessName) => setBureau({ ...bureau, businessName })} required minLength={2} maxLength={120} />
-            <TextField label="Registration number" value={bureau.licenseNumber} onChange={(licenseNumber) => setBureau({ ...bureau, licenseNumber })} maxLength={100} />
-            <TextField label="City" value={bureau.city} onChange={(city) => setBureau({ ...bureau, city })} required />
-            <TextField label="State" value={bureau.state} onChange={(state) => setBureau({ ...bureau, state })} required />
+            <TextField label="Bureau name" error={under("bureau.businessName")} value={bureau.businessName} onChange={(businessName) => setBureau({ ...bureau, businessName })} required minLength={2} maxLength={120} />
+            <TextField label="Registration number" error={under("bureau.licenseNumber")} value={bureau.licenseNumber} onChange={(licenseNumber) => setBureau({ ...bureau, licenseNumber })} maxLength={100} />
+            <TextField label="City" error={under("bureau.city")} value={bureau.city} onChange={(city) => setBureau({ ...bureau, city })} required />
+            <TextField label="State" error={under("bureau.state")} value={bureau.state} onChange={(state) => setBureau({ ...bureau, state })} required />
             <Field label="Description" className="sm:col-span-2">{(id) => <textarea id={id} rows={3} maxLength={2000} className="input" value={bureau.description} onChange={(e) => setBureau({ ...bureau, description: e.target.value })} />}</Field>
           </>
         )}
-        <FormError message={error} className="sm:col-span-2" />
+        <FormError message={above} className="sm:col-span-2" />
       </form>
     </Sheet>
   );
@@ -444,7 +447,7 @@ function ResetAccountPassword({ account, isSelf, onClose, onDone }: { account: R
           <>
             <p>Call this number: <a className="link" href={`tel:${phone}`}>{formatPhone(phone)}</a></p>
             <label className="flex min-h-[44px] items-center gap-3">
-              <input type="checkbox" className="h-5 w-5" checked={called} onChange={(e) => setCalled(e.target.checked)} />
+              <input type="checkbox" className="h-5 w-5 accent-primary" checked={called} onChange={(e) => setCalled(e.target.checked)} />
               <span>Confirmed by a call to the number on the profile</span>
             </label>
           </>
@@ -661,7 +664,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
             <ul className={list}>
               {data.candidates.map((c) => (
                 <li key={c.id} className={row}>
-                  <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full"><Photo photo={c.photos[0]} name={c.fullName} tone={c.avatarTone} /></span>
+                  <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full"><Photo photo={c.photos[0]} name={c.fullName} tone={c.avatarTone} alt="" /></span>
                   <div className="min-w-[200px] flex-1">
                     <p className="flex flex-wrap items-center gap-2 font-semibold">{c.fullName}, {c.age} <Status value={c.verificationStatus} /> {c.profileStatus !== "ACTIVE" && <Status value={c.profileStatus} />}</p>
                     <p className="text-[15px] text-stone-600">{[c.profileCode, c.gender === "Female" ? "Bride" : "Groom", c.city, c.religion, c.community].filter(Boolean).join(", ")}</p>

@@ -3,6 +3,7 @@ import { Anek_Latin, Rozha_One } from "next/font/google";
 import "./globals.css";
 import { PwaProvider } from "@/components/PwaManager";
 import { APP_NAME, APP_URL } from "@/lib/branding";
+import { THEME_COLOR } from "@/lib/theme-color";
 
 const sans = Anek_Latin({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 const display = Rozha_One({ subsets: ["latin"], weight: "400", variable: "--font-display", display: "swap" });
@@ -12,7 +13,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
-  themeColor: "#3d0f2f",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_COLOR.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLOR.dark },
+  ],
 };
 
 const description =

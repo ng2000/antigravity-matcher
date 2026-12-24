@@ -272,7 +272,7 @@ export function YouView({ view, onView, onPassesRestored, profile, email, onProf
       <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 items-center gap-4">
           <span className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full">
-            <Photo photo={profile.photos?.[0]} name={profile.fullName} tone={profile.avatarTone} />
+            <Photo photo={profile.photos?.[0]} name={profile.fullName} tone={profile.avatarTone} alt="" />
           </span>
           <div className="min-w-0">
             <h1 data-view-heading className="break-words font-serif text-3xl text-stone-900 sm:text-4xl">{profile.fullName}</h1>

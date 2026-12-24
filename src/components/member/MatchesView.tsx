@@ -9,7 +9,7 @@ import { activeLabel, formatHeightShort } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
 import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
-import { Button, EmptyState, ErrorState, SelectField, Sheet, Switch, useToast, type SheetHandle } from "../ui";
+import { Button, EmptyState, ErrorState, LoadingStatus, SelectField, Sheet, Switch, useToast, type SheetHandle } from "../ui";
 import { NextStepCard, type NextStep } from "./Checklist";
 import { AcceptSheet, CONTACT_HREF, InterestButton, ProfileSheet, type ProfileActions } from "./ProfileSheet";
 import { HEIGHTS } from "./ProfileFields";
@@ -370,7 +370,8 @@ export function MatchesView({
 
   function pass(c: Candidate) {
     setOpenId(null);
-    setDropped((set) => new Set(set).add(c.id));
+    // The viewers list keeps everyone it counts, as with a decline.
+    if (scope !== "viewers") setDropped((set) => new Set(set).add(c.id));
     enqueue(async () => {
       try {
         await request("/api/passes", { method: "POST", json: { candidateId: c.id } });
@@ -494,8 +495,11 @@ export function MatchesView({
   );
   const searchShown = searching || Boolean(query);
 
+  const deckWaiting = deck && undecided.length === 0 && (nextOffset !== null || state !== "ready" || sending.size > 0);
+
   return (
     <>
+      <LoadingStatus text={(state === "loading" && items.length === 0) || (state !== "error" && deckWaiting) ? "Loading profiles" : ""} />
       {scope !== "viewers" && (
         <>
           {phoneRow && <h1 data-view-heading className="sr-only sm:hidden">Matches</h1>}
@@ -558,19 +562,19 @@ export function MatchesView({
             <Button variant="secondary" onClick={() => setDraft({ ...filters, sort })}>
               <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Filters{active.length > 0 && ` (${active.length})`}
             </Button>
-            {phoneRow && toggle("flex sm:hidden", "h-10 w-10")}
+            {phoneRow && toggle("flex sm:hidden", "h-11 w-11")}
           </div>
           <div className={`flex-wrap items-center gap-2 ${phoneRow && active.length === 0 ? "hidden sm:flex" : "flex"}`}>
             {active.map(([key, value]) => (
-              <button key={key} type="button" onClick={() => setFilters({ ...filters, [key]: "" })} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-brand-100 px-3 text-sm font-medium text-brand-700">
-                {LABELS[key]?.(value) ?? value} <X className="h-3.5 w-3.5" aria-label="Remove filter" />
+              <button key={key} type="button" onClick={() => setFilters({ ...filters, [key]: "" })} className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1.5 rounded-full bg-brand-100 px-3 text-sm font-medium text-brand-700">
+                {LABELS[key]?.(value) ?? value} <X className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Remove filter</span>
               </button>
             ))}
             <p className={`text-sm text-stone-600 ${phoneRow ? "hidden sm:block" : ""}`} aria-live="polite">{countText}</p>
-            {toggle(`ml-auto ${phoneRow ? "hidden sm:flex" : "flex"}`, "h-8 w-9")}
+            {toggle(`ml-auto ${phoneRow ? "hidden sm:flex" : "flex"}`, "h-11 w-11")}
             <label className={`items-center gap-2 text-sm text-stone-600 ${phoneRow ? "hidden sm:flex" : "flex"}`}>
               Sort by
-              <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-lg border border-stone-300 bg-surface px-2 py-1.5 text-stone-900">
+              <select value={sort} onChange={(e) => setSort(e.target.value)} className="min-h-[44px] rounded-lg border border-stone-400 bg-surface px-2 py-1.5 text-base text-stone-900 sm:text-sm">
                 <option value="best">Best fit</option>
                 <option value="newest">Newest</option>
               </select>
@@ -582,7 +586,7 @@ export function MatchesView({
       {/* The margin takes back the page padding the deck's height already allows for, so it does not scroll. */}
       <div ref={results} className={deck ? "-mb-11 sm:mb-0" : undefined} style={{ "--deck-h": `calc(100dvh - ${top}px - 68px - env(safe-area-inset-bottom))` } as React.CSSProperties}>
       {state === "loading" && items.length === 0 ? (
-        <div role="status" aria-label="Loading profiles" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div aria-hidden="true" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => <div key={i} className="card aspect-[4/6] animate-pulse bg-stone-200/60" />)}
         </div>
       ) : state === "error" ? (
@@ -601,7 +605,7 @@ export function MatchesView({
         undecided.length > 0 ? (
           <SwipeDeck items={undecided} actions={actionsFor} onOpen={setOpenId} />
         ) : nextOffset !== null || state !== "ready" || sending.size > 0 ? (
-          <div role="status" aria-label="Loading profiles" className="card mx-auto aspect-[4/5] max-h-[58vh] w-full max-w-md animate-pulse bg-stone-200/60" />
+          <div aria-hidden="true" className="card mx-auto aspect-[4/5] max-h-[58vh] w-full max-w-md animate-pulse bg-stone-200/60" />
         ) : (
           <EmptyState title="You&rsquo;ve answered everyone here" action={<Button onClick={() => chooseView("list")}>See them as a list</Button>}>The list still shows people you&rsquo;ve sent an interest to, so you can follow up or withdraw.</EmptyState>
         )

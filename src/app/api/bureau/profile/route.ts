@@ -28,7 +28,7 @@ export async function PATCH(req: Request) {
   const parsed = profileSchema.safeParse(body, { error: plainError });
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid bureau profile details." },
+      { error: parsed.error.issues[0]?.message || "Invalid bureau profile details.", field: parsed.error.issues[0]?.path.join(".") },
       { status: 400 }
     );
   }
