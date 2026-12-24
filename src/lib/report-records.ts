@@ -37,13 +37,13 @@ interface OpenReport {
  * Activity log entries for an account about to be deleted: one for each of its profiles with open
  * reports (code, count and reasons), and one for each open report the account filed.
  */
-export function deletionRecords(about: OpenReport[], filed: OpenReport[], filer: string) {
+export function deletionRecords(about: OpenReport[], filed: OpenReport[], filer: string, remover = "its owner") {
   const byProfile = new Map<string, OpenReport[]>();
   for (const report of about) byProfile.set(report.reportedCandidate.id, [...(byProfile.get(report.reportedCandidate.id) ?? []), report]);
   const record = (id: string, summary: string) => ({ action: "REPORT_KEPT", entityType: "CandidateProfile", entityId: id, summary });
   return [
     ...[...byProfile].map(([id, reports]) =>
-      record(id, `Profile ${reports[0].reportedCandidate.profileCode} was deleted by its owner with ${reports.length} open report${reports.length === 1 ? "" : "s"} about it: ${reports.map((r) => r.reason).join("; ")}.`)),
+      record(id, `Profile ${reports[0].reportedCandidate.profileCode} was deleted by ${remover} with ${reports.length} open report${reports.length === 1 ? "" : "s"} about it: ${reports.map((r) => r.reason).join("; ")}.`)),
     ...filed.map((r) => {
       const chat = readEvidence(r.evidence).map((m) => `${m.from === "reporter" ? "Reporter" : "Reported"}: ${m.body.slice(0, 300)}`);
       return record(

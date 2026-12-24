@@ -45,6 +45,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       data: { passwordHash },
     }),
     prisma.session.deleteMany({ where: { userId: target.id } }),
+    prisma.pushSubscription.deleteMany({ where: { userId: target.id } }),
     // A reset link asked for earlier must not undo this.
     prisma.passwordResetToken.deleteMany({ where: { userId: target.id } }),
   ]);

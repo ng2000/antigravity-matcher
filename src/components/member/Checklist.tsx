@@ -124,9 +124,11 @@ export function nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck
 
 /** `line` is the swipe view's form: the title alone, on as little height as it can take. */
 export function NextStepCard({ step, line = false }: { step: NextStep; line?: boolean }) {
+  // Two worded buttons leave a phone too little width for the title, so they go under it.
+  const stacked = Boolean(step.closeLabel) && !line;
   return (
-    <aside data-next-step className={`card flex items-center gap-2 pl-4 ${line ? "py-1" : "py-2"} ${step.onClose ? "pr-1" : "pr-3"}`}>
-      <div className="min-w-0 flex-1">
+    <aside data-next-step className={`card flex items-center gap-2 pl-4 ${line ? "py-1" : "py-2"} ${step.onClose ? "pr-1" : "pr-3"} ${stacked ? "flex-wrap justify-end" : ""}`}>
+      <div className={`min-w-0 flex-1 ${stacked ? "basis-full sm:basis-0" : ""}`}>
         <p className="text-sm font-semibold">{step.title}</p>
         {!line && step.text && <p className="text-sm text-stone-600">{step.text}</p>}
       </div>

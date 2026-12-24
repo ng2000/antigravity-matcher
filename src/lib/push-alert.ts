@@ -24,3 +24,8 @@ export async function alertMember(fromId: string, toId: string, kind: PushKind):
     await notify(user.id, kind);
   } catch {}
 }
+
+/** A phone that has been signed out stops getting alerts. `keep` is the address of the one still in use. */
+export async function forgetPhones(userId: string, keep?: unknown): Promise<void> {
+  await prisma.pushSubscription.deleteMany({ where: { userId, ...(typeof keep === "string" ? { NOT: { endpoint: keep } } : {}) } });
+}

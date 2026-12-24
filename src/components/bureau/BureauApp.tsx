@@ -400,8 +400,8 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
           </PageTitle>
           {approved && (
             <div className="mb-5 space-y-3">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
+              <div className="flex flex-wrap gap-2">
+                <div className="relative min-w-[15rem] flex-1">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" aria-hidden="true" />
                   <input type="search" aria-label="Search the directory" className="input min-h-[44px] pl-10" placeholder="Name, profession, city or ID" value={query} onChange={(e) => setQuery(e.target.value)} />
                 </div>
@@ -755,6 +755,7 @@ function BureauSettings({ bureau, email, onSaved, guard }: { bureau: BureauInfo;
   }, [guard, dirty]);
   useEffect(() => {
     if (!dirty) return;
+    passing.current = false;
     const address = window.location.pathname + window.location.search;
     const { sheets: _sheets, ...state } = (window.history.state ?? {}) as Record<string, unknown>;
     return setBackGuard(() => {

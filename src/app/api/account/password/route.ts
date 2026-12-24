@@ -4,6 +4,7 @@ import { z } from "zod";
 import { fail, readJson } from "@/lib/api";
 import { destroyOtherSessions, getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { forgetPhones } from "@/lib/push-alert";
 import { rateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -16,7 +17,8 @@ const schema = z.object({
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return fail(401, "Unauthorized");
-  const parsed = schema.safeParse(await readJson(req));
+  const body = await readJson(req);
+  const parsed = schema.safeParse(body);
   if (!parsed.success) return fail(400, parsed.error.issues[0]?.message || "Check both passwords.", undefined, { field: parsed.error.issues[0]?.path.join(".") });
   const limited = await rateLimit(`password-check:${user.id}`, 5, 15 * 60);
   if (limited) return limited;
@@ -28,5 +30,6 @@ export async function POST(req: Request) {
     data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 10) },
   });
   await destroyOtherSessions(user.id);
+  await forgetPhones(user.id, body.endpoint);
   return NextResponse.json({ ok: true });
 }

@@ -3,8 +3,8 @@
 import { Bookmark, Heart, MessageCircle, Sparkles, UserRound } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { APP_NAME } from "@/lib/branding";
-import { messageOf, request } from "@/lib/client";
-import { turnPushOn } from "@/lib/push-client";
+import { messageOf, request, RequestError } from "@/lib/client";
+import { keepPush, turnPushOn } from "@/lib/push-client";
 import { checklist, type FirstRunStep } from "@/lib/profile-tiers";
 import { firstName, voice } from "@/lib/voice";
 import { AppShell, ToastProvider } from "../AppShell";
@@ -208,13 +208,17 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     }
   };
   const nudges = useNudges(profile.id);
+  // A phone that signs in again after its alerts were stopped is remembered again.
+  useEffect(() => {
+    void keepPush(profile.id);
+  }, [profile.id]);
   const photoCount = profile.photos?.length ?? 0;
   const turnOnAlerts = async () => {
     try {
       // Closed once the question is answered. Dismissing the browser's question leaves the card.
       if ((await turnPushOn(profile.id)) !== "default") nudges.close("push", PUSH_SNOOZE);
-    } catch {
-      toast.error("Couldn't turn on notifications. Check your connection and try again.");
+    } catch (err) {
+      toast.error(err instanceof RequestError ? err.message : "Couldn't turn on notifications. Check your connection and try again.");
     }
   };
   const next = nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck, onOpen: openOnYou, onTurnOn: turnOnAlerts });

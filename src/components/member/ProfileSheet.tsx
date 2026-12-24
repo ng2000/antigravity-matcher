@@ -73,7 +73,7 @@ export function ReportSheet({ person, onClose, onBlocked, canBlock = true, fromC
           {(id) => <textarea id={id} rows={3} maxLength={1000} className="input" value={details} onChange={(e) => setDetails(e.target.value)} />}
         </Field>
         {fromChat && (
-          <label className="flex items-center gap-3 text-[15px]">
+          <label className="flex min-h-[44px] items-center gap-3 text-[15px]">
             <input type="checkbox" checked={includeMessages} onChange={(e) => setIncludeMessages(e.target.checked)} className="h-4 w-4 shrink-0 accent-primary" /> Include the last 20 messages so our team can see what happened
           </label>
         )}

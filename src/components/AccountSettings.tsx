@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { messageOf, request, RequestError } from "@/lib/client";
-import { forgetPush, pushIsOn, pushSupported, turnPushOff, turnPushOn } from "@/lib/push-client";
+import { forgetPush, pushEndpoint, pushIsOn, pushSupported, turnPushOff, turnPushOn } from "@/lib/push-client";
 import { SignOutSheet } from "./AppShell";
 import { paintThemeColor } from "@/lib/theme-color";
 import { Button, PasswordField, Segmented, Sheet, Switch, useToast, FormError, TextField, type SheetHandle } from "./ui";
@@ -116,8 +116,9 @@ function NotificationRow({ memberId }: { memberId: string }) {
           await turnPushOff();
           setState("off");
         }
-      } catch {
-        toast.error(`Couldn't turn ${on ? "on" : "off"} notifications. Check your connection and try again.`);
+      } catch (err) {
+        // A reply from the server says why, such as the limit on phones.
+        toast.error(err instanceof RequestError ? err.message : `Couldn't turn ${on ? "on" : "off"} notifications. Check your connection and try again.`);
       }
       setBusy(false);
     }} />
@@ -194,7 +195,7 @@ export function AccountSettings({ email, role, memberId, onEmailChanged }: { ema
           <Button variant="secondary" onClick={() => open("password")}>Change password</Button>
           <Button variant="secondary" onClick={async () => {
             try {
-              await request("/api/account/sessions", { method: "DELETE" });
+              await request("/api/account/sessions", { method: "DELETE", json: { endpoint: await pushEndpoint() } });
               toast("Signed out on every other device.");
             } catch (err) {
               toast.error(messageOf(err));
@@ -221,7 +222,7 @@ export function AccountSettings({ email, role, memberId, onEmailChanged }: { ema
           <form className="space-y-4 p-5" onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              await request("/api/account/password", { method: "POST", json: { currentPassword: current, newPassword: next } });
+              await request("/api/account/password", { method: "POST", json: { currentPassword: current, newPassword: next, endpoint: await pushEndpoint() } });
               open(null);
               toast("Password changed. Other devices are signed out.");
             });

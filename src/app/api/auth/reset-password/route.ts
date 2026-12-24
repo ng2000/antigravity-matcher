@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     const { userId } = await tx.passwordResetToken.findUniqueOrThrow({ where: { tokenHash } });
     await tx.user.update({ where: { id: userId }, data: { passwordHash } });
     await tx.session.deleteMany({ where: { userId } });
+    await tx.pushSubscription.deleteMany({ where: { userId } });
     return true;
   });
   if (!done) return fail(400, "This reset link has expired or was already used.");

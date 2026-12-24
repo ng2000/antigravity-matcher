@@ -174,7 +174,7 @@ dialog::backdrop {
   }
 
   select.input {
-    @apply cursor-pointer;
+    @apply min-h-[44px] cursor-pointer;
   }
 
   .input[aria-invalid="true"] {

@@ -8,6 +8,7 @@ import { calcAge, computeMatchScore } from "@/lib/matching";
 import { PROFILE_SELECT } from "@/lib/candidate-select";
 import { stateOfCity } from "@/lib/places";
 import { contactPersonFor, sanitizeCandidateForViewer } from "@/lib/privacy";
+import { deletionRecords } from "@/lib/report-records";
 import { withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
 import { activeInterest } from "@/lib/interest-rules";
 import { isBlockedPair, notBlockedWithBureau, PUBLIC_PROFILE } from "@/lib/visibility";
@@ -162,9 +163,17 @@ export async function DELETE(
     }
   }
 
+  // Deleting takes the reports with it, so the open ones are written down first.
+  const open = await prisma.report.findMany({
+    where: { status: "OPEN", reportedCandidateId: candidate.id },
+    select: { reason: true, details: true, evidence: true, reportedCandidate: { select: { id: true, profileCode: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const records = deletionRecords(open, [], "", user.role === "ADMIN" ? "an administrator" : "its bureau");
   // Briefs and follow-up notes name a client by a plain id, so it is taken off them here. Left behind,
   // the next save of one would be refused with "Client not found."
   await prisma.$transaction([
+    prisma.auditLog.createMany({ data: records.map((record) => ({ ...record, actorUserId: user.id, actorRole: user.role })) }),
     prisma.partnerPreference.updateMany({ where: { forClientId: candidate.id }, data: { forClientId: null } }),
     prisma.bureauNote.updateMany({ where: { forClientId: candidate.id }, data: { forClientId: null } }),
     prisma.candidateProfile.delete({ where: { id: candidate.id } }),

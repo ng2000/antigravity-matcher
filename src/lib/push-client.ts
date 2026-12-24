@@ -21,6 +21,14 @@ export async function pushIsOn(memberId: string): Promise<boolean> {
   }
 }
 
+/** If this phone's switch is on, makes sure the server still has it. */
+export async function keepPush(memberId: string): Promise<void> {
+  try {
+    if (!(await pushIsOn(memberId))) return;
+    await request("/api/push/subscribe", { method: "POST", json: { endpoint: await pushEndpoint() } });
+  } catch {}
+}
+
 /** Call only from a tap: this is where the browser asks its permission question. */
 export async function turnPushOn(memberId: string): Promise<NotificationPermission> {
   const permission = await Notification.requestPermission();

@@ -639,7 +639,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
                     <p className="mt-1 text-sm text-stone-500">About {r.reportedCandidate.fullName} ({r.reportedCandidate.profileCode}), from {r.reporter.fullName}, {when(r.createdAt)}</p>
                     {r.evidence && (
                       <details className="mt-2 text-sm text-stone-700">
-                        <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Messages sent with the report: {readEvidence(r.evidence).length}</summary>
+                        <summary className="link flex min-h-[44px] cursor-pointer items-center">Messages sent with the report: {readEvidence(r.evidence).length}</summary>
                         <ul className="space-y-1">{readEvidence(r.evidence).map((m, i) => <li key={i} className="whitespace-pre-wrap break-words"><strong>{m.from === "reporter" ? r.reporter.fullName : r.reportedCandidate.fullName}</strong>, {when(m.at)}: {m.body}</li>)}</ul>
                       </details>
                     )}
