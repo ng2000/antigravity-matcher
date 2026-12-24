@@ -386,7 +386,7 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
       </main>
 
       {sheet === "saved" && (
-        <Sheet title="Your answers are saved" size="sm" history onClose={() => setSheet((s) => (s === "saved" ? null : s))}>
+        <Sheet title="Your answers are saved" size="sm" onClose={() => setSheet((s) => (s === "saved" ? null : s))}>
           <div className="space-y-4 p-5">
             <p className="text-stone-700">
               Sign in any time with <span className="break-all font-medium">{email}</span> to finish. The profile stays hidden until then.{" "}
@@ -403,7 +403,7 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
       {over === "email" && <ChangeEmailSheet onClose={() => setOver(null)} onChanged={emailChanged} />}
       {over === "delete" && <DeleteAccountSheet onClose={() => setOver(null)} />}
       {sheet === "live" && (
-        <Sheet ref={liveSheet} title="One last choice" size="sm" history onClose={() => setSheet((s) => (s === "live" ? null : s))}>
+        <Sheet ref={liveSheet} title="One last choice" size="sm" onClose={() => setSheet((s) => (s === "live" ? null : s))}>
           <div className="space-y-4 p-5">
             <p className="font-medium">Can approved marriage bureaus see this profile?</p>
             <p className="text-sm text-stone-600">Approved bureaus see the profile and photos, not the phone or email. You decide on each introduction.</p>
@@ -414,8 +414,8 @@ export function Onboarding({ profile: initialProfile, email, onEmail, firstStep,
           </div>
         </Sheet>
       )}
-      {sheet === "basics" && <EditSheet section="basics" fields={IDENTITY_FIELDS} profile={profile} history onSaved={basicsSaved} onClose={() => setSheet((s) => (s === "basics" ? null : s))} />}
-      {(sheet === "about" || sheet === "draft") && <EditSheet section="about" startDraft={sheet === "draft"} profile={profile} history onSaved={accept} onClose={() => setSheet((s) => (s === "about" || s === "draft" ? null : s))} />}
+      {sheet === "basics" && <EditSheet section="basics" fields={IDENTITY_FIELDS} profile={profile} onSaved={basicsSaved} onClose={() => setSheet((s) => (s === "basics" ? null : s))} />}
+      {(sheet === "about" || sheet === "draft") && <EditSheet section="about" startDraft={sheet === "draft"} profile={profile} onSaved={accept} onClose={() => setSheet((s) => (s === "about" || s === "draft" ? null : s))} />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Anek_Latin, Rozha_One } from "next/font/google";
 import "./globals.css";
-import { PwaManager } from "@/components/PwaManager";
+import { PwaProvider } from "@/components/PwaManager";
 import { APP_NAME, APP_URL } from "@/lib/branding";
 
 const sans = Anek_Latin({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
@@ -44,8 +44,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
-        {children}
-        <PwaManager />
+        <PwaProvider>{children}</PwaProvider>
       </body>
     </html>
   );

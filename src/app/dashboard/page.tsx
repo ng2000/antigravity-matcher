@@ -11,7 +11,10 @@ import { FIRST_RUN_STEPS, firstRunStep, missingForLive } from "@/lib/profile-tie
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your matches" };
 
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ step?: string | string[] }> }) {
+type Address = Record<"step" | "tab" | "chat" | "view", string | string[] | undefined>;
+const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : null);
+
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<Partial<Address>> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.role !== "USER") redirect(dashboardPathForRole(user.role));
@@ -42,7 +45,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     Object.assign(candidate, corrected);
   }
   // First run opens the step in the address, unless it is ahead of the first answer still missing.
-  const asked = (await searchParams).step;
+  const address = await searchParams;
+  const asked = address.step;
   const gap = missingForLive(candidate)[0]?.step;
   const allowed = FIRST_RUN_STEPS.indexOf(gap ?? "check");
   const at = FIRST_RUN_STEPS.findIndex((step) => step === asked);
@@ -55,6 +59,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       initialPreference={preference}
       firstStep={firstStep}
       resumed={asked === undefined}
+      initialTab={one(address.tab)}
+      initialChat={one(address.chat)}
+      initialView={one(address.view)}
     />
   );
 }

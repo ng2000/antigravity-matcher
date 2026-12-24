@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { APP_NAME, SUPPORT_EMAIL } from "@/lib/branding";
 import { Logo } from "../ui/Logo";
+import { BackLink } from "./BackLink";
 
 export function SiteFooter() {
   return (
@@ -26,7 +27,8 @@ export function DocumentPage({ title, updated, children }: { title: string; upda
       <header className="mx-auto max-w-3xl px-5 pt-[max(1.5rem,env(safe-area-inset-top))]">
         <Link href="/" aria-label={`${APP_NAME} home`}><Logo /></Link>
       </header>
-      <main className="mx-auto max-w-3xl px-5 pb-16 pt-10">
+      <main className="mx-auto max-w-3xl px-5 pb-16 pt-4">
+        <BackLink />
         <h1 className="font-serif text-4xl sm:text-5xl">{title}</h1>
         <p className="mt-2 text-stone-500">Last updated {updated}</p>
         <div className="mt-8 space-y-4 text-[17px] leading-relaxed text-stone-700 [&_h2]:pt-5 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-stone-900 [&_li]:ml-5 [&_li]:list-disc [&_ul]:space-y-2">

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Check, CircleAlert, Loader2, X } from "lucide-react";
-import { addDialog, afterSheets, countHistorySheet, popSheetEntry, sheetEntries, sheetOnTop, subscribeDialogs, topDialog } from "./sheet-stack";
+import { addDialog, afterSheets, countHistorySheet, dropSheetEntry, goBackThen, popSheetEntry, sheetEntries, sheetOnTop, subscribeDialogs, topDialog } from "./sheet-stack";
 
 export { sheetOnTop };
 export * from "./forms";
@@ -55,8 +55,17 @@ export function SheetCancel({ children }: { children: React.ReactNode }) {
   return <Button variant="secondary" onClick={() => sheet?.requestClose()}>{children}</Button>;
 }
 
+/** The heading of the view on screen. A view kept mounted but hidden is passed over. */
+function viewHeading(): HTMLElement | null {
+  for (const selector of ["[data-view-heading]", "main h1"]) {
+    const found = Array.from(document.querySelectorAll<HTMLElement>(selector)).find((el) => el.getClientRects().length > 0);
+    if (found) return found;
+  }
+  return null;
+}
+
 function focusPageHeading() {
-  const heading = document.querySelector<HTMLElement>("main h1") ?? document.querySelector<HTMLElement>("h1");
+  const heading = viewHeading() ?? document.querySelector<HTMLElement>("h1");
   if (!heading) return;
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
@@ -72,7 +81,7 @@ export function Sheet({
   hideHeader = false,
   full = false,
   dirty = false,
-  history = false,
+  history = true,
   onClosed,
   ref,
 }: {
@@ -86,7 +95,7 @@ export function Sheet({
   full?: boolean;
   /** Something typed here is not saved yet: ask before closing. */
   dirty?: boolean;
-  /** Adds a history entry while open, so the phone's Back button closes the sheet. */
+  /** A history entry while open, so the phone's Back button closes the sheet. Off only for a confirm over a sheet. */
   history?: boolean;
   /** Runs after the sheet has closed and its history entry is gone: put follow-on navigation here. */
   onClosed?: () => void;
@@ -94,7 +103,8 @@ export function Sheet({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const entryId = useId();
+  // Unlike useId, never repeated by a later sheet at the same place, so a left-over entry stays dead.
+  const [entryId] = useState(() => `sheet-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
   const pressedBackdrop = useRef(false);
   const mounted = useRef(false);
   const closing = useRef(false);
@@ -148,8 +158,7 @@ export function Sheet({
       countHistorySheet(-1);
       // Closed by its parent without close(): take the entry away, unless it is mounting again.
       setTimeout(() => {
-        const entries = sheetEntries();
-        if (!mounted.current && entries[entries.length - 1] === entryId) popSheetEntry();
+        if (!mounted.current) dropSheetEntry(entryId);
       });
     };
   }, [history, entryId]);
@@ -227,7 +236,7 @@ export function Sheet({
         </div>
       </SheetContext.Provider>
       {asking && (
-        <Sheet title="Discard what you entered?" size="sm" onClose={() => setAsking(false)}>
+        <Sheet title="Discard what you entered?" size="sm" history={false} onClose={() => setAsking(false)}>
           <div className="flex justify-end gap-2 p-5">
             <Button variant="secondary" onClick={() => setAsking(false)}>Keep editing</Button>
             <Button variant="danger" onClick={() => { setAsking(false); close(); }}>Discard</Button>
@@ -239,7 +248,7 @@ export function Sheet({
 }
 
 type ToastAction = { label: string; run: () => void };
-type Show = ((message: string, action?: ToastAction) => void) & { error: (message: string) => void };
+type Show = ((message: string, action?: ToastAction) => void) & { error: (message: string, action?: ToastAction) => void };
 const ToastContext = createContext<Show>(Object.assign(() => {}, { error: () => {} }));
 export const useToast = () => useContext(ToastContext);
 
@@ -265,7 +274,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       // Errors stay until the member closes them.
       run(next.error ? 0 : next.action ? 10000 : 4500);
     };
-    return Object.assign((text: string, action?: ToastAction) => put({ text, action }), { error: (text: string) => put({ text, error: true }) });
+    return Object.assign((text: string, action?: ToastAction) => put({ text, action }), { error: (text: string, action?: ToastAction) => put({ text, action, error: true }) });
   });
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -587,32 +596,97 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry: () 
   );
 }
 
-/** Tab state kept in the URL so refresh, sharing and the Android back button all work. */
-export function useTab<T extends string>(keys: readonly T[], initial: T): [T, (next: T) => void] {
-  const [tab, setTab] = useState<T>(initial);
-  useEffect(() => {
-    const read = () => {
-      const value = new URLSearchParams(window.location.search).get("tab") as T | null;
-      setTab(value && keys.includes(value) ? value : initial);
-    };
-    read();
-    window.addEventListener("popstate", read);
-    return () => window.removeEventListener("popstate", read);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const go = useCallback(
-    (next: T) => {
+/* ---------------------------------------------------------------- views kept in the address */
+
+/**
+ * What an entry knows about the ones under it. `up`: Matches (the home tab) is beneath this tab.
+ * `sub`: entries above the tab's own (an open chat, a sub-view). `direct`: a view of one tab
+ * opened straight over another in a single step, so Back returns to that other tab.
+ */
+type Place = { up?: number; sub?: number; urlKey?: string; direct?: boolean };
+const place = (): Place => {
+  const { up, sub, urlKey, direct } = (window.history.state ?? {}) as Place;
+  return { up, sub, urlKey, direct };
+};
+
+const addressListeners = new Set<() => void>();
+const moved = () => addressListeners.forEach((listener) => listener());
+function subscribeAddress(listener: () => void) {
+  addressListeners.add(listener);
+  window.addEventListener("popstate", listener);
+  return () => {
+    addressListeners.delete(listener);
+    window.removeEventListener("popstate", listener);
+  };
+}
+const inAddress = (key: string) => new URLSearchParams(window.location.search).get(key);
+const useAddress = (key: string, initial: string | null) => useSyncExternalStore(subscribeAddress, () => inAddress(key), () => initial);
+const here = () => window.location.pathname + window.location.search;
+
+/**
+ * Tab state kept in the URL so refresh, sharing and the Android back button all work.
+ * Opening a tab from the home tab adds one history entry and moving between other tabs replaces
+ * it, so Back returns home and then leaves. `screens` are not tabs: opening one always adds an
+ * entry. `open` shows one view of a tab (an open chat) in a single step from wherever this is.
+ * `keepScroll` leaves the scroll position to the caller.
+ */
+export function useTab<T extends string>(
+  keys: readonly T[],
+  home: T,
+  options: { initialTab?: T; screens?: readonly T[]; keepScroll?: boolean } = {}
+): [T, (next: T) => void, (next: T, key: string, value: string) => void] {
+  const [settings] = useState(() => ({ keys, home, screens: options.screens ?? [], keepScroll: Boolean(options.keepScroll) }));
+  const asked = useAddress("tab", options.initialTab && options.initialTab !== home ? options.initialTab : null);
+  const tab = asked && (keys as readonly string[]).includes(asked) ? (asked as T) : home;
+  const move = useCallback(
+    (next: T, view?: [string, string]) => {
+      const { keys: all, home: first, screens, keepScroll } = settings;
+      const change = () => {
+        const current = inAddress("tab") as T | null;
+        const now = current && all.includes(current) ? current : first;
+        const at = place();
+        const sub = at.sub ?? 0;
+        const params = new URLSearchParams();
+        if (next !== first) params.set("tab", next);
+        if (view) params.set(view[0], view[1]);
+        const query = params.toString();
+        const url = window.location.pathname + (query ? `?${query}` : "");
+        const push = (state: Place) => window.history.pushState(state, "", url);
+        const replace = (state: Place) => window.history.replaceState(state, "", url);
+
+        if (view) {
+          if (url === here()) return;
+          if (now === first) push({ up: 1, urlKey: view[0], direct: now !== next });
+          else push({ up: at.up, sub: sub + 1, urlKey: view[0], direct: now !== next });
+        } else if (next === now) {
+          if (screens.includes(next)) return;
+          // Back to the tab's own entry, out of its chat or sub-view.
+          if (sub > 0 && !at.direct) return goBackThen(sub, change);
+          if (url !== here()) replace({ up: at.up, sub: at.sub, direct: at.direct });
+        } else if (sub > 0) {
+          // Down to the entry of the tab underneath first, then on from there.
+          return goBackThen(sub, change);
+        } else if (screens.includes(next)) {
+          push(now === first ? { up: 1 } : { up: at.up, sub: 1 });
+        } else if (next === first) {
+          if (at.up) return goBackThen(at.up);
+          replace({});
+        } else if (now === first) {
+          push({ up: 1 });
+        } else {
+          replace({ up: at.up });
+        }
+        moved();
+        if (!keepScroll) window.scrollTo(0, 0);
+      };
       // Waits while a sheet's history entry is on top (see Sheet).
-      afterSheets(() => {
-        setTab(next);
-        const url = next === initial ? window.location.pathname : `${window.location.pathname}?tab=${next}`;
-        if (url !== window.location.pathname + window.location.search) window.history.pushState(null, "", url);
-        window.scrollTo(0, 0);
-      });
+      afterSheets(change);
     },
-    [initial]
+    [settings]
   );
-  return [tab, go];
+  const go = useCallback((next: T) => move(next), [move]);
+  const open = useCallback((next: T, key: string, value: string) => move(next, [key, value]), [move]);
+  return [tab, go, open];
 }
 
 /** The current address with one key set or removed. */
@@ -638,38 +712,67 @@ function useAddressKey(key: string, initial: string | null) {
   return [value, setValue] as const;
 }
 
-/** One more address key with history, beside useTab: an open chat, a sub-view. */
+/**
+ * One more address key with history, beside useTab: an open chat, a sub-view. Setting it adds an
+ * entry, changing it replaces that entry, and clearing it is a step back.
+ */
 export function useUrlState(key: string, initial: string | null = null): [string | null, (next: string | null) => void] {
-  const [value, setValue] = useAddressKey(key, initial);
+  const value = useAddress(key, initial);
   const set = useCallback(
     (next: string | null) => {
       afterSheets(() => {
-        const ours = (window.history.state as { urlKey?: string } | null)?.urlKey === key;
-        if (next === null && ours) {
-          window.history.back();
-          return;
-        }
-        setValue(next);
+        if (inAddress(key) === next) return;
+        const at = place();
+        // Opened straight from another tab, clearing stays on this tab: a step back would leave it.
+        if (next === null && at.urlKey === key && !at.direct) return goBackThen(1);
         const url = addressWith(key, next);
-        if (url === window.location.pathname + window.location.search) return;
-        if (next === null) window.history.replaceState(null, "", url);
-        else window.history.pushState({ urlKey: key }, "", url);
+        if (next === null) window.history.replaceState({ up: at.up, sub: at.sub, direct: at.direct }, "", url);
+        else if (at.urlKey === key) window.history.replaceState(at, "", url);
+        else window.history.pushState({ up: at.up, sub: (at.sub ?? 0) + 1, urlKey: key }, "", url);
+        moved();
       });
     },
-    [key, setValue]
+    [key]
   );
   return [value, set];
 }
 
-/** On every view change: set the page title and move focus to the view's heading. */
-export function useViewFocus(key: string, title: string) {
+/**
+ * On every view change: set the page title and move focus to the view's heading, waiting for it
+ * when the view is still loading. `skipFirst` leaves focus alone on the first view of a visit.
+ */
+export function useViewFocus(key: string, title: string, { skipFirst = false }: { skipFirst?: boolean } = {}) {
+  const first = useRef(key);
+  const changed = useRef(false);
   useEffect(() => {
     document.title = title;
-    const heading = document.querySelector<HTMLElement>("[data-view-heading]") ?? document.querySelector<HTMLElement>("main h1");
-    if (!heading) return;
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
-  }, [key, title]);
+    if (key !== first.current) changed.current = true;
+    if (skipFirst && !changed.current) return;
+    const focus = () => {
+      // An open sheet keeps its own focus.
+      const heading = topDialog() ? null : viewHeading();
+      if (!heading) return false;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      return true;
+    };
+    if (focus()) return;
+    const stop = () => {
+      observer.disconnect();
+      window.removeEventListener("pointerdown", stop);
+      window.removeEventListener("keydown", stop);
+      clearTimeout(timer);
+    };
+    const observer = new MutationObserver(() => {
+      if (focus()) stop();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    // Someone who has started using the page keeps their place.
+    window.addEventListener("pointerdown", stop);
+    window.addEventListener("keydown", stop);
+    const timer = setTimeout(stop, 8000);
+    return stop;
+  }, [key, title, skipFirst]);
 }
 
 /**

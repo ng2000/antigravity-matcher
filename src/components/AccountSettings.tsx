@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { messageOf, request, RequestError } from "@/lib/client";
+import { SignOutSheet } from "./AppShell";
 import { Button, PasswordField, Segmented, Sheet, useToast, FormError, TextField } from "./ui";
 
 type Theme = "system" | "light" | "dark";
@@ -24,7 +25,7 @@ export function ChangeEmailSheet({ onClose, onChanged }: { onClose: () => void; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   return (
-    <Sheet title="Change email" size="sm" history onClose={onClose}>
+    <Sheet title="Change email" size="sm" onClose={onClose}>
       <form className="space-y-4 p-5" noValidate onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -52,7 +53,7 @@ export function DeleteAccountSheet({ role = "USER", onClose }: { role?: "USER" |
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Sheet title="Delete your account?" size="sm" history onClose={onClose}>
+    <Sheet title="Delete your account?" size="sm" onClose={onClose}>
       <form className="space-y-4 p-5" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -84,6 +85,7 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
   const [changingEmail, setChangingEmail] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   const [dialog, setDialog] = useState<"password" | "delete" | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
@@ -129,7 +131,7 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
       <section className="card space-y-5 p-5">
         <div>
           <h2 className="text-lg font-semibold">Account</h2>
-          <p className="text-sm text-stone-600">Signed in as {signedInAs}</p>
+          <p className="break-words text-sm text-stone-600">Signed in as {signedInAs}</p>
         </div>
         <div className="max-w-sm">
           <p className="label">Appearance</p>
@@ -146,6 +148,7 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
               toast.error(messageOf(err));
             }
           }}>Sign out other devices</Button>
+          <Button variant="secondary" onClick={() => setSigningOut(true)}>Sign out</Button>
           {role !== "ADMIN" && <Button variant="quiet" className="text-rose-700" onClick={() => open("delete")}>Delete account</Button>}
         </div>
       </section>
@@ -179,6 +182,7 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
         </Sheet>
       )}
       {dialog === "delete" && <DeleteAccountSheet role={role} onClose={() => open(null)} />}
+      {signingOut && <SignOutSheet email={signedInAs} onClose={() => setSigningOut(false)} />}
     </>
   );
 }

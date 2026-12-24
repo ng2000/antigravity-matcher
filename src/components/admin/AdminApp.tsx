@@ -8,7 +8,7 @@ import { formatPhone } from "@/lib/phone";
 import { communityRule } from "@/lib/profile-tiers";
 import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
-import { AppShell, PageTitle, ToastProvider } from "../AppShell";
+import { AppShell, PageTitle, ToastProvider, SignOutButton } from "../AppShell";
 import type { BiodataCandidate } from "../BiodataModal";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
 import { BirthDetails, birthPayload, birthValueOf, focusFirstError, type BirthHandle, type BirthValue } from "../member/BirthDetails";
@@ -497,7 +497,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
   const row = "flex flex-wrap items-center gap-x-4 gap-y-3 p-4";
 
   return (
-    <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={go} userName={userName} context="Administrator">
+    <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={go} userName={userName} context="Administrator" email={email} headerAction={<SignOutButton email={email} />}>
       {error && data && <p role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error} <Button variant="secondary" onClick={load}>Try again</Button></p>}
       {tab === "accounts" ? (
         <Accounts adminId={adminId} onChanged={load} onOpenProfile={setProfileId} />

@@ -1,59 +1,65 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Download, Share, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { Share, X } from "lucide-react";
+import { Button } from "./ui";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const DISMISS_KEY = "sutra_pwa_install_dismissed";
+const SNOOZE_KEY = "sutra:installSnoozedUntil";
+const SNOOZE_MS = 14 * 86_400_000;
 
-export function PwaManager() {
-  const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(null);
-  const [showIosHint, setShowIosHint] = useState(false);
-  const [dismissed, setDismissed] = useState(true);
+interface Install {
+  /** "prompt": the browser can add it. "ios": the reader has to, by hand. Null: nothing to offer. */
+  offer: "prompt" | "ios" | null;
+  install: () => void;
+  snooze: () => void;
+}
+
+const InstallContext = createContext<Install>({ offer: null, install: () => {}, snooze: () => {} });
+export const useInstall = () => useContext(InstallContext);
+
+/**
+ * Registers the service worker and keeps what is needed to offer adding Sutra to the home screen.
+ * It draws nothing itself: the offer is an ordinary card where the member manages the app.
+ */
+export function PwaProvider({ children }: { children: React.ReactNode }) {
+  const [prompt, setPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [ios, setIos] = useState(false);
+  // Hidden until the browser has been asked, so a snoozed card never flashes.
+  const [snoozed, setSnoozed] = useState(true);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    // Register service worker (production or localhost)
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         // Non-blocking in unsupported WebViews
       });
     }
 
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      Boolean((window.navigator as any).standalone);
-    if (isStandalone) return;
-
-    const alreadyDismissed = window.localStorage.getItem(DISMISS_KEY) === "1";
-    setDismissed(alreadyDismissed);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((window.navigator as { standalone?: boolean }).standalone);
+    if (standalone) return;
+    try {
+      setSnoozed(Number(window.localStorage.getItem(SNOOZE_KEY)) > Date.now());
+    } catch {
+      setSnoozed(false);
+    }
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+      setPrompt(e as BeforeInstallPromptEvent);
     };
     const onInstalled = () => {
-      setDeferredPrompt(null);
-      setShowIosHint(false);
+      setPrompt(null);
+      setIos(false);
     };
-
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
 
-    // Show subtle iOS Safari install guide on mobile Apple devices
     const ua = window.navigator.userAgent;
-    const isIos = /iPhone|iPad|iPod/i.test(ua);
-    const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua);
-    if (isIos && isSafari) {
-      setShowIosHint(true);
-    }
+    setIos(/iPhone|iPad|iPod/i.test(ua) && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua));
 
     return () => {
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
@@ -61,68 +67,44 @@ export function PwaManager() {
     };
   }, []);
 
-  async function handleInstallClick() {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const choice = await deferredPrompt.userChoice;
-    if (choice.outcome === "accepted") {
-      setDeferredPrompt(null);
-    }
-  }
-
-  function handleDismiss() {
-    setDismissed(true);
+  const install = useCallback(async () => {
+    if (!prompt) return;
+    await prompt.prompt();
+    // The browser allows one question per event, whatever the answer.
+    await prompt.userChoice;
+    setPrompt(null);
+  }, [prompt]);
+  const snooze = useCallback(() => {
+    setSnoozed(true);
     try {
-      window.localStorage.setItem(DISMISS_KEY, "1");
-    } catch {
-      // ignore
-    }
-  }
+      window.localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_MS));
+    } catch {}
+  }, []);
 
-  if (dismissed || (!deferredPrompt && !showIosHint)) return null;
+  const offer = snoozed ? null : prompt ? "prompt" : ios ? "ios" : null;
+  return <InstallContext.Provider value={{ offer, install, snooze }}>{children}</InstallContext.Provider>;
+}
 
+export function InstallCard() {
+  const { offer, install, snooze } = useInstall();
+  if (!offer) return null;
   return (
-    <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] left-4 right-4 z-40 lg:bottom-4 mx-auto max-w-md no-print">
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-brand-200 bg-surface px-4 py-3 shadow-xl backdrop-blur">
-        <div className="flex min-w-0 items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/icons/icon-192.png"
-            alt="Sutra app icon"
-            className="h-10 w-10 shrink-0 rounded-xl shadow-sm"
-          />
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-stone-900">Install Sutra App</div>
-            {deferredPrompt ? (
-              <p className="truncate text-xs text-stone-500">
-                Add Sutra to your home screen for quick app access.
-              </p>
-            ) : (
-              <p className="flex items-center gap-1 text-xs text-stone-500">
-                Tap <Share className="inline h-3.5 w-3.5 text-brand-600" /> then{" "}
-                <strong>Add to Home Screen</strong>.
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {deferredPrompt && (
-            <button
-              onClick={handleInstallClick}
-              className="btn-primary px-3 py-2 text-xs"
-            >
-              <Download className="h-3.5 w-3.5" /> Install
-            </button>
-          )}
-          <button
-            onClick={handleDismiss}
-            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-            aria-label="Dismiss install prompt"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <section data-install-card className="card flex items-start gap-3 py-3 pl-5 pr-2">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/icons/icon-192.png" alt="" className="mt-1 h-10 w-10 shrink-0 rounded-xl" />
+      <div className="min-w-0 flex-1 py-1">
+        <h2 className="font-semibold">Add Sutra to your home screen</h2>
+        {offer === "ios" ? (
+          <p className="mt-1 text-sm text-stone-600">
+            Tap Share <Share className="inline h-4 w-4 align-text-bottom" aria-hidden="true" />, then Add to Home Screen.
+          </p>
+        ) : (
+          <Button variant="secondary" className="mt-2" onClick={install}>Install</Button>
+        )}
       </div>
-    </div>
+      <button type="button" className="icon-btn h-11 w-11 shrink-0" aria-label="Hide this card" onClick={snooze}>
+        <X className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </section>
   );
 }

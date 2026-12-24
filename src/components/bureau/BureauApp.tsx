@@ -7,7 +7,7 @@ import { CITIES, DIETS, PIPELINE_STAGES, RELIGIONS } from "@/lib/constants";
 import { formatIncome } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
 import { AccountSettings } from "../AccountSettings";
-import { AppShell, PageTitle, ToastProvider } from "../AppShell";
+import { AppShell, PageTitle, SignOutButton, ToastProvider } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { ProfileSheet } from "../member/ProfileSheet";
 import { Button, EmptyState, ErrorState, Field, FormError, Segmented, SelectField, Sheet, TextField, useTab, useToast } from "../ui";
@@ -248,7 +248,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
   );
 
   return (
-    <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={go} userName={userName} context={bureau.businessName}>
+    <AppShell<(typeof TABS)[number]> nav={nav} active={tab} onNavigate={go} userName={userName} context={bureau.businessName} email={email} headerAction={<SignOutButton email={email} />}>
       {!approved && (
         <p role="status" className="mb-5 rounded-xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900">
           {bureau.approvalStatus === "REJECTED" ? "Your bureau wasn't approved, so the directory is closed to you. Contact support if you think this is a mistake." : "We're reviewing your bureau. You can add clients now. Members see them, and the directory opens, once you're approved."}

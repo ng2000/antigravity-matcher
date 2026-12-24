@@ -10,6 +10,7 @@ import { formatPhone } from "@/lib/phone";
 import { factRows, NOT_ADDED, pickFacts, withoutUnconfirmedDefaults } from "@/lib/profile-tiers";
 import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
+import { InstallCard, useInstall } from "../PwaManager";
 import { BiodataModal, type BiodataCandidate } from "../BiodataModal";
 import { Photo, type PhotoReference } from "../PhotoGallery";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
@@ -19,7 +20,7 @@ import { CheckCard, ChecklistCard, savedMessage, stored, type Opens } from "./Ch
 import { EditSheet } from "./EditSheet";
 import { SECTION_KEYS, SECTIONS, sectionTitle, type SectionKey } from "./ProfileFields";
 import { ProfilePreview } from "./ProfilePreview";
-import { Facts } from "./ProfileSheet";
+import { CONTACT_HREF, Facts } from "./ProfileSheet";
 import type { MyProfile } from "./types";
 
 /** The birth details card's sheet: it opens on the result and stays open on a new one. */
@@ -136,7 +137,41 @@ function BlockedList() {
   );
 }
 
-export function YouView({ profile, email, onProfile, onPreferences, checkWaiting, onCheck, open, onOpened }: {
+/** A yes or no asked before a privacy switch changes. */
+function AskSheet({ title, text, keep, go, onClose, onYes }: { title: string; text?: string; keep: string; go: string; onClose: () => void; onYes: () => void }) {
+  const sheet = useRef<SheetHandle>(null);
+  return (
+    <Sheet ref={sheet} title={title} size="sm" onClose={onClose}>
+      <div className="space-y-5 p-5">
+        {text && <p className="text-stone-700">{text}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={() => sheet.current?.close()}>{keep}</Button>
+          <Button onClick={() => sheet.current?.close(onYes)}>{go}</Button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** The install offer on You, shown on one visit. Settings keeps it. */
+function InstallOnce({ profileId }: { profileId: string }) {
+  const key = `sutra:installShown:${profileId}`;
+  const [shownBefore] = useState(() => Boolean(stored(key)));
+  const { offer } = useInstall();
+  useEffect(() => {
+    if (!offer) return;
+    try {
+      window.localStorage.setItem(key, "1");
+    } catch {}
+  }, [offer, key]);
+  return shownBefore ? null : <InstallCard />;
+}
+
+export function YouView({ view, onView, onPassesRestored, profile, email, onProfile, onPreferences, checkWaiting, onCheck, open, onOpened }: {
+  /** "settings" or the profile, as the address says. */
+  view: string | null;
+  onView: (view: string | null) => void;
+  onPassesRestored: () => void;
   profile: MyProfile;
   email: string;
   onProfile: (p: Partial<MyProfile>) => void;
@@ -148,7 +183,9 @@ export function YouView({ profile, email, onProfile, onPreferences, checkWaiting
   onOpened: () => void;
 }) {
   const toast = useToast();
-  const [tab, setTab] = useState<"profile" | "settings">("profile");
+  const tab: "profile" | "settings" = view === "settings" ? "settings" : "profile";
+  const [asking, setAsking] = useState<"hide" | "contacts" | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [editing, setEditing] = useState<SectionKey | null>(null);
   const [preview, setPreview] = useState(false);
   const [biodata, setBiodata] = useState<BiodataCandidate | null>(null);
@@ -158,7 +195,6 @@ export function YouView({ profile, email, onProfile, onPreferences, checkWaiting
   const picker = useRef<{ pick: () => void }>(null);
 
   const openItem = (what: Opens) => {
-    setTab("profile");
     if (what === "photos") picker.current?.pick();
     else setEditing(what);
   };
@@ -193,6 +229,22 @@ export function YouView({ profile, email, onProfile, onPreferences, checkWaiting
       setSaving("");
     }
   }
+
+  async function restorePassed() {
+    setRestoring(true);
+    try {
+      const { count } = await request<{ count: number }>("/api/passes", { method: "DELETE" });
+      toast(count ? `${count} profile${count === 1 ? "" : "s"} brought back.` : "There are no passed profiles to bring back.");
+      if (count) onPassesRestored();
+    } catch (err) {
+      toast.error(messageOf(err));
+    } finally {
+      setRestoring(false);
+    }
+  }
+  // Sharing needs something to share, and an answer that uses horoscopes.
+  const canShare = Boolean(profile.rashi || profile.nakshatra || profile.manglik || profile.gotra) && profile.birthTimeStatus !== "NOT_USED";
+  const suspended = profile.profileStatus === "SUSPENDED";
 
   // An account that still carries the profile's name has no holder's name of its own yet.
   const holder = (profile.accountName ?? "").trim();
@@ -234,11 +286,12 @@ export function YouView({ profile, email, onProfile, onPreferences, checkWaiting
         </div>
       </div>
       <div className="mb-5 max-w-sm">
-        <Segmented label="Section" value={tab} onChange={setTab} options={[{ value: "profile", label: "Profile" }, { value: "settings", label: "Settings" }]} />
+        <Segmented label="Section" value={tab} onChange={(next) => onView(next === "settings" ? next : null)} options={[{ value: "profile", label: "Profile" }, { value: "settings", label: "Settings" }]} />
       </div>
 
       {tab === "profile" ? (
         <div className="space-y-4">
+          <InstallOnce profileId={profile.id} />
           {checkWaiting && <CheckCard onCheck={onCheck} />}
           <ChecklistCard profile={profile} photoCount={profile.photos?.length ?? 0} onOpen={openItem} />
           <ProfilePhotosManager ref={picker} name={profile.fullName} tone={profile.avatarTone} onBlur={(blurPhotos) => onProfile({ blurPhotos })} onPhotos={(photos) => onProfile({ photos })} />
@@ -269,19 +322,31 @@ export function YouView({ profile, email, onProfile, onPreferences, checkWaiting
         <div className="max-w-2xl space-y-4">
           <section className="card divide-y divide-stone-200 px-5 py-2">
             <h2 className="py-3 text-lg font-semibold">Privacy</h2>
-            <Switch label="Show my profile" disabled={profile.profileStatus === "SUSPENDED" || saving !== ""} description={profile.profileStatus === "SUSPENDED" ? "An administrator has restricted your profile. Contact support." : "Turn off to take a break. Existing matches lose sight of you until you're back."} checked={profile.profileStatus === "ACTIVE"} onChange={(on) => toggle({ profileStatus: on ? "ACTIVE" : "HIDDEN" })} />
-            <Switch label="Blur my photos until we match" disabled={saving !== ""} description="People see a soft preview until you accept each other." checked={profile.blurPhotos} onChange={(blurPhotos) => toggle({ blurPhotos })} />
-            <Switch label="Hide my contact details until we match" disabled={saving !== ""} description="Turn off only if you want every member to see your phone and email." checked={profile.hideContactInfo} onChange={(hideContactInfo) => toggle({ hideContactInfo })} />
-            <Switch label="Let verified marriage bureaus find me" disabled={saving !== ""} description="Approved bureaus can suggest introductions. You decide on each one." checked={profile.visibleToBureaus} onChange={(visibleToBureaus) => toggle({ visibleToBureaus })} />
+            <Switch label="Show this profile" disabled={suspended || saving !== ""} description={suspended ? "Sutra has restricted your profile. Contact support below." : "Members can find it and send interests."} checked={profile.profileStatus === "ACTIVE"} onChange={(on) => (on ? toggle({ profileStatus: "ACTIVE" }) : setAsking("hide"))} />
+            <Switch label="Blur photos until a match" disabled={saving !== ""} description="People see a soft preview until you accept each other." checked={profile.blurPhotos} onChange={(blurPhotos) => toggle({ blurPhotos })} />
+            <Switch label="Hide contact details until a match" disabled={saving !== ""} description="Your phone and email open only after you both say yes." checked={profile.hideContactInfo} onChange={(on) => (on ? toggle({ hideContactInfo: true }) : setAsking("contacts"))} />
+            <Switch label="Share the horoscope" disabled={saving !== "" || (!canShare && !profile.shareHoroscope)} description={canShare ? "Shows rashi, nakshatra, manglik and gotra, and guna milan with people who share theirs." : "Add birth details or a gotra to share a horoscope."} checked={Boolean(profile.shareHoroscope)} onChange={(shareHoroscope) => toggle({ shareHoroscope })} />
+            <Switch label="Let approved marriage bureaus see this profile" disabled={saving !== ""} description="They can suggest introductions. You decide on each one." checked={profile.visibleToBureaus} onChange={(visibleToBureaus) => toggle({ visibleToBureaus })} />
           </section>
+          <Button variant="secondary" busy={restoring} onClick={restorePassed}>Bring back passed profiles</Button>
           <BlockedList />
+          <section className="card px-5 py-3">
+            <h2 className="py-2 text-lg font-semibold">Help and safety</h2>
+            <ul>
+              {([["Safety advice", "/safety"], ["Privacy policy", "/privacy"], ["Terms of use", "/terms"], ["Contact Sutra", CONTACT_HREF]] as const).map(([label, href]) => (
+                <li key={label}><Link className="link inline-flex min-h-[44px] items-center" href={href}>{label}</Link></li>
+              ))}
+            </ul>
+          </section>
+          <InstallCard />
           <AccountSettings email={email} role="USER" onEmailChanged={({ contactEmail }) => onProfile({ ...profile, contactEmail })} />
-          <p className="flex flex-wrap gap-x-5 gap-y-2 px-1 text-sm"><Link className="link" href="/safety">Safety advice</Link><Link className="link" href="/privacy">Privacy policy</Link><Link className="link" href="/terms">Terms of use</Link></p>
         </div>
       )}
+      {asking === "hide" && <AskSheet title="Hide this profile?" text="Nobody will see it, including matches, and you cannot send interests until you show it again. Nothing is deleted." keep="Keep it visible" go="Hide the profile" onClose={() => setAsking(null)} onYes={() => void toggle({ profileStatus: "HIDDEN" })} />}
+      {asking === "contacts" && <AskSheet title="Show your phone and email to every member?" keep="Keep hidden" go="Show to everyone" onClose={() => setAsking(null)} onYes={() => void toggle({ hideContactInfo: false })} />}
       {editing === "birth" && <BirthSheet profile={profile} onSaved={(next) => onProfile({ ...profile, ...next })} onClose={() => setEditing(null)} />}
       {editing && editing !== "birth" && <EditSheet section={editing} profile={profile} onSaved={(next) => onProfile({ ...profile, ...next })} onClose={() => setEditing(null)} />}
-      {preview && <Sheet title="See what others see" size="lg" full history onClose={() => setPreview(false)}><ProfilePreview /></Sheet>}
+      {preview && <Sheet title="See what others see" size="lg" full onClose={() => setPreview(false)}><ProfilePreview /></Sheet>}
       {biodata && <BiodataModal candidate={biodata} contactSwitch onClose={() => setBiodata(null)} />}
     </>
   );

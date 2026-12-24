@@ -39,23 +39,48 @@ export function popSheetEntry() {
   window.history.back();
 }
 
+/** Entries whose sheet is gone without removing them: each is stepped over once it is on top. */
+const orphans = new Set<string>();
+function prune() {
+  const top = sheetEntries().at(-1);
+  if (!popping && top && orphans.has(top)) popSheetEntry();
+}
+
+/** For a sheet that unmounted without close(). Its entry may be under a newer sheet for now. */
+export function dropSheetEntry(id: string) {
+  if (!sheetEntries().includes(id)) return;
+  orphans.add(id);
+  prune();
+}
+
+/** Steps back through entries and runs `then` on arrival, before anything else that is waiting. */
+export function goBackThen(entries: number, then?: () => void) {
+  if (then) waiting.unshift(then);
+  popping = true;
+  window.history.go(-entries);
+}
+
 /** True while a sheet's history entry is on top: pushing now would be undone by the sheet closing. */
 export function sheetOnTop() {
   return typeof window !== "undefined" && (historySheets > 0 || popping) && sheetEntries().length > 0;
 }
 
-/** Runs an address change once no sheet entry is on top. */
+const blocked = () => popping || sheetOnTop();
+
+/** Runs an address change once no sheet entry is on top and no step back is under way. */
 export function afterSheets(change: () => void) {
-  if (sheetOnTop()) waiting.push(change);
+  if (waiting.length > 0 || blocked()) waiting.push(change);
   else change();
 }
 
 if (typeof window !== "undefined") {
   window.addEventListener("popstate", () => {
     popping = false;
+    prune();
     // After every other popstate listener, so they read the address before anything new is pushed.
     setTimeout(() => {
-      if (!sheetOnTop()) waiting.splice(0).forEach((change) => change());
+      // One at a time: a change may itself step back, and the rest then waits for that too.
+      while (waiting.length > 0 && !blocked()) waiting.shift()!();
     });
   });
 }

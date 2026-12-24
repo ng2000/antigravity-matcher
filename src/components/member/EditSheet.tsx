@@ -18,7 +18,7 @@ const REVIEW_NOTICE = "Changing your photos or main details sends your profile f
 export const IDENTITY_FIELDS: readonly FieldKey[] = ["fullName", "gender", "dateOfBirth", "managedByLabel", "accountName"];
 
 /** One section of the profile in a sheet, saved with its own request. Used under You and by first run. */
-export function EditSheet({ section, profile, onSaved, onClose, fields, startDraft = false, history = false }: {
+export function EditSheet({ section, profile, onSaved, onClose, fields, startDraft = false }: {
   section: SectionKey;
   profile: MyProfile;
   onSaved: (p: Partial<MyProfile>) => void;
@@ -27,7 +27,6 @@ export function EditSheet({ section, profile, onSaved, onClose, fields, startDra
   fields?: readonly FieldKey[];
   /** Opens "About" with a draft written from the profile. */
   startDraft?: boolean;
-  history?: boolean;
 }) {
   const toast = useToast();
   const [initial] = useState(() => profileDraft(profile));
@@ -61,7 +60,7 @@ export function EditSheet({ section, profile, onSaved, onClose, fields, startDra
     }
   }
   return (
-    <Sheet title={sectionTitle(section, voice(draft))} history={history} onClose={onClose} dirty={JSON.stringify(draft) !== JSON.stringify(initial)} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-section" busy={busy}>Save</Button></div>}>
+    <Sheet title={sectionTitle(section, voice(draft))} onClose={onClose} dirty={JSON.stringify(draft) !== JSON.stringify(initial)} footer={<div className="flex justify-end gap-2"><SheetCancel>Cancel</SheetCancel><Button type="submit" form="edit-section" busy={busy}>Save</Button></div>}>
       <form id="edit-section" ref={form} noValidate onSubmit={save} className="space-y-4 p-5">
         {REVIEWED_SECTIONS.includes(section) && profile.verificationStatus === "VERIFIED" && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{REVIEW_NOTICE}</p>}
         <SectionFields section={section} fields={keys} draft={draft} set={(patch) => { setRefused({ message: "" }); setDraft((d) => ({ ...d, ...patch })); }} errors={errors} birthPlace={profile.birthPlace} />
