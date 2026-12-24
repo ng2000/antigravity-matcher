@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { del, get, put } from "@vercel/blob";
+import { timed } from "./slow";
 
 /**
  * Private photo storage. Production uses Vercel Blob. Setting LOCAL_BLOB_DIR stores files on
@@ -25,7 +26,7 @@ export async function storePhoto(name: string, bytes: Buffer, contentType: strin
     await writeFile(file, bytes);
     return;
   }
-  await put(name, bytes, { access: "private", contentType, cacheControlMaxAge: 60, token });
+  await timed("photo store", () => put(name, bytes, { access: "private", contentType, cacheControlMaxAge: 60, token }));
 }
 
 export async function deletePhotos(names: string[]) {
@@ -34,7 +35,7 @@ export async function deletePhotos(names: string[]) {
     await Promise.all(names.map((name) => rm(localPath(name), { force: true })));
     return;
   }
-  await del(names, { token });
+  await timed("photo delete", () => del(names, { token }));
 }
 
 export async function readPhoto(
@@ -45,7 +46,7 @@ export async function readPhoto(
     if (!bytes) return null;
     return { body: new Uint8Array(bytes), contentType: "image/webp", size: bytes.length };
   }
-  const image = await get(name, { access: "private", token });
+  const image = await timed("photo read", () => get(name, { access: "private", token }));
   if (!image || image.statusCode !== 200) return null;
   return { body: image.stream, contentType: image.blob.contentType, size: image.blob.size };
 }
