@@ -2,7 +2,8 @@
 
 import { Bookmark, Heart, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { activeLabel, formatHeight } from "@/lib/matching";
+import { activeLabel, formatHeightShort } from "@/lib/matching";
+import { shownCommunity } from "@/lib/profile-tiers";
 import { Photo } from "../PhotoGallery";
 import type { ProfileActions } from "./ProfileSheet";
 import type { Candidate } from "./types";
@@ -20,9 +21,9 @@ function Face({ c }: { c: Candidate }) {
           {c.fullName}, {c.age}
           {c.verificationStatus === "VERIFIED" && <ShieldCheck className="h-5 w-5 shrink-0 text-marigold-soft" aria-label="Reviewed by Sutra" />}
         </span>
-        <span className="mt-1 block text-base text-white/90">{c.profession}</span>
-        <span className="block text-sm text-white/80">{[formatHeight(c.heightCm).split(" (")[0], c.city, c.community, c.guna ? `Guna ${c.guna.total}/${c.guna.max}` : ""].filter(Boolean).join(" · ")}</span>
-        {c.criteria.length > 0 && (
+        {c.profession && <span className="mt-1 block text-base text-white/90">{c.profession}</span>}
+        <span className="block text-sm text-white/80">{[formatHeightShort(c.heightCm), c.city, shownCommunity(c.community), c.guna ? `Guna ${c.guna.total}/${c.guna.max}` : ""].filter(Boolean).join(" · ")}</span>
+        {c.criteria.length > 1 && (
           <span className="mt-3 block">
             <span className="flex gap-1" aria-hidden="true">
               {c.criteria.map((x) => <span key={x.key} className={`h-1.5 flex-1 rounded-full ${x.met ? "bg-marigold" : "bg-white/30"}`} />)}

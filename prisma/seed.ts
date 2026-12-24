@@ -1,5 +1,7 @@
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
+import { calculateHoroscope } from "../src/lib/horoscope-fill";
+import { computeCompletionScore } from "../src/lib/matching";
 import { assertLocalDatabase } from "./local-db-guard";
 
 const prisma = new PrismaClient();
@@ -640,7 +642,30 @@ async function main() {
     },
   ];
 
+  // Birth details for each seeded profile, one of the four answers to "Do you know the time of
+  // birth?". Rashi, nakshatra and manglik are never written by hand: they are calculated below,
+  // the way the app does on save. The demo member and four brides share an exact time and a
+  // listed place, so guna milan can be seen locally; the others cover the remaining answers.
+  type SeedBirth = { status: "EXACT" | "ROUGH" | "UNKNOWN" | "NOT_USED"; time?: string; band?: string; place?: string; gotra?: string; share?: boolean };
+  const births: Record<string, SeedBirth> = {
+    "SUT-1001": { status: "EXACT", time: "06:45", place: "Lucknow, Uttar Pradesh", gotra: "Kashyap", share: true },
+    "SUT-1002": { status: "EXACT", time: "14:20", place: "Amritsar, Punjab", share: true },
+    "SUT-1003": { status: "ROUGH", band: "04:00-08:00", place: "Pune, Maharashtra" },
+    "SUT-1004": { status: "EXACT", time: "09:05", place: "Ahmedabad, Gujarat", share: true },
+    "SUT-1005": { status: "UNKNOWN" },
+    "SUT-1006": { status: "EXACT", time: "22:40", place: "Kochi, Kerala", gotra: "Bharadwaja", share: true },
+    "SUT-1007": { status: "NOT_USED" },
+    "SUT-1008": { status: "ROUGH", band: "20:00-24:00" },
+    "SUT-1009": { status: "NOT_USED" },
+    "SUT-1010": { status: "UNKNOWN", place: "Pune, Maharashtra" },
+    "SUT-1011": { status: "EXACT", time: "11:30", place: "New Delhi, Delhi", gotra: "Vats", share: true },
+    "SUT-1012": { status: "ROUGH", band: "12:00-16:00", place: "Jaipur, Rajasthan" },
+    "SUT-1013": { status: "UNKNOWN" },
+    "SUT-1014": { status: "EXACT", time: "05:15", place: "Bengaluru, Karnataka", gotra: "Kaushik", share: false },
+  };
+
   const createdCandidates: Record<string, { id: string; fullName: string }> = {};
+  const seededAt = new Date();
 
   for (const c of candidateSeeds) {
     let userId: string | null = null;
@@ -659,48 +684,75 @@ async function main() {
       userId = u.id;
     }
 
+    const birth = births[c.code];
+    const exact = birth.status === "EXACT";
+    // Only an exact time is worked out here. A rough or unknown time needs the band calculation,
+    // so those profiles start with no rashi or nakshatra, as they would before their first save.
+    const stars = exact
+      ? await calculateHoroscope({ dateOfBirth: c.dob, birthTime: birth.time, birthPlace: birth.place })
+      : { rashi: null, nakshatra: null, manglik: null };
+    if (exact && !(stars.rashi && stars.nakshatra && stars.manglik)) {
+      throw new Error(`Could not work out the horoscope for ${c.code}. Use a listed birth place.`);
+    }
+
+    // Every value is written here, blank or real. Nothing is left to a column default.
+    const data = {
+      onboardedAt: seededAt,
+      // Seeded profiles count as confirmed, so the "check these details" screen stays out of the way locally.
+      detailsConfirmedAt: seededAt,
+      profileCode: c.code,
+      userId,
+      managedByBureauId: c.managedByBureauId,
+      managedByLabel: c.managedByLabel,
+      fullName: c.fullName,
+      gender: c.gender,
+      dateOfBirth: c.dob,
+      heightCm: c.heightCm,
+      maritalStatus: c.maritalStatus,
+      // Asked only of people who were married before.
+      children: c.maritalStatus === "Never Married" ? null : "NONE",
+      religion: c.religion,
+      community: c.community,
+      motherTongue: c.motherTongue,
+      city: c.city,
+      state: c.state,
+      country: "India",
+      education: c.education,
+      college: c.college,
+      profession: c.profession,
+      company: c.company,
+      annualIncomeLakhs: c.annualIncomeLakhs,
+      familyType: c.familyType,
+      familyValues: c.familyValues,
+      fatherOccupation: c.fatherOccupation,
+      motherOccupation: c.motherOccupation,
+      siblingsCount: c.siblingsCount,
+      birthTimeStatus: birth.status,
+      birthTime: exact ? birth.time ?? null : null,
+      birthTimeBand: birth.status === "ROUGH" ? birth.band ?? null : null,
+      birthPlace: birth.status === "NOT_USED" ? null : birth.place ?? null,
+      gotra: birth.gotra ?? null,
+      rashi: stars.rashi,
+      nakshatra: stars.nakshatra,
+      manglik: stars.manglik,
+      shareHoroscope: birth.share ?? false,
+      diet: c.diet,
+      drinking: c.drinking,
+      smoking: c.smoking,
+      about: c.about,
+      hobbies: JSON.stringify(c.hobbies),
+      avatarTone: c.avatarTone,
+      visibleToBureaus: c.visibleToBureaus,
+      blurPhotos: c.blurPhotos,
+      hideContactInfo: c.hideContactInfo,
+      contactPhone: c.phone,
+      contactEmail: c.email || bureau1.contactEmail,
+      verificationStatus: c.code === "SUT-1009" ? "PENDING" : "VERIFIED",
+      profileStatus: "ACTIVE",
+    };
     const profile = await prisma.candidateProfile.create({
-      data: {
-        onboardedAt: new Date(),
-        profileCode: c.code,
-        userId,
-        managedByBureauId: c.managedByBureauId,
-        managedByLabel: c.managedByLabel,
-        fullName: c.fullName,
-        gender: c.gender,
-        dateOfBirth: c.dob,
-        heightCm: c.heightCm,
-        maritalStatus: c.maritalStatus,
-        religion: c.religion,
-        community: c.community,
-        motherTongue: c.motherTongue,
-        city: c.city,
-        state: c.state,
-        education: c.education,
-        college: c.college,
-        profession: c.profession,
-        company: c.company,
-        annualIncomeLakhs: c.annualIncomeLakhs,
-        familyType: c.familyType,
-        familyValues: c.familyValues,
-        fatherOccupation: c.fatherOccupation,
-        motherOccupation: c.motherOccupation,
-        siblingsCount: c.siblingsCount,
-        diet: c.diet,
-        drinking: c.drinking,
-        smoking: c.smoking,
-        about: c.about,
-        hobbies: JSON.stringify(c.hobbies),
-        avatarTone: c.avatarTone,
-        visibleToBureaus: c.visibleToBureaus,
-        blurPhotos: c.blurPhotos,
-        hideContactInfo: c.hideContactInfo,
-        contactPhone: c.phone,
-        contactEmail: c.email || bureau1.contactEmail,
-        verificationStatus: c.code === "SUT-1009" ? "PENDING" : "VERIFIED",
-        profileStatus: "ACTIVE",
-        completionScore: 93,
-      },
+      // Seeded profiles have no photos, so the photo item of the checklist is open.
+      data: { ...data, completionScore: computeCompletionScore(data, 0) },
     });
     createdCandidates[c.code] = { id: profile.id, fullName: profile.fullName };
   }

@@ -3,6 +3,7 @@
 import { Building2, Mail, MessageCircle, Phone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { messageOf, request } from "@/lib/client";
+import { shownCommunity } from "@/lib/profile-tiers";
 import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { Button, EmptyState, ErrorState, Segmented, useToast } from "../ui";
@@ -130,8 +131,8 @@ export function InterestsView({
                   <span className="relative h-24 w-20 shrink-0 overflow-hidden rounded-xl"><Photo photo={p.photos[0]} name={p.fullName} tone={p.avatarTone} locked={p.blurPhotos && !accepted} /></span>
                   <span className="min-w-0">
                     <span className="block truncate text-lg font-semibold">{p.fullName}, {p.age}</span>
-                    <span className="block text-stone-600">{p.profession}, {p.city}</span>
-                    <span className="block text-sm text-stone-500">{p.religion}, {p.community}</span>
+                    <span className="block text-stone-600">{[p.profession, p.city].filter(Boolean).join(", ")}</span>
+                    <span className="block text-sm text-stone-500">{[p.religion, shownCommunity(p.community)].filter(Boolean).join(", ")}</span>
                     <span className="mt-1 block text-sm font-semibold text-brand-700">{busy === `open:${p.id}` ? "Opening…" : "View profile"}</span>
                   </span>
                 </button>

@@ -81,9 +81,13 @@ export interface Preference {
 }
 
 export interface MyProfile extends BiodataCandidate {
+  /** Null for a bureau's client. Members always have one. */
+  userId?: string | null;
   visibleToBureaus: boolean;
   hideContactInfo: boolean;
   profileStatus: string;
   completionScore: number;
   onboardedAt: string | null;
+  /** When the member confirmed the facts on the profile. Empty for members from before the check existed. */
+  detailsConfirmedAt?: string | Date | null;
 }

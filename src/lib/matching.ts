@@ -1,13 +1,24 @@
+import { CITY_STATE, dietLabel, maritalStatusLabel, sameCity } from "./constants";
+import { calcAge, formatHeightShort, formatIncome, MIN_HEIGHT_CM, safeJsonArray } from "./format";
+import { checklist, shownCommunity, type TierProfile } from "./profile-tiers";
+
+export { calcAge, formatDate, formatHeight, formatHeightShort, formatIncome, safeJsonArray } from "./format";
+
 export interface MatchCandidate {
   id: string;
   gender: string;
   dateOfBirth: string;
   age?: number;
+  /** 0 until the member chooses a height. */
   heightCm: number;
   maritalStatus: string;
   religion: string;
   community: string;
   city: string;
+  /** For "same state" half credit. When it is missing the scorer looks the city up. */
+  state?: string | null;
+  /** City names are compared only for people living in India. Missing means India. */
+  country?: string | null;
   education: string;
   diet: string;
   annualIncomeLakhs: number;
@@ -30,40 +41,6 @@ export interface MatchPreference {
   mustHaveLocation?: boolean;
 }
 
-export function safeJsonArray(value: string | null | undefined): string[] {
-  if (!value) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((v) => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export function calcAge(dateOfBirth: string): number {
-  const dob = new Date(dateOfBirth);
-  if (Number.isNaN(dob.getTime())) return 28;
-  const now = new Date();
-  let age = now.getFullYear() - dob.getFullYear();
-  const m = now.getMonth() - dob.getMonth();
-  if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) {
-    age--;
-  }
-  return age;
-}
-
-export function formatHeight(cm: number): string {
-  const totalInches = Math.round(cm / 2.54);
-  const feet = Math.floor(totalInches / 12);
-  const inches = totalInches % 12;
-  return `${feet}'${inches}" (${cm} cm)`;
-}
-
-export function formatIncome(lakhs: number): string {
-  if (lakhs <= 0) return "Not disclosed";
-  return `₹${lakhs} LPA`;
-}
-
 export interface MatchCriterion {
   key: string;
   label: string;
@@ -78,19 +55,34 @@ export interface MatchResult {
   passedMustHaves: boolean;
 }
 
+export interface ScorerOptions {
+  /** The state a city is in, for half credit to a city in the same state as a preferred one. */
+  stateOf?: (city: string) => string | null | undefined;
+}
+
+/** A height range this wide is "any height" and is not counted as a preference. */
+export const ANY_HEIGHT = { min: 140, max: 200 } as const;
+
 export function computeMatchScore(
   candidate: MatchCandidate,
-  pref: MatchPreference | null | undefined
+  pref: MatchPreference | null | undefined,
+  options?: ScorerOptions
 ): MatchResult {
-  return createMatchScorer(pref)(candidate);
+  return createMatchScorer(pref, options)(candidate);
 }
 
 /**
  * Scores a candidate only on the preferences actually stated, so "any" never inflates the result.
- * Near misses on age, height and income earn half credit for ranking but are not shown as met.
+ * Near misses on age, height and income, and a city in the same state as a preferred one, earn
+ * half credit for ranking but are not shown as met.
+ *
+ * A criterion is left out altogether, neither met nor missed and never printed, when the
+ * profile has no answer for it: no height, an empty marital status, diet, religion, education
+ * or city, and a community that is empty or "Prefer not to say".
  */
 export function createMatchScorer(
-  pref: MatchPreference | null | undefined
+  pref: MatchPreference | null | undefined,
+  options: ScorerOptions = {}
 ): (candidate: MatchCandidate) => MatchResult {
   if (!pref) return () => ({ score: 0, reasons: [], criteria: [], passedMustHaves: true });
 
@@ -100,6 +92,9 @@ export function createMatchScorer(
   const maritalStatuses = safeJsonArray(pref.maritalStatuses);
   const educations = safeJsonArray(pref.educations);
   const diets = safeJsonArray(pref.diets);
+  const heightStated = pref.minHeightCm > ANY_HEIGHT.min || pref.maxHeightCm < ANY_HEIGHT.max;
+  const stateOf = (city: string) => (options.stateOf ? options.stateOf(city) : CITY_STATE[city]) || "";
+  const preferredStates = new Set(cities.map((city) => stateOf(city).toLowerCase()).filter(Boolean));
 
   return (c) => {
     if (pref.gender && pref.gender !== "Any" && c.gender !== pref.gender) {
@@ -119,17 +114,31 @@ export function createMatchScorer(
     const within = (v: number, min: number, max: number, slack: number) => v >= min - slack && v <= max + slack;
 
     add("age", "Age", `${age} years`, 20, within(age, pref.minAge, pref.maxAge, 0), within(age, pref.minAge, pref.maxAge, 2));
-    add(
-      "height",
-      "Height",
-      formatHeight(c.heightCm).split(" (")[0],
-      10,
-      within(c.heightCm, pref.minHeightCm, pref.maxHeightCm, 0),
-      within(c.heightCm, pref.minHeightCm, pref.maxHeightCm, 5)
-    );
-    if (religions.length) add("religion", "Religion", c.religion, 15, religions.includes(c.religion));
-    if (communities.length) add("community", "Community", c.community, 10, communities.includes(c.community));
-    if (cities.length) add("city", "City", c.city, 15, cities.includes(c.city));
+    if (heightStated && c.heightCm >= MIN_HEIGHT_CM) {
+      add(
+        "height",
+        "Height",
+        formatHeightShort(c.heightCm),
+        10,
+        within(c.heightCm, pref.minHeightCm, pref.maxHeightCm, 0),
+        within(c.heightCm, pref.minHeightCm, pref.maxHeightCm, 5)
+      );
+    }
+    if (religions.length && c.religion) add("religion", "Religion", c.religion, 15, religions.includes(c.religion));
+    const community = shownCommunity(c.community);
+    if (communities.length && community) add("community", "Community", community, 10, communities.includes(community));
+    if (cities.length && c.city) {
+      const country = (c.country ?? "").trim();
+      const inIndia = country === "" || country.toLowerCase() === "india";
+      if (inIndia) {
+        const met = cities.some((city) => sameCity(city, c.city));
+        const state = (c.state || stateOf(c.city)).toLowerCase();
+        add("city", "City", c.city, 15, met, !met && state !== "" && preferredStates.has(state));
+      } else {
+        // A town abroad that shares its name with an Indian city is not that city.
+        add("city", "City", `${c.city}, ${country}`, 15, false);
+      }
+    }
     if (pref.minIncomeLakhs > 0) {
       add(
         "income",
@@ -140,11 +149,13 @@ export function createMatchScorer(
         c.annualIncomeLakhs >= pref.minIncomeLakhs * 0.8
       );
     }
-    if (maritalStatuses.length) add("marital", "Marital status", c.maritalStatus, 8, maritalStatuses.includes(c.maritalStatus));
-    if (educations.length) {
+    if (maritalStatuses.length && c.maritalStatus) {
+      add("marital", "Marital status", maritalStatusLabel(c.maritalStatus), 8, maritalStatuses.includes(c.maritalStatus));
+    }
+    if (educations.length && c.education) {
       add("education", "Education", c.education, 6, educations.some((e) => c.education.toLowerCase().includes(e.toLowerCase())));
     }
-    if (diets.length) add("diet", "Diet", c.diet, 6, diets.includes(c.diet));
+    if (diets.length && c.diet) add("diet", "Diet", dietLabel(c.diet), 6, diets.includes(c.diet));
 
     const missed = (key: string) => criteria.some((item) => item.key === key && !item.met);
     const passedMustHaves =
@@ -160,43 +171,12 @@ export function createMatchScorer(
   };
 }
 
-export function computeCompletionScore(p: Partial<{
-  fullName: string;
-  dateOfBirth: string;
-  religion: string;
-  community: string;
-  motherTongue: string;
-  city: string;
-  education: string;
-  college: string | null;
-  profession: string;
-  company: string | null;
-  fatherOccupation: string | null;
-  motherOccupation: string | null;
-  about: string;
-  hobbies: string;
-  contactPhone: string | null;
-}>): number {
-  let filled = 0;
-  const checks = [
-    Boolean(p.fullName),
-    Boolean(p.dateOfBirth),
-    Boolean(p.religion),
-    Boolean(p.community),
-    Boolean(p.motherTongue),
-    Boolean(p.city),
-    Boolean(p.education),
-    Boolean(p.college),
-    Boolean(p.profession),
-    Boolean(p.company),
-    Boolean(p.fatherOccupation),
-    Boolean(p.motherOccupation),
-    Boolean(p.about && p.about.length >= 25),
-    safeJsonArray(p.hobbies).length > 0,
-    Boolean(p.contactPhone),
-  ];
-  for (const c of checks) if (c) filled++;
-  return Math.round((filled / checks.length) * 100);
+/**
+ * The stored completion score: the weighted checklist in profile-tiers.ts. Pass the number of
+ * photos when it is known; without it the photo item counts as open.
+ */
+export function computeCompletionScore(profile: TierProfile, photoCount = 0): number {
+  return checklist(profile, { photoCount }).score;
 }
 
 /** "Active today" or "Active this week" for members seen recently; nothing for anyone else. */

@@ -165,7 +165,7 @@ function Conversation({ thread, myId, onBack, onEnded, onActivity }: { thread: T
           <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full"><Photo photo={thread.photos[0]} name={thread.fullName} tone={thread.avatarTone} /></span>
           <span className="min-w-0">
             <span className="block truncate font-semibold">{thread.fullName}, {thread.age}</span>
-            <span className="block truncate text-sm text-stone-600">{thread.profession}, {thread.city}</span>
+            <span className="block truncate text-sm text-stone-600">{[thread.profession, thread.city].filter(Boolean).join(", ")}</span>
           </span>
         </button>
         <button type="button" onClick={() => setDialog("menu")} className="icon-btn" aria-label="Conversation options"><MoreVertical className="h-5 w-5" /></button>

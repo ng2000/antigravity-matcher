@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+import { normaliseBirth } from "../src/lib/birth";
+import { citiesMatching, sameCity } from "../src/lib/constants";
 import { activeInterest, canTransition, decideSend, strongestInterest } from "../src/lib/interest-rules";
 import { calcAge, createMatchScorer } from "../src/lib/matching";
+import { formatPhone, normalisePhone, PHONE_MESSAGE, whatsappDigits } from "../src/lib/phone";
 import { sanitizeCandidateForViewer } from "../src/lib/privacy";
-import { ageProblem, dateSchema, newProfileCode } from "../src/lib/profile-rules";
+import { ageProblem, dateSchema, needsReviewAgain, newProfileCode, profileFields, storedBlanks } from "../src/lib/profile-rules";
+
+const root = typeof __dirname === "string" ? join(__dirname, "..") : process.cwd();
 
 const bornYearsAgo = (years: number, dayShift = 0) => {
   const d = new Date();
@@ -18,6 +25,10 @@ test("legal age: 21 for men, 18 for women, counted to the day", () => {
   assert.ok(ageProblem(bornYearsAgo(20), "Male"));
   assert.equal(ageProblem(bornYearsAgo(21, -1), "Male"), null);
   assert.equal(calcAge(bornYearsAgo(30, -1)), 30);
+  // The wording names brides and grooms and says what to check.
+  assert.equal(ageProblem(bornYearsAgo(18, 2), "Female"), "Brides must be 18 or older. Check the year of birth.");
+  assert.equal(ageProblem(bornYearsAgo(20), "Male"), "Grooms must be 21 or older. Check the year of birth.");
+  assert.equal(ageProblem(bornYearsAgo(95), "Female"), "Check the year of birth.");
 });
 
 test("dates must exist and be in the past", () => {
@@ -58,6 +69,282 @@ test("matching follows the member's own preferences", () => {
   assert.ok(!createMatchScorer(open)(person).criteria.some((c) => c.key === "religion"), "unstated preferences aren't scored");
 });
 
+// Every preference stated, so each criterion is there to be left out.
+const stated = { ...open, minHeightCm: 155, maxHeightCm: 175, religions: '["Jain"]', communities: '["Marwari"]', cities: '["Pune"]', maritalStatuses: '["Never Married"]', educations: '["MBA"]', diets: '["Jain"]' };
+
+test("a value the profile has not answered is never scored or printed", () => {
+  const complete = createMatchScorer(stated)(person);
+  assert.deepEqual(complete.criteria.map((c) => c.key), ["age", "height", "religion", "community", "city", "marital", "education", "diet"]);
+  assert.ok(complete.criteria.every((c) => c.met));
+  assert.equal(complete.score, 100);
+
+  const blanks: [string, Partial<typeof person>, Partial<typeof stated>][] = [
+    ["height", { heightCm: 0 }, { minHeightCm: 140, maxHeightCm: 200 }],
+    ["marital", { maritalStatus: "" }, { maritalStatuses: "[]" }],
+    ["diet", { diet: "" }, { diets: "[]" }],
+    ["religion", { religion: "" }, { religions: "[]" }],
+    ["education", { education: "" }, { educations: "[]" }],
+    ["city", { city: "" }, { cities: "[]" }],
+    ["community", { community: "" }, { communities: "[]" }],
+    ["community", { community: "Prefer not to say" }, { communities: "[]" }],
+  ];
+  for (const [key, blank, unstated] of blanks) {
+    const someone = { ...person, ...blank };
+    const result = createMatchScorer(stated)(someone);
+    assert.ok(!result.criteria.some((c) => c.key === key), `${key} is left out, not missed`);
+    assert.equal(result.criteria.length, complete.criteria.length - 1);
+    // Exactly as if the member had never stated that preference: the blank costs nothing.
+    assert.equal(result.score, createMatchScorer({ ...stated, ...unstated })(someone).score, `${key}: no change to the score`);
+    assert.equal(result.score, 100);
+    const printed = [...result.criteria.map((c) => c.value), ...result.reasons];
+    assert.ok(printed.every((value) => value.trim() !== ""), "no empty value");
+    for (const never of ["0'0", "Prefer not to say", "-1"]) assert.ok(!printed.join(" | ").includes(never), `${never} in ${printed.join(" | ")}`);
+  }
+
+  // A blank is not a miss either: the essential flags look only at what was answered.
+  const strict = createMatchScorer({ ...stated, religions: '["Sikh"]', mustHaveReligion: true });
+  assert.equal(strict(person).passedMustHaves, false);
+  assert.equal(strict({ ...person, religion: "" }).passedMustHaves, true);
+
+  // A new profile with nothing answered shows only its age.
+  const empty = { ...person, heightCm: 0, maritalStatus: "", religion: "", community: "", city: "", education: "", diet: "", annualIncomeLakhs: 0 };
+  assert.deepEqual(createMatchScorer(stated)(empty).criteria.map((c) => c.key), ["age"]);
+  // Stored values keep their spelling; what is printed is in sentence case.
+  const printedValues = createMatchScorer({ ...open, maritalStatuses: '["Never Married"]', diets: '["Non-Vegetarian"]' })({ ...person, diet: "Non-Vegetarian" }).criteria.map((c) => c.value);
+  assert.deepEqual(printedValues.slice(1), ["Never married", "Non-vegetarian"]);
+});
+
+test("a height range of 140 to 200 or wider is not a preference", () => {
+  const heights = (minHeightCm: number, maxHeightCm: number) => createMatchScorer({ ...open, minHeightCm, maxHeightCm })(person).criteria.filter((c) => c.key === "height");
+  assert.deepEqual(heights(140, 200), []);
+  assert.deepEqual(heights(137, 218), [], "the bureau brief's full range");
+  assert.deepEqual(heights(150, 200), [{ key: "height", label: "Height", value: "5'4\"", met: true }]);
+  assert.equal(heights(140, 160)[0]?.met, false);
+  // With nothing but an open range, only the age is left, so a card has no "Fits 1 of 1" to show.
+  assert.deepEqual(createMatchScorer(open)(person).criteria.map((c) => c.key), ["age"]);
+});
+
+test("cities: metro areas, people abroad and the same state", () => {
+  assert.equal(sameCity("Delhi NCR", "Noida"), true);
+  assert.equal(sameCity("Goa", "Madgaon"), true);
+  assert.equal(sameCity("Mumbai", "Thane"), true);
+  assert.equal(sameCity("Mumbai", "Navi Mumbai"), true);
+  assert.equal(sameCity("delhi ncr", " gurugram "), true, "case and spaces are ignored");
+  assert.equal(sameCity("Noida", "Delhi NCR"), true, "older profiles in Noida are stored as Delhi NCR");
+  assert.equal(sameCity("Noida", "Gurugram"), false, "two towns of one area are still two cities");
+  assert.equal(sameCity("Pune", "Mumbai"), false);
+  assert.equal(sameCity("Pune", ""), false);
+  assert.deepEqual(citiesMatching("Delhi NCR"), ["Delhi NCR", "Delhi", "New Delhi", "Noida", "Greater Noida", "Gurugram", "Ghaziabad", "Faridabad"]);
+  assert.deepEqual(citiesMatching("Mumbai"), ["Mumbai", "Navi Mumbai", "Thane"]);
+  assert.deepEqual(citiesMatching("Goa"), ["Goa", "Panjim", "Madgaon", "Mormugao", "Mapusa", "Ponda", "Vasco da Gama"]);
+  assert.deepEqual(citiesMatching("Thane"), ["Thane", "Mumbai"]);
+  assert.deepEqual(citiesMatching("Pune"), ["Pune"]);
+  assert.deepEqual(citiesMatching(""), []);
+
+  const city = (cities: string[], someone: Partial<typeof person> & { state?: string; country?: string }, mustHaveLocation = false, options = {}) => {
+    const result = createMatchScorer({ ...open, cities: JSON.stringify(cities), mustHaveLocation }, options)({ ...person, ...someone });
+    return { ...result.criteria.find((c) => c.key === "city"), score: result.score, passed: result.passedMustHaves };
+  };
+  assert.equal(city(["Delhi NCR"], { city: "Noida" }).met, true);
+  assert.equal(city(["Goa"], { city: "Madgaon" }, true).passed, true);
+
+  // A member living in Salem, Oregon is not counted as living in Salem, Tamil Nadu.
+  const abroad = city(["Salem"], { city: "Salem", country: "United States" }, true);
+  assert.deepEqual([abroad.met, abroad.value, abroad.passed], [false, "Salem, United States", false]);
+  assert.equal(city(["Salem"], { city: "Salem", country: "India" }, true).met, true);
+  assert.equal(city(["Salem"], { city: "Salem" }).met, true, "a missing country means India");
+
+  // A city in the same state as a preferred one: half credit for ranking, shown as not met.
+  const stateOf = (name: string) => ({ Mumbai: "Maharashtra", Satara: "Maharashtra", Jaipur: "Rajasthan" } as Record<string, string>)[name];
+  const near = city(["Mumbai"], { city: "Satara" }, false, { stateOf });
+  const far = city(["Mumbai"], { city: "Jaipur" }, false, { stateOf });
+  const there = city(["Mumbai"], { city: "Mumbai" }, false, { stateOf });
+  assert.deepEqual([there.met, near.met, far.met], [true, false, false]);
+  assert.ok(there.score > near.score && near.score > far.score, `${there.score} > ${near.score} > ${far.score}`);
+  assert.equal(city(["Mumbai"], { city: "Satara" }, true, { stateOf }).passed, false, "the same state does not satisfy an essential city");
+  // The profile's own state is used when it is known, and the app's city list when no resolver is given.
+  assert.equal(city(["Mumbai"], { city: "Karad", state: "Maharashtra" }).score, near.score);
+  assert.equal(city(["Mumbai"], { city: "Nashik" }).score, near.score);
+  assert.equal(city(["Mumbai"], { city: "Karad" }).score, far.score, "a town nobody can place earns nothing");
+});
+
+test("phone numbers are stored one way and shown one way", () => {
+  for (const typed of ["98765 43210", "09876543210", "+91 98765 43210", "+91-98765-43210", "(98765) 43210", "9876.543.210", "+91 098765 43210"]) {
+    assert.equal(normalisePhone(typed), "+919876543210", typed);
+  }
+  assert.equal(normalisePhone("+971 50 123 4567"), "+971501234567");
+  assert.equal(normalisePhone("+1 (415) 555-2671"), "+14155552671");
+  for (const bad of ["12345", "", "   ", "abcdefghij", "98765 4321", "919876543210", "00971501234567", "+1234567", "+1234567890123456", "98765 43210 x", null, undefined]) {
+    assert.equal(normalisePhone(bad), null, String(bad));
+  }
+  assert.equal(PHONE_MESSAGE, "Enter a 10 digit mobile number, or add the country code, for example +971 50 123 4567.");
+
+  assert.equal(formatPhone("+919876543210"), "+91 98765 43210");
+  assert.equal(formatPhone("98765-43210"), "+91 98765 43210", "a number stored before this rule is tidied when shown");
+  assert.equal(formatPhone("+971501234567"), "+971501234567");
+  assert.equal(formatPhone(" 12345 "), "12345", "what cannot be read is shown as stored");
+  assert.equal(formatPhone(null), "");
+
+  assert.equal(`https://wa.me/${whatsappDigits("98765 43210")}`, "https://wa.me/919876543210");
+  assert.equal(whatsappDigits("+971 50 123 4567"), "971501234567");
+  assert.equal(whatsappDigits("12345"), null, "no country code can be worked out, so no link");
+  assert.equal(whatsappDigits(null), null);
+});
+
+test("birth answers: a new date resets a narrowing, and an answer never becomes empty", () => {
+  type Stored = Parameters<typeof normaliseBirth>[0];
+  type Sent = Parameters<typeof normaliseBirth>[1];
+  const data = (current: Stored, patch: Sent) => {
+    const result = normaliseBirth(current, patch);
+    if (!result.ok) throw new Error(`refused: ${JSON.stringify(result)}`);
+    return result.data;
+  };
+  const refused = (current: Stored, patch: Sent) => {
+    const result = normaliseBirth(current, patch);
+    if (result.ok) throw new Error(`accepted: ${JSON.stringify(result)}`);
+    return [result.field, result.message];
+  };
+  const rough = { dateOfBirth: "1996-03-14", birthTimeStatus: "ROUGH", birthTime: null, birthTimeBand: "04:00-05:39" };
+  const starChosen = { dateOfBirth: "1996-03-14", birthTimeStatus: "UNKNOWN", birthTime: null, birthTimeBand: "05:41-24:00" };
+  const exact = { dateOfBirth: "1996-03-14", birthTimeStatus: "EXACT", birthTime: "06:45", birthTimeBand: null };
+  const notAsked = { dateOfBirth: "1996-03-14", birthTimeStatus: null, birthTime: null, birthTimeBand: null };
+
+  // The Moon's changes belong to the old date: a rough time goes back to its named part, and a
+  // time that is not known loses the part chosen from the birth star question.
+  assert.deepEqual(data(rough, { dateOfBirth: "1996-03-15" }), { birthTimeBand: "04:00-08:00" });
+  assert.deepEqual(data(starChosen, { dateOfBirth: "1996-03-15" }), { birthTimeBand: null });
+  assert.deepEqual(data(rough, { dateOfBirth: "1996-03-14" }), {}, "the same date changes nothing");
+  assert.deepEqual(data(exact, { dateOfBirth: "1996-03-15" }), {});
+  assert.deepEqual(data({ ...rough, birthTimeBand: "04:00-08:00" }, { dateOfBirth: "1996-03-15" }), {}, "a named part has nothing to reset");
+  assert.deepEqual(data(rough, { dateOfBirth: "1996-03-15", birthTimeStatus: "ROUGH", birthTimeBand: "05:41-08:00" }), { birthTimeStatus: "ROUGH", birthTime: null, birthTimeBand: "04:00-08:00" });
+
+  // Saving another field keeps a narrowing, and so does sending its named part again. Another part replaces it.
+  assert.deepEqual(data(rough, {}), {});
+  assert.deepEqual(data(rough, { birthPlace: "Sangli, Maharashtra" }), {});
+  assert.equal(data(rough, { birthTimeStatus: "ROUGH", birthTimeBand: "04:00-08:00" }).birthTimeBand, "04:00-05:39");
+  assert.equal(data(rough, { birthTimeBand: "05:41-08:00" }).birthTimeBand, "05:41-08:00");
+  assert.equal(data(rough, { birthTimeStatus: "ROUGH", birthTimeBand: "08:00-12:00" }).birthTimeBand, "08:00-12:00");
+
+  // Older callers send only a time. Clearing the time of an exact profile means "I do not know it".
+  assert.deepEqual(data(exact, { birthTime: null }), { birthTimeStatus: "UNKNOWN", birthTime: null, birthTimeBand: null });
+  assert.deepEqual(data(notAsked, { birthTime: "10:30" }), { birthTimeStatus: "EXACT", birthTime: "10:30", birthTimeBand: null });
+  assert.deepEqual(data(rough, { birthTime: "10:30" }), { birthTimeStatus: "EXACT", birthTime: "10:30", birthTimeBand: null });
+  assert.deepEqual(data(notAsked, { birthTime: null }), { birthTime: null }, "nobody who was never asked is marked as not knowing");
+  assert.equal(data(starChosen, { birthTime: null }).birthTimeStatus, "UNKNOWN");
+  assert.equal(data(starChosen, { birthTime: null }).birthTimeBand, "05:41-24:00");
+  for (const stored of [exact, rough, starChosen, { ...notAsked, birthTimeStatus: "NOT_USED" }]) {
+    for (const patch of [{ birthTime: null }, { birthTimeBand: null }, { birthPlace: null }, { dateOfBirth: "1990-01-01" }]) {
+      const result = normaliseBirth(stored, patch);
+      if (result.ok && "birthTimeStatus" in result.data) assert.ok(result.data.birthTimeStatus, `the answer became empty: ${JSON.stringify([stored, patch])}`);
+    }
+  }
+  assert.deepEqual(refused(exact, { birthTimeStatus: null }), ["birthTimeStatus", "Select one of the answers."]);
+
+  // The four answers.
+  assert.deepEqual(data(notAsked, { birthTimeStatus: "EXACT", birthTime: "06:45" }), { birthTimeStatus: "EXACT", birthTime: "06:45", birthTimeBand: null });
+  assert.deepEqual(refused(notAsked, { birthTimeStatus: "EXACT" }), ["birthTime", "Enter the hour and minute, for example 6 and 45."]);
+  assert.deepEqual(refused(notAsked, { birthTimeStatus: "EXACT", birthTime: "25:99" }), ["birthTime", "Enter the hour and minute, for example 6 and 45."]);
+  assert.deepEqual(data(exact, { birthTimeStatus: "ROUGH", birthTimeBand: "20:00-24:00" }), { birthTimeStatus: "ROUGH", birthTime: null, birthTimeBand: "20:00-24:00" });
+  assert.deepEqual(refused(exact, { birthTimeStatus: "ROUGH" }), ["birthTimeBand", "Select the part of the day."]);
+  assert.deepEqual(refused(exact, { birthTimeStatus: "ROUGH", birthTimeBand: "04:00-09:00" }), ["birthTimeBand", "Select the part of the day."], "four hours at most");
+  assert.deepEqual(refused(starChosen, { birthTimeStatus: "ROUGH" }), ["birthTimeBand", "Select the part of the day."], "the part of another answer is not carried over");
+  assert.deepEqual(data(rough, { birthTimeStatus: "UNKNOWN" }), { birthTimeStatus: "UNKNOWN", birthTime: null, birthTimeBand: null });
+  assert.deepEqual(data(starChosen, { birthTimeStatus: "UNKNOWN" }), { birthTimeStatus: "UNKNOWN", birthTime: null, birthTimeBand: null }, "kept only when the request sends it");
+  assert.equal(data(starChosen, { birthTimeStatus: "UNKNOWN", birthTimeBand: "05:41-24:00" }).birthTimeBand, "05:41-24:00");
+  assert.equal(data({ ...starChosen, birthTimeBand: null }, { birthTimeBand: "00:00-05:39" }).birthTimeBand, "00:00-05:39");
+  assert.deepEqual(data(starChosen, { birthPlace: "Pune, Maharashtra" }), {}, "another field keeps the chosen part");
+  assert.deepEqual(data(exact, { birthTimeStatus: "NOT_USED", birthPlace: "Pune" }), {
+    birthTimeStatus: "NOT_USED", birthTime: null, birthTimeBand: null, birthPlace: null, birthLat: null, birthLng: null, birthTz: null,
+    rashi: null, nakshatra: null, manglik: null, shareHoroscope: false,
+  });
+  assert.ok(!("gotra" in data(exact, { birthTimeStatus: "NOT_USED" })), "the gotra is left as it is");
+  assert.deepEqual(refused(notAsked, { birthTimeBand: "04:00-08:00" }), ["birthTimeStatus", "Select one of the answers."]);
+});
+
+test("the migration only adds, and never guesses an answer", () => {
+  const sql = readFileSync(join(root, "prisma", "migrations", "20261227000000_profile_tiers_birth_details", "migration.sql"), "utf8");
+  const statements = sql.replace(/--.*$/gm, "").split(";").map((statement) => statement.replace(/\s+/g, " ").trim()).filter(Boolean);
+  // Nothing is removed, renamed or retyped, in the statements or anywhere else in the file.
+  assert.doesNotMatch(sql, /\bDROP\b|\bRENAME\b|\bTRUNCATE\b|\bDELETE\b|ALTER\s+TYPE|\bTYPE\b|SET\s+DATA|SET\s+NOT\s+NULL/i);
+  assert.ok(statements.every((statement) => /^(ALTER TABLE "CandidateProfile" (ADD|ALTER) COLUMN|UPDATE "CandidateProfile")/.test(statement)), statements.map((x) => x.slice(0, 40)).join(" | "));
+  for (const column of ["birthTimeStatus", "birthTimeBand", "birthLat", "birthLng", "birthTz", "children", "detailsConfirmedAt"]) {
+    assert.match(statements[0], new RegExp(`ADD COLUMN "${column}" (TEXT|DOUBLE PRECISION|TIMESTAMP\\(3\\))(,|$)`), `${column} is added as a nullable column`);
+  }
+  assert.doesNotMatch(statements[0], /NOT NULL|DEFAULT/);
+  const defaults: [string, string][] = [["heightCm", "0"], ["maritalStatus", "''"], ["familyType", "''"], ["familyValues", "''"], ["siblingsCount", "-1"], ["diet", "''"], ["drinking", "''"], ["smoking", "''"], ["annualIncomeLakhs", "0"], ["visibleToBureaus", "false"], ["verificationStatus", "'PENDING'"], ["completionScore", "0"]];
+  for (const [column, value] of defaults) assert.ok(statements[1].includes(`ALTER COLUMN "${column}" SET DEFAULT ${value}`), `${column} defaults to ${value}`);
+
+  const updates = statements.filter((statement) => statement.startsWith("UPDATE"));
+  assert.equal(updates.length, 3, "exactly three statements touch existing rows");
+  assert.equal(statements.length, 5);
+
+  // (1) Only a stored birth time answers the birth question. A stored place alone does not, and
+  // nobody is marked as "time not known" on their behalf.
+  assert.equal(updates[0], `UPDATE "CandidateProfile" SET "birthTimeStatus" = 'EXACT' WHERE "birthTime" IS NOT NULL`);
+  assert.doesNotMatch(sql, /UNKNOWN/, "no statement sets UNKNOWN");
+  assert.equal(updates.filter((statement) => statement.includes("birthTimeStatus")).length, 1);
+
+  // (2) Bureau clients and demonstration rows are confirmed. A demonstration row is matched by
+  // its exact code and its account email, never by a prefix: one real code in sixteen begins SUT-D.
+  assert.doesNotMatch(sql, /LIKE\s+'SUT-D/i);
+  assert.ok(updates[1].includes(`"profileCode" ~ '^SUT-D[0-9]{4}$'`));
+  assert.ok(updates[1].includes(`LIKE '%@demo.sutra.example'`));
+  assert.ok(updates[1].includes(`c."userId" IS NULL`));
+  assert.match(updates[1], /^UPDATE "CandidateProfile" c SET "detailsConfirmedAt" = c\."createdAt" WHERE/);
+  const demoCode = /^SUT-D[0-9]{4}$/;
+  assert.ok(demoCode.test("SUT-D0042"));
+  assert.ok(!demoCode.test("SUT-D3A91F0C"), "a real member whose code begins with SUT-D is still asked");
+  assert.ok(Array.from({ length: 400 }, newProfileCode).every((code) => !demoCode.test(code)));
+
+  // (3) Unfinished members only, and a value is blanked only where it still holds its old default.
+  assert.ok(updates[2].endsWith(`WHERE "onboardedAt" IS NULL AND "userId" IS NOT NULL`));
+  const sets = updates[2].slice(updates[2].indexOf(" SET ") + 5, updates[2].lastIndexOf(" WHERE ")).split(/, (?=")/);
+  assert.deepEqual(sets.map((set) => /^"(\w+)" = /.exec(set)?.[1]), ["heightCm", "maritalStatus", "familyType", "familyValues", "siblingsCount", "diet", "drinking", "smoking", "visibleToBureaus"]);
+  for (const set of sets) {
+    const column = /^"(\w+)" = /.exec(set)?.[1];
+    if (column === "visibleToBureaus") assert.equal(set, `"visibleToBureaus" = false`);
+    else assert.match(set, new RegExp(`^"${column}" = CASE WHEN .* ELSE "${column}" END$`), `${column} keeps what the member chose`);
+  }
+  for (const kept of ["rashi", "nakshatra", "manglik", "birthPlace", "about"]) assert.ok(!updates.some((statement) => statement.includes(`"${kept}" =`)), `${kept} is never rewritten`);
+});
+
+test("a reviewed profile goes back for review when what was reviewed changes", () => {
+  const stored = { fullName: "Asha Rao", gender: "Female", dateOfBirth: "1996-03-14", maritalStatus: "Never Married", religion: "Hindu", community: "Brahmin", education: "MBA / PGDM", profession: "Teacher", company: null, annualIncomeLakhs: 0, about: "Hello" };
+  for (const change of [{ fullName: "Asha Rao Kulkarni" }, { gender: "Male" }, { dateOfBirth: "1995-03-14" }, { maritalStatus: "Divorced" }, { religion: "Jain" }, { community: "Maratha" }, { education: "Ph.D" }, { profession: "Professor" }, { company: "Infosys" }, { annualIncomeLakhs: 12 }, { about: "Hello there" }]) {
+    assert.equal(needsReviewAgain(stored, change), true, JSON.stringify(change));
+  }
+  assert.equal(needsReviewAgain(stored, {}), false);
+  assert.equal(needsReviewAgain(stored, { fullName: " Asha Rao ", company: "", about: "Hello", annualIncomeLakhs: 0 }), false, "the same values, sent again");
+  // Height, family, lifestyle and contact details are not what the review vouched for.
+  assert.equal(needsReviewAgain(stored, { heightCm: 170, diet: "Vegan", city: "Pune", contactPhone: "+919876543210", familyType: "Joint" } as never), false);
+});
+
+test("shared field rules: required answers, and blanks that mean not answered", () => {
+  const ok = (key: keyof typeof profileFields, value: unknown) => profileFields[key].safeParse(value).success;
+  const message = (key: keyof typeof profileFields, value: unknown) => profileFields[key].safeParse(value).error?.issues[0]?.message;
+  assert.deepEqual([ok("heightCm", 120), ok("heightCm", 220), ok("heightCm", 119), ok("heightCm", 221), ok("heightCm", 0), ok("heightCm", null)], [true, true, false, false, false, false]);
+  assert.equal(message("heightCm", 0), "Select a height.");
+  assert.equal(message("heightCm", null), "Select a height.");
+  assert.equal(message("maritalStatus", ""), "Select a marital status.");
+  assert.equal(message("diet", null), "Select a diet.", "diet is a required answer, so it cannot be blanked");
+  assert.equal(message("children", "MAYBE"), "Select yes or no for children.");
+  assert.deepEqual([ok("children", null), ok("children", "NONE"), ok("children", "WITH_ME"), ok("children", "ELSEWHERE")], [true, true, true, true]);
+  for (const key of ["familyType", "familyValues", "siblingsCount", "drinking", "smoking"] as const) assert.equal(ok(key, null), true, `${key} may be left blank`);
+  assert.deepEqual([ok("siblingsCount", 0), ok("siblingsCount", -1), ok("familyType", "Joint"), ok("familyType", "")], [true, false, true, false]);
+  assert.deepEqual([ok("community", ""), ok("community", "Prefer not to say")], [true, true]);
+  assert.deepEqual(["EXACT", "ROUGH", "UNKNOWN", "NOT_USED", "", "exact"].map((status) => ok("birthTimeStatus", status)), [true, true, true, true, false, false]);
+  assert.equal(message("birthTimeStatus", ""), "Select one of the answers.");
+  assert.equal(message("birthTime", "25:99"), "Enter the hour and minute, for example 6 and 45.");
+  assert.equal(message("birthTimeBand", "08:00-04:00"), "Select the part of the day.");
+  assert.deepEqual([ok("birthTimeBand", "20:00-24:00"), ok("birthTimeBand", null), ok("birthTime", "06:45"), ok("birthTime", null)], [true, true, true, true]);
+  assert.deepEqual([ok("cityId", 1275339), ok("cityId", 0), ok("cityId", "1275339"), ok("birthPlaceId", null)], [true, false, false, true]);
+  assert.equal(profileFields.birthPlaceCountry.parse("ae"), "AE");
+  assert.equal(ok("birthPlaceCountry", "UAE"), false);
+
+  assert.deepEqual(storedBlanks({ familyType: null, familyValues: "Liberal", siblingsCount: null, drinking: null, smoking: "No", about: "x" }), { familyType: "", familyValues: "Liberal", siblingsCount: -1, drinking: "", smoking: "No", about: "x" });
+  assert.deepEqual(storedBlanks({ siblingsCount: 0 }), { siblingsCount: 0 });
+});
+
 test("private details stay private until a match", () => {
   const profile = { id: "a", dateOfBirth: "1998-04-02", managedByBureauId: null, hideContactInfo: true, contactPhone: "123", contactEmail: "a@b.c" };
   const seen = (viewerRole: string, hasMutualMatch = false, over = {}) =>
@@ -69,6 +356,19 @@ test("private details stay private until a match", () => {
   assert.equal(seen("USER", true).contactPhone, "123");
   assert.equal(seen("USER", false, { hideContactInfo: false }).dateOfBirth, "", "a public phone doesn't expose the birth date");
   assert.equal(seen("BUREAU", false, { managedByBureauId: "b" }).contactPhone, "123");
+
+  // The answer to the birth time question and the part of the day are as private as the time itself.
+  const birth = { shareHoroscope: false, rashi: "Mesha (Aries)", birthTime: null, birthPlace: "Pune", birthTimeStatus: "ROUGH", birthTimeBand: "04:00-08:00" };
+  const birthSeen = (viewerRole: string, hasMutualMatch: boolean, over = {}) => {
+    const v = seen(viewerRole, hasMutualMatch, { ...birth, ...over }) as unknown as typeof birth;
+    return [v.rashi, v.birthPlace, v.birthTimeStatus, v.birthTimeBand];
+  };
+  assert.deepEqual(birthSeen("USER", false), [null, null, null, null]);
+  assert.deepEqual(birthSeen("USER", true), [null, null, null, null], "a match alone shows nothing while sharing is off");
+  assert.deepEqual(birthSeen("USER", false, { shareHoroscope: true }), ["Mesha (Aries)", null, null, null]);
+  assert.deepEqual(birthSeen("USER", true, { shareHoroscope: true }), ["Mesha (Aries)", "Pune", "ROUGH", "04:00-08:00"]);
+  assert.equal(birthSeen("USER", false, { shareHoroscope: true, birthTimeStatus: "NOT_USED" })[2], null, "\"We do not use horoscopes\" is never shown to others");
+  assert.deepEqual(birthSeen("ADMIN", false), ["Mesha (Aries)", "Pune", "ROUGH", "04:00-08:00"]);
 });
 
 test("profile codes don't repeat", () => {

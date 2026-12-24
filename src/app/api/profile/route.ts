@@ -106,6 +106,8 @@ export async function PATCH(req: Request) {
     (key) => fields[key] !== undefined && fields[key] !== current[key]
   );
   const stars = await horoscopeChanges(current.id, fields);
+  // The score counts the core details from the moment a profile is shown, which may be this request.
+  const onboardedAt = current.onboardedAt ?? (completeOnboarding ? new Date() : null);
   const { id: _id, ...result } = await prisma.$transaction(async (tx) => {
     const updated = await tx.candidateProfile.update({
       where: { id: current.id },
@@ -113,9 +115,9 @@ export async function PATCH(req: Request) {
         ...fields,
         ...stars,
         hobbies: merged.hobbies,
-        completionScore: computeCompletionScore(merged),
+        completionScore: computeCompletionScore({ ...merged, onboardedAt }),
         ...(identityChanged && current.verificationStatus === "VERIFIED" ? { verificationStatus: "PENDING" } : {}),
-        ...(completeOnboarding && !current.onboardedAt ? { onboardedAt: new Date() } : {}),
+        ...(completeOnboarding && !current.onboardedAt ? { onboardedAt } : {}),
       },
     });
     if (fields.fullName) await tx.user.update({ where: { id: user.id }, data: { fullName: fields.fullName } });

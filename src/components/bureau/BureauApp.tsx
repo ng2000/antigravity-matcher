@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, DIETS, PIPELINE_STAGES, RELIGIONS } from "@/lib/constants";
 import { formatIncome } from "@/lib/matching";
+import { shownCommunity } from "@/lib/profile-tiers";
 import { AccountSettings } from "../AccountSettings";
 import { AppShell, PageTitle, ToastProvider } from "../AppShell";
 import { Photo } from "../PhotoGallery";
@@ -27,6 +28,11 @@ function Pill({ className, children }: { className: string; children: React.Reac
 
 function PersonRow({ c, onOpen, children }: { c: BureauCandidate; onOpen: () => void; children: React.ReactNode }) {
   const met = c.criteria.filter((x) => x.met).length;
+  // Only what the person has answered: no empty community, no income that was never given.
+  const work = [c.profession, c.city].filter(Boolean).join(", ");
+  const facts = [role(c.gender), c.religion, shownCommunity(c.community), c.annualIncomeLakhs > 0 ? formatIncome(c.annualIncomeLakhs) : ""].filter(Boolean).join(", ");
+  // One criterion on its own ("Fits 1 of 1") says nothing.
+  const ranked = c.criteria.length > 1;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
       <button type="button" onClick={onOpen} className="flex min-w-[240px] flex-1 items-center gap-4 text-left">
@@ -36,13 +42,13 @@ function PersonRow({ c, onOpen, children }: { c: BureauCandidate; onOpen: () => 
             <span className="truncate">{c.fullName}, {c.age}</span>
             {c.verificationStatus === "VERIFIED" && <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" aria-label="Reviewed by Sutra" />}
           </span>
-          <span className="block text-[15px] text-stone-700">{c.profession}, {c.city}</span>
-          <span className="block text-sm text-stone-500">{role(c.gender)}, {c.religion}, {c.community}, {formatIncome(c.annualIncomeLakhs)}</span>
+          {work && <span className="block text-[15px] text-stone-700">{work}</span>}
+          <span className="block text-sm text-stone-500">{facts}</span>
         </span>
       </button>
-      {(c.criteria.length > 0 || c.bureauNote) && (
+      {(ranked || c.bureauNote) && (
         <span className="flex flex-wrap items-center gap-2">
-          {c.criteria.length > 0 && <Pill className="bg-amber-100 text-amber-900">Fits {met} of {c.criteria.length}</Pill>}
+          {ranked && <Pill className="bg-amber-100 text-amber-900">Fits {met} of {c.criteria.length}</Pill>}
           {c.bureauNote && <Pill className={stageOf(c.bureauNote.pipelineStage).color}>{stageOf(c.bureauNote.pipelineStage).label}</Pill>}
         </span>
       )}

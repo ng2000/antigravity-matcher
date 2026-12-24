@@ -169,8 +169,6 @@ export async function POST(req: Request) {
             fullName: data.fullName,
             gender,
             dateOfBirth: data.dateOfBirth!,
-            heightCm: gender === "Male" ? 175 : 163,
-            maritalStatus: "Never Married",
             religion: data.religion!,
             community: data.community!,
             motherTongue: "",

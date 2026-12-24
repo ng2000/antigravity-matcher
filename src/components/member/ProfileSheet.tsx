@@ -3,7 +3,9 @@
 import { Ban, Bookmark, Building2, Check, FileText, Flag, Heart, Mail, MessageCircle, Minus, Phone, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
+import { CREATED_BY_LABEL } from "@/lib/constants";
+import { safeJsonArray } from "@/lib/matching";
+import { factRows } from "@/lib/profile-tiers";
 import { BiodataModal } from "../BiodataModal";
 import { PhotoCarousel } from "../PhotoGallery";
 import { Button, Field, Sheet, useToast } from "../ui";
@@ -148,6 +150,11 @@ export function ProfileSheet({
 }) {
   const [dialog, setDialog] = useState<"report" | "block" | "biodata" | null>(null);
   const hobbies = safeJsonArray(c.hobbies);
+  const about = c.about.trim();
+  // Facts with no answer, and "Prefer not to say", are left out, and so is a group with nothing in it.
+  const facts = factRows(c);
+  const horoscope = facts.find((group) => group.key === "horoscope");
+  const createdBy = CREATED_BY_LABEL[c.managedByLabel];
   const met = c.criteria.filter((x) => x.met).length;
   const locked = c.blurPhotos && c.interest?.status !== "ACCEPTED" && !preview && !(bureauName && c.contactUnlocked);
   const heading = "mb-3 text-lg font-semibold";
@@ -173,7 +180,7 @@ export function ProfileSheet({
         <div className="space-y-7 p-5 sm:p-6">
           <div>
             <h3 className="font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
-            <p className="mt-1 text-stone-600">{c.profession}, {c.city}</p>
+            {(c.profession || c.city) && <p className="mt-1 text-stone-600">{[c.profession, c.city].filter(Boolean).join(", ")}</p>}
             <div className="mt-3 flex flex-wrap gap-2 text-sm">
               {c.verificationStatus === "VERIFIED" && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-700"><ShieldCheck className="h-4 w-4" aria-hidden="true" /> Reviewed by Sutra</span>
@@ -181,7 +188,7 @@ export function ProfileSheet({
               {c.managedByBureau ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 font-medium text-amber-800"><Building2 className="h-4 w-4" aria-hidden="true" /> Represented by {c.managedByBureau.businessName}</span>
               ) : (
-                <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">Profile created by {c.managedByLabel.toLowerCase()}</span>
+                createdBy && <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">{createdBy}</span>
               )}
             </div>
           </div>
@@ -196,7 +203,7 @@ export function ProfileSheet({
             </section>
           )}
 
-          {c.criteria.length > 0 && !preview && (
+          {c.criteria.length > 1 && !preview && (
             <section>
               <h4 className={heading}>{bureauName ? `Fits ${met} of ${c.criteria.length} points in this brief` : `Fits ${met} of your ${c.criteria.length} preferences`}</h4>
               <ul className="grid gap-x-5 gap-y-2 text-[15px] sm:grid-cols-2">
@@ -210,32 +217,29 @@ export function ProfileSheet({
             </section>
           )}
 
-          <section>
-            <h4 className={heading}>About</h4>
-            <p className="whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>
-            {hobbies.length > 0 && (
-              <ul className="mt-3 flex flex-wrap gap-2">
-                {hobbies.map((h) => <li key={h} className="rounded-full border border-stone-300 px-3 py-1 text-sm text-stone-700">{h}</li>)}
-              </ul>
-            )}
-          </section>
-          <section>
-            <h4 className={heading}>Background</h4>
-            <Facts rows={[["Height", formatHeight(c.heightCm)], ["Marital status", c.maritalStatus], ["Religion", c.religion], ["Community", c.community], ["Mother tongue", c.motherTongue], ["Lives in", [c.city, c.state].filter(Boolean).join(", ")]]} />
-          </section>
-          <section>
-            <h4 className={heading}>Education and work</h4>
-            <Facts rows={[["Education", c.education], ["College", c.college], ["Profession", c.profession], ["Company", c.company], ["Income", formatIncome(c.annualIncomeLakhs)]]} />
-          </section>
-          <section>
-            <h4 className={heading}>Family and lifestyle</h4>
-            <Facts rows={[["Family", `${c.familyType}, ${c.familyValues.toLowerCase()} values`], ["Father", c.fatherOccupation], ["Mother", c.motherOccupation], ["Siblings", c.siblingsCount === 0 ? "None" : String(c.siblingsCount)], ["Diet", c.diet], ["Drinking", c.drinking], ["Smoking", c.smoking]]} />
-          </section>
-          {(c.rashi || c.nakshatra || c.manglik || c.gotra || c.birthTime || c.birthPlace) && (
+          {(about || hobbies.length > 0) && (
             <section>
-              <h4 className={heading}>Horoscope</h4>
-              <Facts rows={[["Rashi", c.rashi], ["Nakshatra", c.nakshatra], ["Manglik", c.manglik], ["Gotra", c.gotra], ["Birth time", c.birthTime], ["Birth place", c.birthPlace]]} />
-              {!c.birthTime && !c.birthPlace && c.interest?.status !== "ACCEPTED" && !preview && <p className="mt-2 text-sm text-stone-500">Birth time and place, if added, are shared after you both say yes.</p>}
+              {/* With no about text there is nothing for an "About" heading to introduce. */}
+              <h4 className={heading}>{about ? "About" : "Interests"}</h4>
+              {about && <p className="whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>}
+              {hobbies.length > 0 && (
+                <ul className={`flex flex-wrap gap-2 ${about ? "mt-3" : ""}`}>
+                  {hobbies.map((h) => <li key={h} className="rounded-full border border-stone-300 px-3 py-1 text-sm text-stone-700">{h}</li>)}
+                </ul>
+              )}
+            </section>
+          )}
+          {facts.filter((group) => group.key !== "horoscope").map((group) => (
+            <section key={group.key}>
+              <h4 className={heading}>{group.title}</h4>
+              <Facts rows={group.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />
+            </section>
+          ))}
+          {horoscope && (
+            <section>
+              <h4 className={heading}>{horoscope.title}</h4>
+              <Facts rows={horoscope.rows.map((row): [string, React.ReactNode] => [row.label, row.value])} />
+              {!horoscope.rows.some((row) => row.key === "birthTime" || row.key === "birthPlace") && c.interest?.status !== "ACCEPTED" && !preview && <p className="mt-2 text-sm text-stone-500">Birth time and place, if added, are shared after you both say yes.</p>}
             </section>
           )}
           {c.guna && (

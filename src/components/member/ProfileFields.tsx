@@ -15,6 +15,7 @@ import {
   RELIGIONS,
 } from "@/lib/constants";
 import { formatHeight, safeJsonArray } from "@/lib/matching";
+import { answered } from "@/lib/profile-tiers";
 import { Field, SelectField, Switch, TextField } from "../ui";
 import type { BiodataCandidate } from "../BiodataModal";
 
@@ -25,16 +26,18 @@ export const HEIGHTS = Array.from({ length: 33 }, (_, i) => Math.round((54 + i) 
 }));
 
 export function profileDraft(p: BiodataCandidate) {
-  // Snap to the nearest listed height so the select always shows the stored value.
-  const height = HEIGHTS.reduce((a, b) =>
-    Math.abs(Number(b.value) - p.heightCm) < Math.abs(Number(a.value) - p.heightCm) ? b : a
-  );
+  // A height that was never chosen stays empty, so the control shows "Choose". A stored height
+  // snaps to the nearest one on the list, so the select always shows it.
+  const height = answered(p, "heightCm")
+    ? HEIGHTS.reduce((a, b) => (Math.abs(Number(b.value) - p.heightCm) < Math.abs(Number(a.value) - p.heightCm) ? b : a)).value
+    : "";
   return {
     fullName: p.fullName,
     managedByLabel: p.managedByLabel,
     gender: p.gender,
     dateOfBirth: p.dateOfBirth,
-    heightCm: height.value,
+    heightCm: height,
+    // Empty text means "not answered" for this and for family type, family values, diet, drinking and smoking.
     maritalStatus: p.maritalStatus,
     motherTongue: p.motherTongue,
     religion: p.religion,
@@ -51,7 +54,7 @@ export function profileDraft(p: BiodataCandidate) {
     familyValues: p.familyValues,
     fatherOccupation: p.fatherOccupation || "",
     motherOccupation: p.motherOccupation || "",
-    siblingsCount: String(p.siblingsCount),
+    siblingsCount: answered(p, "siblingsCount") ? String(p.siblingsCount) : "",
     diet: p.diet,
     drinking: p.drinking,
     smoking: p.smoking,
@@ -120,16 +123,20 @@ export const SECTIONS: Record<SectionKey, { title: string; intro: string; keys: 
 
 const NULLABLE: (keyof Draft)[] = ["college", "company", "fatherOccupation", "motherOccupation", "contactPhone", "contactEmail", "birthTime", "birthPlace", "manglik", "gotra", "rashi", "nakshatra"];
 
-/** Converts one section of the form into the API's types. */
+/**
+ * Converts one section of the form into the API's types. A height or a number of brothers and
+ * sisters that was not chosen is left out: sending 0 would state a fact nobody gave.
+ */
 export function sectionPayload(section: SectionKey, draft: Draft): Record<string, unknown> {
   return Object.fromEntries(
-    SECTIONS[section].keys.map((key) => {
+    SECTIONS[section].keys.flatMap((key): [string, unknown][] => {
       const value = draft[key];
-      if (key === "heightCm" || key === "siblingsCount" || key === "annualIncomeLakhs") return [key, Math.round(Number(value) || 0)];
-      if (key === "shareHoroscope") return [key, value === "1"];
-      if (key === "hobbies") return [key, value.split(",").map((h) => h.trim()).filter(Boolean)];
-      if (NULLABLE.includes(key)) return [key, value.trim() || null];
-      return [key, value];
+      if (key === "heightCm" || key === "siblingsCount") return value.trim() === "" ? [] : [[key, Math.round(Number(value) || 0)]];
+      if (key === "annualIncomeLakhs") return [[key, Math.round(Number(value) || 0)]];
+      if (key === "shareHoroscope") return [[key, value === "1"]];
+      if (key === "hobbies") return [[key, value.split(",").map((h) => h.trim()).filter(Boolean)]];
+      if (NULLABLE.includes(key)) return [[key, value.trim() || null]];
+      return [[key, value]];
     })
   );
 }

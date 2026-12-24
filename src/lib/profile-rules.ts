@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { calcAge } from "@/lib/matching";
+import { BIRTH_MESSAGES, BIRTH_STATUSES, isValidBand } from "@/lib/birth";
 import { minimumAge } from "@/lib/constants";
+import { calcAge } from "@/lib/matching";
 
 export const dateSchema = z
   .string()
@@ -11,12 +12,13 @@ export const dateSchema = z
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value && date <= new Date();
   }, "Enter a valid date of birth.");
 
-/** Legal marriageable age in India: 21 for men, 18 for women. */
+/** Legal marriageable age in India: 21 for grooms, 18 for brides. */
 export function ageProblem(dateOfBirth: string, gender: string): string | null {
   const age = calcAge(dateOfBirth);
-  const minimum = minimumAge(gender);
-  if (age < minimum) {
-    return `${gender === "Male" ? "Men" : "Women"} must be at least ${minimum} years old to have a profile on Sutra.`;
+  if (age < minimumAge(gender)) {
+    return gender === "Male"
+      ? "Grooms must be 21 or older. Check the year of birth."
+      : "Brides must be 18 or older. Check the year of birth.";
   }
   if (age > 90) return "Check the year of birth.";
   return null;
@@ -24,4 +26,78 @@ export function ageProblem(dateOfBirth: string, gender: string): string | null {
 
 export function newProfileCode(): string {
   return `SUT-${randomBytes(4).toString("hex").toUpperCase()}`;
+}
+
+/** A change to any of these sends a reviewed profile back for review. */
+export const REVIEW_FIELDS = [
+  "fullName",
+  "gender",
+  "dateOfBirth",
+  "maritalStatus",
+  "religion",
+  "community",
+  "education",
+  "profession",
+  "company",
+  "annualIncomeLakhs",
+  "about",
+] as const;
+
+type ReviewValues = Partial<Record<(typeof REVIEW_FIELDS)[number], string | number | null>>;
+
+/**
+ * Whether a save changes something the review vouched for. `before` is the stored row and
+ * `after` holds only what the request sent; a key that was not sent changes nothing. Spaces
+ * around text are ignored, and an empty value equals a missing one.
+ */
+export function needsReviewAgain(before: ReviewValues, after: ReviewValues): boolean {
+  const plain = (value: string | number | null | undefined) => (typeof value === "string" ? value.trim() : value ?? "");
+  return REVIEW_FIELDS.some((key) => after[key] !== undefined && plain(after[key]) !== plain(before[key]));
+}
+
+/**
+ * The profile fields every route validates the same way: the member's, the bureau's and the
+ * administrator's. Each is the bare rule, so a route adds `.optional()` where a field may be
+ * left out of a request.
+ *
+ * Family type, family values, brothers and sisters, drinking and smoking accept null, which
+ * means "not answered" (see `storedBlanks`). Diet, marital status and height do not: they are
+ * required answers.
+ */
+export const profileFields = {
+  heightCm: z.number({ error: "Select a height." }).int("Select a height.").min(120, "Select a height.").max(220, "Select a height."),
+  maritalStatus: z.enum(["Never Married", "Divorced", "Widowed", "Awaiting Divorce"], { error: "Select a marital status." }),
+  children: z.enum(["NONE", "WITH_ME", "ELSEWHERE"], { error: "Select yes or no for children." }).nullable(),
+  diet: z.enum(["Vegetarian", "Eggetarian", "Non-Vegetarian", "Vegan", "Jain"], { error: "Select a diet." }),
+  familyType: z.enum(["Nuclear", "Joint"]).nullable(),
+  familyValues: z.enum(["Traditional", "Moderate", "Liberal"]).nullable(),
+  siblingsCount: z.number().int().min(0).max(20).nullable(),
+  drinking: z.enum(["No", "Occasionally", "Yes"]).nullable(),
+  smoking: z.enum(["No", "Occasionally", "Yes"]).nullable(),
+  /** May be empty: the tier list decides when a community is required. */
+  community: z.string().trim().max(100),
+  birthTimeStatus: z.enum(BIRTH_STATUSES, { error: BIRTH_MESSAGES.status }),
+  birthTime: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, BIRTH_MESSAGES.time).nullable(),
+  birthTimeBand: z.string().trim().refine((value) => isValidBand(value), BIRTH_MESSAGES.band).nullable(),
+  /** The id of a town on the bundled list. */
+  birthPlaceId: z.number().int().positive().nullable(),
+  /** Two-letter country code of a birth place outside the list, for example "AE". */
+  birthPlaceCountry: z.string().trim().regex(/^[A-Za-z]{2}$/).transform((code) => code.toUpperCase()).nullable(),
+  cityId: z.number().int().positive().nullable(),
+};
+
+/** How "not answered" is stored for the fields that accept null in a request. */
+export const STORED_BLANK = { familyType: "", familyValues: "", drinking: "", smoking: "", siblingsCount: -1 } as const;
+
+type Blankable = keyof typeof STORED_BLANK;
+
+/** The same fields with every null among the five above replaced by its stored blank. */
+export function storedBlanks<T extends Partial<Record<Blankable, string | number | null>>>(
+  fields: T
+): { [K in keyof T]: K extends Blankable ? Exclude<T[K], null> | (typeof STORED_BLANK)[K] : T[K] } {
+  const out: Record<string, unknown> = { ...fields };
+  for (const key of Object.keys(STORED_BLANK) as Blankable[]) {
+    if (out[key] === null) out[key] = STORED_BLANK[key];
+  }
+  return out as { [K in keyof T]: K extends Blankable ? Exclude<T[K], null> | (typeof STORED_BLANK)[K] : T[K] };
 }

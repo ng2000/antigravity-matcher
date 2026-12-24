@@ -4,7 +4,8 @@ import Link from "next/link";
 import { ChevronRight, Eye, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { messageOf, request } from "@/lib/client";
-import { calcAge, formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
+import { calcAge, safeJsonArray } from "@/lib/matching";
+import { factRows, NOT_ADDED, pickFacts } from "@/lib/profile-tiers";
 import { AccountSettings } from "../AccountSettings";
 import { PageTitle } from "../AppShell";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
@@ -103,14 +104,18 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
     }
   }
 
+  // The member's own page: a fact that has not been answered reads "Not added", never a made-up value.
+  const facts = factRows(profile, { own: true });
+  const pick = (...keys: string[]) => pickFacts(facts, keys).map((row): [string, React.ReactNode] => [row.label, row.value]);
+  const birthTime = pick("birthTime");
   const rows: Record<SectionKey, [string, React.ReactNode][]> = {
-    basics: [["Name", profile.fullName], ["Age", `${calcAge(profile.dateOfBirth)} years`], ["Height", formatHeight(profile.heightCm)], ["Marital status", profile.maritalStatus], ["Created by", profile.managedByLabel]],
-    roots: [["Religion", profile.religion], ["Community", profile.community], ["Mother tongue", profile.motherTongue], ["Lives in", [profile.city, profile.state, profile.country].filter(Boolean).join(", ")]],
-    career: [["Education", profile.education], ["College", profile.college], ["Profession", profile.profession], ["Company", profile.company], ["Income", formatIncome(profile.annualIncomeLakhs)]],
-    family: [["Family", `${profile.familyType}, ${profile.familyValues.toLowerCase()} values`], ["Father", profile.fatherOccupation], ["Mother", profile.motherOccupation], ["Siblings", profile.siblingsCount === 0 ? "None" : String(profile.siblingsCount)]],
-    about: [["Interests", hobbies.join(", ")], ["Diet", profile.diet], ["Drinking", profile.drinking], ["Smoking", profile.smoking]],
-    horoscope: [["Birth time", profile.birthTime || "Not added"], ["Birth place", profile.birthPlace], ["Rashi", profile.rashi], ["Nakshatra", profile.nakshatra], ["Manglik", profile.manglik], ["Gotra", profile.gotra], ["Shown to others", profile.shareHoroscope ? "Yes" : "No, private"]],
-    contact: [["Phone", profile.contactPhone || "Not added"], ["Email", profile.contactEmail || "Not added"]],
+    basics: [["Name", profile.fullName], ["Age", `${calcAge(profile.dateOfBirth)} years`], ...pick("heightCm", "maritalStatus", "children"), ["Created by", profile.managedByLabel]],
+    roots: pick("religion", "community", "motherTongue", "livesIn"),
+    career: pick("education", "college", "profession", "company", "annualIncomeLakhs"),
+    family: pick("familyType", "familyValues", "fatherOccupation", "motherOccupation", "siblingsCount"),
+    about: [["Interests", hobbies.join(", ")], ...pick("diet", "drinking", "smoking")],
+    horoscope: [...(birthTime.length > 0 ? birthTime : [["Birth time", NOT_ADDED] as [string, React.ReactNode]]), ...pick("birthPlace", "rashi", "nakshatra", "manglik", "gotra"), ["Shown to others", profile.shareHoroscope ? "Yes" : "No, private"]],
+    contact: [["Phone", profile.contactPhone || NOT_ADDED], ["Email", profile.contactEmail || NOT_ADDED]],
   };
   const missing = ([[!profile.college, "college"], [!profile.company, "company"], [!profile.fatherOccupation, "father's occupation"], [!profile.motherOccupation, "mother's occupation"], [hobbies.length === 0, "interests"], [!profile.contactPhone, "phone number"]] as [boolean, string][]).filter(([m]) => m).map(([, label]) => label);
   const review = { VERIFIED: "Reviewed by Sutra", PENDING: "Waiting for review", FLAGGED: "Under review" }[profile.verificationStatus] ?? "";
@@ -143,7 +148,7 @@ export function YouView({ profile, email, onProfile, onPreferences }: { profile:
                   <h2 className="text-lg font-semibold">{SECTIONS[key].title}</h2>
                   <Button variant="quiet" className="-mr-2" aria-label={`Edit ${SECTIONS[key].title.toLowerCase()}`} onClick={() => setEditing(key)}><Pencil className="h-4 w-4" aria-hidden="true" /> Edit</Button>
                 </div>
-                {key === "about" && <p className="mb-4 whitespace-pre-line leading-relaxed text-stone-700">{profile.about}</p>}
+                {key === "about" && profile.about.trim() && <p className="mb-4 whitespace-pre-line leading-relaxed text-stone-700">{profile.about}</p>}
                 <Facts rows={rows[key]} />
               </section>
             ))}

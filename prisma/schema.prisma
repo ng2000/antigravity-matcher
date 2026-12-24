@@ -95,14 +95,19 @@ model CandidateProfile {
   profileCode       String  @unique // e.g., SUT-1001
   userId            String? @unique // null if offline bureau-managed client
   managedByBureauId String?
-  managedByLabel    String  @default("Self") // Self | Parent | Sibling | Bureau
+  managedByLabel    String  @default("Self") // Self | Parent | Sibling | Relative | Friend | Bureau
+
+  // No default below states a fact about a person. "Not answered" is 0 for height and income,
+  // -1 for brothers and sisters, "" for text and null for children. Every create path writes
+  // these blanks itself (newProfileFacts in src/lib/profile-tiers.ts).
 
   // Identity & Basics
   fullName      String
   gender        String // Male | Female
   dateOfBirth   String // YYYY-MM-DD
-  heightCm      Int    @default(168)
-  maritalStatus String @default("Never Married") // Never Married | Divorced | Widowed | Awaiting Divorce
+  heightCm      Int     @default(0) // 0 until chosen
+  maritalStatus String  @default("") // "" | Never Married | Divorced | Widowed | Awaiting Divorce
+  children      String? // null | NONE | WITH_ME | ELSEWHERE. Asked only when previously married.
   religion      String
   community     String
   motherTongue  String
@@ -115,27 +120,35 @@ model CandidateProfile {
   college           String?
   profession        String
   company           String?
-  annualIncomeLakhs Int     @default(10)
+  annualIncomeLakhs Int     @default(0) // 0 means not given
 
   // Family & Lifestyle
-  familyType       String  @default("Nuclear") // Nuclear | Joint
-  familyValues     String  @default("Moderate") // Traditional | Moderate | Liberal
+  familyType       String  @default("") // "" | Nuclear | Joint
+  familyValues     String  @default("") // "" | Traditional | Moderate | Liberal
   fatherOccupation String?
   motherOccupation String?
-  siblingsCount    Int     @default(1)
+  siblingsCount    Int     @default(-1) // -1 until answered
 
-  // Horoscope (all optional). Birth time and place are shown only after a match.
-  birthTime  String? // HH:MM, 24-hour
-  birthPlace String?
-  manglik    String? // Yes | No | Partial | Don't know
-  gotra      String?
-  rashi      String?
-  nakshatra  String?
+  // Birth details. Everyone answers "Do you know the time of birth?"; nobody has to know it.
+  // Birth time, part of the day and place are shown only after a match, and only when shared.
+  birthTimeStatus String? // null (not asked) | EXACT | ROUGH | UNKNOWN | NOT_USED
+  birthTime       String? // HH:MM, 24-hour. Only with EXACT.
+  birthTimeBand   String? // HH:MM-HH:MM. The part of the day for ROUGH, or the part chosen for UNKNOWN.
+  birthPlace      String?
+  // Where the birth place is, for the calculation only. Never sent to any screen.
+  birthLat        Float?
+  birthLng        Float?
+  birthTz         String?
+  // Rashi, nakshatra and manglik are calculated on save, never typed.
+  manglik         String? // Yes | No | Partial
+  gotra           String?
+  rashi           String?
+  nakshatra       String?
   // Others see horoscope details, and a guna milan score, only when this is on.
-  shareHoroscope Boolean @default(false)
-  diet             String  @default("Vegetarian") // Vegetarian | Non-Vegetarian | Eggetarian | Vegan | Jain
-  drinking         String  @default("No") // No | Occasionally | Yes
-  smoking          String  @default("No") // No | Occasionally | Yes
+  shareHoroscope  Boolean @default(false)
+  diet            String  @default("") // "" | Vegetarian | Non-Vegetarian | Eggetarian | Vegan | Jain
+  drinking        String  @default("") // "" | No | Occasionally | Yes
+  smoking         String  @default("") // "" | No | Occasionally | Yes
 
   // Bio & Media
   about      String
@@ -144,16 +157,18 @@ model CandidateProfile {
   avatarTone String  @default("#be123c") // warm gradient fallback color
 
   // Privacy & Moderation
-  visibleToBureaus   Boolean   @default(true)
+  visibleToBureaus   Boolean   @default(false) // off until the member answers Yes
   blurPhotos         Boolean   @default(false)
   hideContactInfo    Boolean   @default(true)
   contactPhone       String?
   contactEmail       String?
-  verificationStatus String    @default("VERIFIED") // PENDING | VERIFIED | FLAGGED
+  verificationStatus String    @default("PENDING") // PENDING | VERIFIED | FLAGGED
   profileStatus      String    @default("ACTIVE") // ACTIVE | HIDDEN | SUSPENDED
-  completionScore    Int       @default(80)
+  completionScore    Int       @default(0)
   // Null until the member finishes onboarding; incomplete profiles are never shown to others.
   onboardedAt        DateTime?
+  // When the member (or the bureau, for a client) confirmed that the facts on the profile are theirs.
+  detailsConfirmedAt DateTime?
   // Updated at most every few minutes while the member uses the app.
   lastActiveAt       DateTime?
 

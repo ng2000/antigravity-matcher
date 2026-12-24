@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import sharp from "sharp";
 import { PrismaClient } from "@prisma/client";
-import { CITY_STATE, COMMUNITIES, EDUCATIONS, MOTHER_TONGUES, RELIGIONS } from "../src/lib/constants";
+import { CITY_STATE, COMMUNITIES_BY_RELIGION, EDUCATIONS, MOTHER_TONGUES, RELIGIONS } from "../src/lib/constants";
 import { calculateHoroscope } from "../src/lib/horoscope-fill";
 import { computeCompletionScore } from "../src/lib/matching";
 import { deletePhotos, storePhoto } from "../src/lib/storage";
@@ -30,6 +30,18 @@ const rand = () => {
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(rand() * list.length)];
 const chance = (p: number) => rand() < p;
 const between = (min: number, max: number) => min + Math.floor(rand() * (max - min + 1));
+
+// A second, separate draw for values added after the first hundred people were made. It depends
+// only on the person's number, so it never shifts the main generator: every run still draws the
+// same names, ages and photos as before.
+const drawFor = (n: number, salt: number) => {
+  let x = (Math.imul(n, 2654435761) ^ Math.imul(salt, 40503)) >>> 0;
+  x ^= x >>> 15;
+  x = Math.imul(x, 2246822519) >>> 0;
+  x ^= x >>> 13;
+  return (x >>> 0) / 4294967296;
+};
+const BANDS = ["00:00-04:00", "04:00-08:00", "08:00-12:00", "12:00-16:00", "16:00-20:00", "20:00-24:00"];
 
 interface Pack {
   religion: string;
@@ -189,7 +201,7 @@ async function remove() {
 async function add() {
   const bag = PACKS.flatMap((p) => Array.from({ length: p.weight }, () => p));
   for (const p of PACKS) {
-    const bad = [!RELIGIONS.includes(p.religion) && p.religion, !MOTHER_TONGUES.includes(p.tongue) && p.tongue, ...p.communities.filter((c) => !COMMUNITIES.includes(c)), ...p.cities.filter((c) => !CITY_STATE[c])].filter(Boolean);
+    const bad = [!RELIGIONS.includes(p.religion) && p.religion, !MOTHER_TONGUES.includes(p.tongue) && p.tongue, ...p.communities.filter((c) => !(COMMUNITIES_BY_RELIGION[p.religion] ?? []).includes(c)), ...p.cities.filter((c) => !CITY_STATE[c])].filter(Boolean);
     if (bad.length) throw new Error(`Values not in the app's lists: ${bad.join(", ")}`);
   }
   const passwordHash = await bcrypt.hash(randomBytes(24).toString("hex"), 10); // nobody knows it: no sign-in
@@ -221,12 +233,21 @@ async function add() {
     const look: Look = { female, skin: pick(SKIN), hair: pick(HAIR), turban: !female && pack.religion === "Sikh" && chance(0.75) ? pick(CLOTHES) : null, beard: !female && (pack.religion === "Sikh" || chance(0.35)), glasses: chance(0.25), bindi: female && pack.religion === "Hindu" && chance(0.45), longHair: chance(0.8) };
     const photoCount = chance(0.12) ? 0 : chance(0.35) ? 2 : 1;
     const svgs = Array.from({ length: photoCount }, (_, i) => portrait(look, pick(CLOTHES), pick(BACKDROPS), i));
+    const maritalStatus = chance(0.92) ? "Never Married" : pick(["Divorced", "Widowed"]);
+    // The answer to "Do you know the time of birth?". Members with a birth time know it exactly.
+    // The rest are spread over the other three answers, with "We do not use horoscopes" common
+    // where families usually do not.
+    const usesHoroscopes = ["Hindu", "Jain", "Sikh"].includes(pack.religion);
+    const lot = drawFor(n, 1);
+    const birthTimeStatus = horoscope ? "EXACT" : lot < (usesHoroscopes ? 0.2 : 0.8) ? "NOT_USED" : lot < (usesHoroscopes ? 0.6 : 0.9) ? "UNKNOWN" : "ROUGH";
     const data = {
       fullName,
       gender: female ? "Female" : "Male",
       dateOfBirth: born(age),
       heightCm: female ? between(150, 170) : between(165, 186),
-      maritalStatus: chance(0.92) ? "Never Married" : pick(["Divorced", "Widowed"]),
+      maritalStatus,
+      // Asked only of people who were married before.
+      children: maritalStatus === "Never Married" ? null : drawFor(n, 2) < 0.7 ? "NONE" : drawFor(n, 3) < 0.6 ? "WITH_ME" : "ELSEWHERE",
       religion: pack.religion,
       community: pick(pack.communities),
       motherTongue: pack.tongue,
@@ -250,7 +271,10 @@ async function add() {
       hobbies: JSON.stringify(hobbies),
       managedByLabel: byParent ? "Parent" : chance(0.1) ? "Sibling" : "Self",
       gotra: horoscope && pack.gotras ? pick(pack.gotras) : null,
+      birthTimeStatus,
       birthTime: horoscope ? `${String(between(0, 23)).padStart(2, "0")}:${String(between(0, 59)).padStart(2, "0")}` : null,
+      // The part of the day, for a rough time only.
+      birthTimeBand: birthTimeStatus === "ROUGH" ? BANDS[Math.floor(drawFor(n, 4) * BANDS.length)] : null,
       birthPlace: horoscope ? pick(pack.cities) : null,
       shareHoroscope: horoscope && chance(0.85),
       contactPhone: `+91 90000 ${String(10000 + n).slice(-5)}`,
@@ -278,8 +302,10 @@ async function add() {
             ...data,
             ...stars,
             profileCode: `SUT-D${String(n).padStart(4, "0")}`,
-            completionScore: computeCompletionScore({ ...data, hobbies: data.hobbies }),
+            completionScore: computeCompletionScore({ ...data, onboardedAt: created }, svgs.length),
             onboardedAt: created,
+            // Demonstration members count as confirmed, so they never meet the "check these details" screen.
+            detailsConfirmedAt: created,
             createdAt: created,
             lastActiveAt: new Date(Date.now() - daysAgo * 86_400_000 - between(0, 20) * 3_600_000),
             preference: {

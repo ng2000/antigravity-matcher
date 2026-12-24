@@ -4,7 +4,8 @@ import { Bookmark, Layers, LayoutGrid, Search, ShieldCheck, SlidersHorizontal, X
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, COMMUNITIES, DIETS, EDUCATIONS, MANGLIK_OPTIONS, MARITAL_STATUSES, MOTHER_TONGUES, RELIGIONS } from "@/lib/constants";
-import { activeLabel, formatHeight } from "@/lib/matching";
+import { activeLabel, formatHeightShort } from "@/lib/matching";
+import { shownCommunity } from "@/lib/profile-tiers";
 import { PageTitle } from "../AppShell";
 import { Photo } from "../PhotoGallery";
 import { Button, EmptyState, ErrorState, SelectField, Sheet, Switch, useToast } from "../ui";
@@ -17,7 +18,7 @@ const EMPTY = { city: "", religion: "", community: "", motherTongue: "", marital
 type Filters = typeof EMPTY;
 const AGES = Array.from({ length: 53 }, (_, i) => String(18 + i));
 const INCOMES = ["5", "10", "15", "20", "30", "50", "75", "100"].map((value) => ({ value, label: `₹${value} LPA or more` }));
-const short = (cm: string) => formatHeight(Number(cm)).split(" (")[0];
+const short = (cm: string) => formatHeightShort(Number(cm));
 /** The text on a filter chip. */
 const LABELS: Partial<Record<keyof Filters, (value: string) => string>> = {
   verified: () => "Reviewed only",
@@ -44,14 +45,14 @@ function Card({ c, actions, saved, onOpen }: { c: Candidate; actions: ProfileAct
             {c.fullName}, {c.age}
             {c.verificationStatus === "VERIFIED" && <ShieldCheck className="h-5 w-5 shrink-0 text-marigold-soft" aria-label="Reviewed by Sutra" />}
           </span>
-          <span className="mt-1 block text-[15px] text-white/90">{c.profession}</span>
-          <span className="block text-sm text-white/80">{[formatHeight(c.heightCm).split(" (")[0], c.city, c.community, c.guna ? `Guna ${c.guna.total}/${c.guna.max}` : ""].filter(Boolean).join(" · ")}</span>
+          {c.profession && <span className="mt-1 block text-[15px] text-white/90">{c.profession}</span>}
+          <span className="block text-sm text-white/80">{[formatHeightShort(c.heightCm), c.city, shownCommunity(c.community), c.guna ? `Guna ${c.guna.total}/${c.guna.max}` : ""].filter(Boolean).join(" · ")}</span>
         </span>
         {likesMe && <span className="absolute left-3 top-3 rounded-full bg-marigold px-3 py-1 text-sm font-semibold text-plum-deep">Interested in you</span>}
         {activeLabel(c.lastActiveAt) && <span className="absolute right-3 top-3 rounded-full bg-black/50 px-2.5 py-1 text-xs font-medium text-white">{activeLabel(c.lastActiveAt)}</span>}
       </button>
       <div className="flex flex-1 flex-col gap-3 p-4">
-        {c.criteria.length > 0 && (
+        {c.criteria.length > 1 && (
           <div>
             <div className="flex gap-1" aria-hidden="true">
               {c.criteria.map((x) => <span key={x.key} className={`h-1.5 flex-1 rounded-full ${x.met ? "bg-marigold" : "bg-stone-200"}`} />)}

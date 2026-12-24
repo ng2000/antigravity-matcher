@@ -3,7 +3,9 @@
 import { Printer } from "lucide-react";
 import { useState } from "react";
 import { APP_NAME } from "@/lib/branding";
-import { calcAge, formatHeight, formatIncome, safeJsonArray } from "@/lib/matching";
+import { CREATED_BY_LABEL } from "@/lib/constants";
+import { calcAge, formatHeight, safeJsonArray } from "@/lib/matching";
+import { factRows } from "@/lib/profile-tiers";
 import { Photo, type PhotoReference } from "./PhotoGallery";
 import { Button, Sheet } from "./ui";
 
@@ -15,8 +17,12 @@ export interface BiodataCandidate {
   /** Empty when the viewer isn't entitled to the exact date; use `age`. */
   dateOfBirth: string;
   age?: number;
+  /** 0 until the member chooses a height. */
   heightCm: number;
+  /** "" until answered. The same holds for family type, family values, diet, drinking and smoking. */
   maritalStatus: string;
+  /** null | NONE | WITH_ME | ELSEWHERE. Asked only when previously married. */
+  children?: string | null;
   religion: string;
   community: string;
   motherTongue: string;
@@ -34,12 +40,17 @@ export interface BiodataCandidate {
   motherOccupation?: string | null;
   lastActiveAt?: string | Date | null;
   shareHoroscope?: boolean;
+  /** null (not asked) | EXACT | ROUGH | UNKNOWN | NOT_USED. Others receive it only after a match, and only when shared. */
+  birthTimeStatus?: string | null;
   birthTime?: string | null;
+  /** "HH:MM-HH:MM", the part of the day for a rough time. */
+  birthTimeBand?: string | null;
   birthPlace?: string | null;
   manglik?: string | null;
   gotra?: string | null;
   rashi?: string | null;
   nakshatra?: string | null;
+  /** -1 until answered. */
   siblingsCount: number;
   diet: string;
   drinking: string;
@@ -91,9 +102,16 @@ export function BiodataModal({
   const [busy, setBusy] = useState(false);
   const age = c.age ?? calcAge(c.dateOfBirth);
   const cover = [...(c.photos ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
-  const born = c.dateOfBirth
-    ? new Date(`${c.dateOfBirth}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })
-    : null;
+  const hobbies = safeJsonArray(c.hobbies);
+  // Rows that have no answer, and "Prefer not to say", are left out by factRows.
+  const groups = factRows(c).map((group) => ({
+    ...group,
+    rows: group.key === "lifestyle" && hobbies.length > 0 ? [...group.rows, { key: "hobbies", label: "Interests", value: hobbies.join(", ") }] : group.rows,
+  }));
+  if (hobbies.length > 0 && !groups.some((group) => group.key === "lifestyle")) {
+    groups.push({ key: "lifestyle", title: "Lifestyle", rows: [{ key: "hobbies", label: "Interests", value: hobbies.join(", ") }] });
+  }
+  const createdBy = c.managedByBureau ? `Represented by ${c.managedByBureau.businessName}` : CREATED_BY_LABEL[c.managedByLabel] ?? "";
 
   async function print() {
     setBusy(true);
@@ -130,19 +148,15 @@ export function BiodataModal({
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="font-serif text-3xl leading-tight text-stone-900">{c.fullName}</h3>
-            <p className="mt-1 text-stone-700">{age} years, {formatHeight(c.heightCm)}</p>
-            <p className="text-stone-700">{c.profession}, {c.city}</p>
+            <p className="mt-1 text-stone-700">{[`${age} years`, formatHeight(c.heightCm)].filter(Boolean).join(", ")}</p>
+            {(c.profession || c.city) && <p className="text-stone-700">{[c.profession, c.city].filter(Boolean).join(", ")}</p>}
             <p className="mt-2 text-sm text-stone-500">Profile {c.profileCode}</p>
           </div>
           {bureauBranding && <p className="hidden text-right text-sm text-stone-500 sm:block">Presented by<br /><strong className="text-base text-brand-700">{bureauBranding}</strong></p>}
         </header>
-        <p className="mt-6 whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>
+        {c.about.trim() && <p className="mt-6 whitespace-pre-line leading-relaxed text-stone-700">{c.about}</p>}
         <div className="mt-7 grid gap-x-10 gap-y-7 sm:grid-cols-2">
-          <Rows title="Personal" rows={[["Date of birth", born], ["Marital status", c.maritalStatus], ["Religion", c.religion], ["Community", c.community], ["Mother tongue", c.motherTongue], ["Lives in", [c.city, c.state].filter(Boolean).join(", ")]]} />
-          <Rows title="Education and work" rows={[["Education", c.education], ["College", c.college], ["Profession", c.profession], ["Company", c.company], ["Yearly income", formatIncome(c.annualIncomeLakhs)]]} />
-          <Rows title="Family" rows={[["Family type", c.familyType], ["Values", c.familyValues], ["Father", c.fatherOccupation], ["Mother", c.motherOccupation], ["Siblings", c.siblingsCount === 0 ? "None" : String(c.siblingsCount)]]} />
-          {(c.rashi || c.nakshatra || c.manglik || c.gotra || c.birthTime || c.birthPlace) && <Rows title="Horoscope" rows={[["Rashi", c.rashi], ["Nakshatra", c.nakshatra], ["Manglik", c.manglik], ["Gotra", c.gotra], ["Birth time", c.birthTime], ["Birth place", c.birthPlace]]} />}
-          <Rows title="Lifestyle" rows={[["Diet", c.diet], ["Drinking", c.drinking], ["Smoking", c.smoking], ["Interests", safeJsonArray(c.hobbies).join(", ")]]} />
+          {groups.map((group) => <Rows key={group.key} title={group.title} rows={group.rows.map((row): [string, string] => [row.label, row.value])} />)}
         </div>
         <section className="mt-7 break-inside-avoid rounded-xl bg-stone-50 p-4">
           <h4 className="font-semibold">Contact</h4>
@@ -152,9 +166,7 @@ export function BiodataModal({
             <p className="mt-1 text-sm text-stone-600">Shared once both sides accept an interest on {APP_NAME}.</p>
           )}
         </section>
-        <p className="mt-6 text-sm text-stone-500">
-          {c.managedByBureau ? `Represented by ${c.managedByBureau.businessName}` : `Profile created by ${c.managedByLabel.toLowerCase()}`} · {APP_NAME}
-        </p>
+        <p className="mt-6 text-sm text-stone-500">{[createdBy, APP_NAME].filter(Boolean).join(" · ")}</p>
       </div>
     </Sheet>
   );

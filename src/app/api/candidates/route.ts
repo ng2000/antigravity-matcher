@@ -398,6 +398,8 @@ export async function POST(req: Request) {
   const hobbiesJson = JSON.stringify(d.hobbies);
   const completionScore = computeCompletionScore({
     ...d,
+    // A bureau's client: the core details count as done from the start.
+    userId: null,
     hobbies: hobbiesJson,
     college: d.college ?? null,
     company: d.company ?? null,
