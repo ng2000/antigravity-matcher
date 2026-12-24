@@ -98,7 +98,7 @@ function touchActivity(profile: { id: string; lastActiveAt: Date | null } | null
 }
 
 /** The signed-in member with only what the polling routes read. */
-export async function getSessionMember() {
+export async function getSessionMember({ touch = true } = {}) {
   const rawToken = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!rawToken) return null;
 
@@ -121,7 +121,7 @@ export async function getSessionMember() {
     return null;
   }
 
-  touchActivity(session.user.candidate);
+  if (touch) touchActivity(session.user.candidate);
   return session.user;
 }
 

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, readJson } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +7,7 @@ import { withBureauContact } from "@/lib/client-contact";
 import { canTransition, decideSend, strongestInterest } from "@/lib/interest-rules";
 import { calcAge } from "@/lib/matching";
 import { contactPersonFor } from "@/lib/privacy";
+import { alertMember } from "@/lib/push-alert";
 import { shownCommunity } from "@/lib/profile-tiers";
 import { rateLimit } from "@/lib/rate-limit";
 import { isBlockedPair, notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
@@ -255,6 +256,8 @@ export async function POST(req: Request) {
           update: { status: "PENDING", note: note || null, initiatedByBureauId: bureauId },
           create: { fromCandidateId: fromId, toCandidateId, note: note || null, initiatedByBureauId: bureauId },
         });
+  // Saying yes to someone who asked first is news of a match, not of a new interest.
+  after(() => alertMember(fromId, toCandidateId, decision.kind === "accept" ? "match" : "interest"));
 
   if (bureauId && user.bureau) {
     await logAudit({
@@ -332,5 +335,6 @@ export async function PATCH(req: Request) {
     data: { status },
   });
   if (changed.count === 0) return fail(409, STALE);
+  if (status === "ACCEPTED") after(() => alertMember(existing.toCandidateId, existing.fromCandidateId, "match"));
   return NextResponse.json({ interest: { id, status } });
 }

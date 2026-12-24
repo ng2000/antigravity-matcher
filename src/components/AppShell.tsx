@@ -3,6 +3,7 @@
 import { LogOut, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { request } from "@/lib/client";
+import { forgetPush, pushEndpoint } from "@/lib/push-client";
 import { Logo } from "./ui/Logo";
 import { Button, Sheet, Spinner, ToastProvider, useToast } from "./ui";
 
@@ -21,13 +22,14 @@ export function useSignOut() {
   async function signOut() {
     setBusy(true);
     try {
-      await request("/api/auth/logout", { method: "POST" });
+      await request("/api/auth/logout", { method: "POST", json: { endpoint: await pushEndpoint() } });
     } catch {
       // Still signed in: leaving now would look signed out on a shared phone.
       setBusy(false);
       toast.error("Couldn't sign out. Check your connection and try again.");
       return;
     }
+    await forgetPush();
     // A full load drops every cached screen from memory.
     window.location.assign("/");
   }

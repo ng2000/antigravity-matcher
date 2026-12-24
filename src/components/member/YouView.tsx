@@ -339,7 +339,7 @@ export function YouView({ view, onView, onPassesRestored, profile, email, onProf
             </ul>
           </section>
           <InstallCard />
-          <AccountSettings email={email} role="USER" onEmailChanged={({ contactEmail }) => onProfile({ ...profile, contactEmail })} />
+          <AccountSettings email={email} role="USER" memberId={profile.id} onEmailChanged={({ contactEmail }) => onProfile({ ...profile, contactEmail })} />
         </div>
       )}
       {asking === "hide" && <AskSheet title="Hide this profile?" text="Nobody will see it, including matches, and you cannot send interests until you show it again. Nothing is deleted." keep="Keep it visible" go="Hide the profile" onClose={() => setAsking(null)} onYes={() => void toggle({ profileStatus: "HIDDEN" })} />}

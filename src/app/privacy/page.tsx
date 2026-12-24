@@ -15,6 +15,7 @@ export default function PrivacyPage() {
         <li>Horoscope details: birth time, birth place and gotra if you add them, and the rashi, nakshatra and manglik calculated from them.</li>
         <li>Activity: interests, saved and passed profiles, messages, blocks, reports, the profiles you view and when you were last active.</li>
         <li>Technical records needed for security, such as sign-in sessions and IP addresses used to limit repeated attempts.</li>
+        <li>A phone which turns notifications on is remembered, so that short alerts with no names can be sent to it. Turning them off or signing out removes it.</li>
       </ul>
       <h2>Who can see it</h2>
       <ul>

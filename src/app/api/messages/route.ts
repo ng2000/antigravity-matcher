@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, readJson } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, getSessionMember } from "@/lib/auth";
 import { calcAge } from "@/lib/matching";
 import { contactPersonFor } from "@/lib/privacy";
+import { alertMember } from "@/lib/push-alert";
 import { rateLimit } from "@/lib/rate-limit";
 import { notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
@@ -172,5 +173,7 @@ export async function POST(req: Request) {
   const message = await prisma.message.create({
     data: { fromCandidateId: user.candidate.id, toCandidateId, body },
   });
+  const from = user.candidate.id;
+  after(() => alertMember(from, toCandidateId, "message"));
   return NextResponse.json({ message }, { status: 201 });
 }

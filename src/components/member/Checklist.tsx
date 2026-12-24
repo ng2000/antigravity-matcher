@@ -3,6 +3,7 @@
 import { ChevronRight, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { checklist, type ChecklistItem } from "@/lib/profile-tiers";
+import { pushSupported } from "@/lib/push-client";
 import { Button } from "../ui";
 import type { MyProfile } from "./types";
 
@@ -27,11 +28,13 @@ export function savedMessage(before: MyProfile, after: Partial<MyProfile>): stri
 /* ---------------------------------------------------------------- what is closed, per device */
 
 const WEEK = 7 * 86_400_000;
+/** "Not now" on the notification card. */
+export const PUSH_SNOOZE = 2 * WEEK;
 
 interface Saved {
   /** Item key to the time until which its card stays closed. */
   closed: Record<string, number>;
-  /** Who the first interest sent without a photo went to. */
+  /** Who the first interest went to. */
   askedBy: string;
   firstSession: boolean;
 }
@@ -42,7 +45,7 @@ export interface Nudges {
   firstSession: boolean;
   askedBy: string;
   closed: (item: string) => boolean;
-  close: (item: string) => void;
+  close: (item: string, forMs?: number) => void;
   interestSent: (name: string) => void;
 }
 
@@ -73,7 +76,7 @@ export function useNudges(profileId: string): Nudges {
     firstSession: state?.firstSession ?? true,
     askedBy: state?.askedBy ?? "",
     closed: (item) => (state?.closed[item] ?? 0) > Date.now(),
-    close: (item) => change((s) => ({ ...s, askedBy: item === "photo" ? "" : s.askedBy, closed: { ...s.closed, [item]: Date.now() + WEEK } })),
+    close: (item, forMs = WEEK) => change((s) => ({ ...s, askedBy: item === "photo" ? "" : s.askedBy, closed: { ...s.closed, [item]: Date.now() + forMs } })),
     // Only the first one: the card keeps that name.
     interestSent: (name) => change((s) => (s.askedBy ? s : { ...s, askedBy: name })),
   };
@@ -87,22 +90,29 @@ export interface NextStep {
   action: string;
   onAction: () => void;
   onClose?: () => void;
+  /** Words for the way to close the card, where an icon is not enough. */
+  closeLabel?: string;
 }
 
 /**
- * The single next step: the check while it is waiting, then the photo after a first interest sent
- * without one, then, from the second session, the first open item of the checklist.
+ * The single next step: the check while it is waiting, then, after a first interest, notifications if
+ * the phone has not been asked, then the photo if there is none, then, from the second session, the first open item of the checklist.
  */
-export function nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck, onOpen }: {
+export function nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck, onOpen, onTurnOn }: {
   profile: MyProfile;
   photoCount: number;
   checkWaiting: boolean;
   nudges: Nudges;
   onCheck: () => void;
   onOpen: (what: Opens) => void;
+  onTurnOn: () => void;
 }): NextStep | null {
   if (checkWaiting) return { title: "Check a few details on your profile", action: "Check now", onAction: onCheck };
   if (!nudges.ready) return null;
+  // Read only once the browser is there. A phone that has answered is not asked again.
+  if (nudges.askedBy && !nudges.closed("push") && pushSupported() && Notification.permission === "default") {
+    return { title: `Get a notification when ${nudges.askedBy} replies.`, action: "Turn on", onAction: onTurnOn, closeLabel: "Not now", onClose: () => nudges.close("push", PUSH_SNOOZE) };
+  }
   const photo = (title: string, text?: string): NextStep => ({ title, text, action: "Add", onAction: () => onOpen("photos"), onClose: () => nudges.close("photo") });
   if (nudges.askedBy && photoCount === 0 && !nudges.closed("photo")) return photo(`Add a photo so ${nudges.askedBy}'s family can see who is asking.`);
   if (nudges.firstSession) return null;
@@ -121,7 +131,8 @@ export function NextStepCard({ step, line = false }: { step: NextStep; line?: bo
         {!line && step.text && <p className="text-sm text-stone-600">{step.text}</p>}
       </div>
       <Button variant="secondary" className="shrink-0" onClick={step.onAction}>{step.action}</Button>
-      {step.onClose && (
+      {step.onClose && step.closeLabel && <Button variant="quiet" className="shrink-0" onClick={step.onClose}>{step.closeLabel}</Button>}
+      {step.onClose && !step.closeLabel && (
         <button type="button" className="icon-btn shrink-0" aria-label="Hide this card" onClick={step.onClose}>
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

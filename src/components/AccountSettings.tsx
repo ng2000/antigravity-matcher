@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { messageOf, request, RequestError } from "@/lib/client";
+import { forgetPush, pushIsOn, pushSupported, turnPushOff, turnPushOn } from "@/lib/push-client";
 import { SignOutSheet } from "./AppShell";
-import { Button, PasswordField, Segmented, Sheet, useToast, FormError, TextField, type SheetHandle } from "./ui";
+import { Button, PasswordField, Segmented, Sheet, Switch, useToast, FormError, TextField, type SheetHandle } from "./ui";
 
 type Theme = "system" | "light" | "dark";
 
@@ -62,6 +63,7 @@ export function DeleteAccountSheet({ role = "USER", onClose }: { role?: "USER" |
         setError("");
         try {
           await request("/api/account", { method: "DELETE", json: { password } });
+          await forgetPush();
           window.location.assign("/");
         } catch (err) {
           setError(messageOf(err));
@@ -81,7 +83,46 @@ export function DeleteAccountSheet({ role = "USER", onClose }: { role?: "USER" |
   );
 }
 
-export function AccountSettings({ email, role, onEmailChanged }: { email: string; role: "USER" | "BUREAU" | "ADMIN"; onEmailChanged?: (result: ChangedEmail) => void }) {
+/** Members only, and only where the browser can show notifications. */
+function NotificationRow({ memberId }: { memberId: string }) {
+  const toast = useToast();
+  /** Null until the browser has been asked. */
+  const [state, setState] = useState<"on" | "off" | "blocked" | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!pushSupported()) return;
+    if (Notification.permission === "denied") setState("blocked");
+    else void pushIsOn(memberId).then((on) => setState(on ? "on" : "off"));
+  }, [memberId]);
+  if (!state) return null;
+  if (state === "blocked") {
+    return (
+      <div>
+        <p className="text-sm font-semibold text-stone-900">Notifications on this phone</p>
+        <p className="mt-0.5 text-sm text-stone-600">Notifications are blocked for Sutra in this browser&apos;s settings.</p>
+      </div>
+    );
+  }
+  return (
+    <Switch label="Notifications on this phone" description="A short alert for a new interest, a match or a message. It never shows names." disabled={busy} checked={state === "on"} onChange={async (on) => {
+      setBusy(true);
+      try {
+        if (on) {
+          const permission = await turnPushOn(memberId);
+          setState(permission === "granted" ? "on" : permission === "denied" ? "blocked" : "off");
+        } else {
+          await turnPushOff();
+          setState("off");
+        }
+      } catch {
+        toast.error(`Couldn't turn ${on ? "on" : "off"} notifications. Check your connection and try again.`);
+      }
+      setBusy(false);
+    }} />
+  );
+}
+
+export function AccountSettings({ email, role, memberId, onEmailChanged }: { email: string; role: "USER" | "BUREAU" | "ADMIN"; /** The member's profile: shows the notification switch. */ memberId?: string; onEmailChanged?: (result: ChangedEmail) => void }) {
   const toast = useToast();
   const router = useRouter();
   const [signedInAs, setSignedInAs] = useState(email);
@@ -140,6 +181,7 @@ export function AccountSettings({ email, role, onEmailChanged }: { email: string
           <p className="label">Appearance</p>
           <Segmented label="Appearance" value={theme} onChange={chooseTheme} options={[{ value: "system", label: "Automatic" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         </div>
+        {memberId && <NotificationRow memberId={memberId} />}
         <div className="flex flex-wrap gap-2">
           {role === "USER" && <Button variant="secondary" onClick={() => setChangingEmail(true)}>Change email</Button>}
           <Button variant="secondary" onClick={() => open("password")}>Change password</Button>
