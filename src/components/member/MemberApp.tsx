@@ -1,13 +1,14 @@
 "use client";
 
 import { Bookmark, Heart, MessageCircle, Sparkles, UserRound } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { request } from "@/lib/client";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { APP_NAME } from "@/lib/branding";
+import { messageOf, request } from "@/lib/client";
 import { checklist, type FirstRunStep } from "@/lib/profile-tiers";
 import { firstName, voice } from "@/lib/voice";
 import { AppShell, ToastProvider } from "../AppShell";
 import { Photo, type PhotoReference } from "../PhotoGallery";
-import { Button, Sheet, useTab, useToast, type SheetHandle } from "../ui";
+import { Button, Sheet, useTab, useToast, useUrlState, useViewFocus, type SheetHandle } from "../ui";
 import { nextStepFor, stored, useNudges, type Opens } from "./Checklist";
 import { DetailsCheck } from "./DetailsCheck";
 import { ChatsView } from "./ChatsView";
@@ -20,6 +21,33 @@ import { YouView } from "./YouView";
 import type { MyProfile, Preference, Started } from "./types";
 
 const TABS = ["matches", "interests", "chats", "saved", "you", "preferences"] as const;
+type Tab = (typeof TABS)[number];
+const TITLES: Record<Tab, string> = { matches: "Matches", interests: "Interests", chats: "Chats", saved: "Saved", you: "You", preferences: "Partner preferences" };
+const SCREENS: readonly Tab[] = ["preferences"];
+
+interface Summary {
+  pendingInterests: number;
+  unreadMessages: number;
+  profileViews: number | null;
+  /** People who accepted this member's interest, with nothing said yet. */
+  newMatchIds: { id: string; canChat: boolean }[];
+  people?: (Omit<Person, "managedByBureau"> & { canChat: boolean })[];
+}
+
+/** A list of ids kept in this browser. */
+const idList = (key: string): string[] => {
+  try {
+    const kept = JSON.parse(stored(key) ?? "[]");
+    return Array.isArray(kept) ? kept : [];
+  } catch {
+    return [];
+  }
+};
+const keepIds = (key: string, ids: string[]) => {
+  try {
+    window.localStorage.setItem(key, JSON.stringify([...new Set([...idList(key), ...ids])].slice(-200)));
+  } catch {}
+};
 interface Person {
   id: string;
   fullName: string;
@@ -28,7 +56,7 @@ interface Person {
   managedByBureau?: unknown;
 }
 
-function MatchMoment({ me, person, onMessage, onClose, onAddPhone }: { me: MyProfile; person: Person; onMessage: () => void; onClose: () => void; onAddPhone: () => void }) {
+function MatchMoment({ me, person, accepted, onMessage, onClose, onAddPhone }: { me: MyProfile; person: Person; /** They accepted the member's interest. */ accepted?: boolean; onMessage: () => void; onClose: () => void; onAddPhone: () => void }) {
   const sheet = useRef<SheetHandle>(null);
   const canChat = !person.managedByBureau;
   // Photos may have been added since the page loaded.
@@ -46,8 +74,8 @@ function MatchMoment({ me, person, onMessage, onClose, onAddPhone }: { me: MyPro
           <span className="absolute left-6 top-4 h-24 w-24 overflow-hidden rounded-full border-4 border-plum"><Photo photo={myPhotos?.[0]} name={me.fullName} tone={me.avatarTone} /></span>
           <span className="absolute bottom-2 right-6 h-24 w-24 overflow-hidden rounded-full border-4 border-plum"><Photo photo={person.photos?.[0]} name={person.fullName} tone={person.avatarTone} /></span>
         </div>
-        <p className="mt-4 font-serif text-3xl">You both said yes</p>
-        <p className="mx-auto mt-2 max-w-xs text-white/85">{canChat ? `You and ${person.fullName} can now message each other and see contact details.` : `${person.fullName}'s contact details are now under Interests, in Matched.`}</p>
+        <p className="mt-4 font-serif text-3xl">{accepted ? `${firstName(person.fullName)} accepted your interest` : "You both said yes"}</p>
+        <p className="mx-auto mt-2 max-w-xs text-white/85">{canChat ? `You and ${firstName(person.fullName)} can now message each other and see each other's phone, email and date of birth. Either of you can end the match from the chat menu.` : `${person.fullName}'s contact details are now under Interests, in Accepted.`}</p>
         {!me.contactPhone && (
           <div className="mt-4 rounded-xl bg-white/10 px-4 py-3 text-sm">
             <p>Add a phone number so {firstName(person.fullName)}&apos;s family can call. Only your matches see it.</p>
@@ -55,24 +83,39 @@ function MatchMoment({ me, person, onMessage, onClose, onAddPhone }: { me: MyPro
           </div>
         )}
         <div className="mt-6 flex flex-col gap-2">
-          <button type="button" onClick={canChat ? onMessage : onClose} className="min-h-[46px] rounded-xl bg-marigold px-5 font-semibold text-plum-deep hover:bg-marigold-soft">{canChat ? `Message ${person.fullName.split(" ")[0]}` : "Done"}</button>
-          {canChat && <button type="button" onClick={onClose} className="min-h-[42px] rounded-xl font-medium text-white/85 hover:text-white">Keep browsing</button>}
+          <button type="button" onClick={() => sheet.current?.close(canChat ? onMessage : undefined)} className="min-h-[46px] rounded-xl bg-marigold px-5 font-semibold text-plum-deep hover:bg-marigold-soft">{canChat ? `Message ${person.fullName.split(" ")[0]}` : "Done"}</button>
+          {canChat && <button type="button" onClick={() => sheet.current?.close()} className="min-h-[42px] rounded-xl font-medium text-white/85 hover:text-white">Keep browsing</button>}
         </div>
       </div>
     </Sheet>
   );
 }
 
-function Workspace({ profile, setProfile, initialPreference, email, started, checkWaiting, onCheck }: { profile: MyProfile; setProfile: (p: Partial<MyProfile>) => void; initialPreference: Preference | null; email: string; started: Started | null; checkWaiting: boolean; onCheck: () => void }) {
-  const [tab, go] = useTab(TABS, "matches");
+function Workspace({ profile, setProfile, initialPreference, email, started, checkWaiting, onCheck, initialTab, initialChat, initialView }: { profile: MyProfile; setProfile: (p: Partial<MyProfile>) => void; initialPreference: Preference | null; email: string; started: Started | null; checkWaiting: boolean; onCheck: () => void } & Address) {
+  const [tab, go, openView] = useTab<Tab>(TABS, "matches", { initialTab: TABS.find((t) => t === initialTab), screens: SCREENS, keepScroll: true });
+  const [chatId, setChatId] = useUrlState("chat", initialChat);
+  const [view, setView] = useUrlState("view", initialView);
   const [preference, setPreference] = useState(initialPreference);
-  const [chatId, setChatId] = useState<string | null>(null);
+  // Matches is made on its first visit and then kept, hidden, so filters and position survive.
+  const [matchesSeen, setMatchesSeen] = useState(tab === "matches");
+  if (tab === "matches" && !matchesSeen) setMatchesSeen(true);
+  const [matchesVersion, setMatchesVersion] = useState(0);
   const [match, setMatch] = useState<Person | null>(null);
-  const [counts, setCounts] = useState({ pendingInterests: 0, unreadMessages: 0 });
+  /** Acceptances to tell the member about, one sheet each. */
+  const [news, setNews] = useState<Person[]>([]);
+  const [counts, setCounts] = useState<Summary>({ pendingInterests: 0, unreadMessages: 0, profileViews: null, newMatchIds: [] });
+  const [inChat, setInChat] = useState(false);
   // What the first view of Matches says it is showing. Gone once closed, and on the next visit.
   const [strip, setStrip] = useState(started);
   const toast = useToast();
   const greeted = useRef(false);
+  const told = useRef(false);
+  const toldKey = `sutra:matchShown:${profile.id}`;
+  const seenKey = `sutra:matchSeen:${profile.id}`;
+  const [seen, setSeen] = useState<string[]>([]);
+  useEffect(() => {
+    if (tab !== "interests") setSeen(idList(seenKey));
+  }, [tab, seenKey]);
 
   useEffect(() => {
     // A visible profile has no first-run step.
@@ -89,9 +132,37 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const refresh = useCallback(() => {
-    request<typeof counts>("/api/me/summary").then(setCounts).catch(() => {});
+  // Each tab keeps its own place on the page.
+  const places = useRef<Partial<Record<Tab, number>>>({});
+  const shownTab = useRef(tab);
+  useEffect(() => {
+    const before = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    const remember = () => { places.current[shownTab.current] = window.scrollY; };
+    window.addEventListener("scroll", remember, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", remember);
+      window.history.scrollRestoration = before;
+    };
   }, []);
+  useLayoutEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    window.scrollTo(0, places.current[tab] ?? 0);
+  }, [tab]);
+
+  useViewFocus(`${tab}:${tab === "chats" ? chatId ?? "" : ""}:${view === "viewed" ? view : ""}`, `${TITLES[tab]} | ${APP_NAME}`, { skipFirst: true });
+
+  const refresh = useCallback(() => {
+    request<Summary>("/api/me/summary").then((data) => {
+      setCounts(data);
+      // Only on arrival, so an acceptance never interrupts someone browsing.
+      if (told.current) return;
+      told.current = true;
+      const already = idList(toldKey);
+      setNews((data.people ?? []).filter((p) => !already.includes(p.id)).map(({ canChat, ...p }) => ({ ...p, managedByBureau: !canChat })));
+    }).catch(() => {});
+  }, [toldKey]);
   useEffect(() => {
     refresh();
     const timer = setInterval(() => {
@@ -99,53 +170,109 @@ function Workspace({ profile, setProfile, initialPreference, email, started, che
     }, 30_000);
     return () => clearInterval(timer);
   }, [refresh]);
+  const greeting = match ? null : news[0] ?? null;
+  useEffect(() => {
+    if (greeting) keepIds(toldKey, [greeting.id]);
+  }, [greeting, toldKey]);
+  const seenAccepted = useCallback((ids: string[]) => keepIds(seenKey, ids), [seenKey]);
 
   const message = (id: string) => {
     setMatch(null);
-    setChatId(id);
-    go("chats");
+    setNews([]);
+    openView("chats", "chat", id);
   };
+  const openSettings = () => openView("you", "view", "settings");
   // What another screen asked You to open.
   const [youOpen, setYouOpen] = useState<Opens | null>(null);
   const openOnYou = (what: Opens) => {
     setYouOpen(what);
     go("you");
   };
+  const showProfile = async () => {
+    try {
+      const { profile: saved } = await request<{ profile: MyProfile }>("/api/profile", { method: "PATCH", json: { profileStatus: "ACTIVE" } });
+      setProfile(saved);
+      toast("Your profile is visible again.");
+    } catch (err) {
+      toast.error(messageOf(err));
+    }
+  };
   const nudges = useNudges(profile.id);
   const photoCount = profile.photos?.length ?? 0;
   const next = nextStepFor({ profile, photoCount, checkWaiting, nudges, onCheck, onOpen: openOnYou });
+  // A match with a bureau's client has no chat, so it is counted on Interests until seen there.
+  const unseen = counts.newMatchIds.filter((m) => m.canChat || !seen.includes(m.id));
+  const bureauNews = view === "accepted" && tab === "interests" ? 0 : unseen.filter((m) => !m.canChat).length;
   const nav = [
     { key: "matches", label: "Matches", icon: Sparkles },
-    { key: "interests", label: "Interests", icon: Heart, badge: counts.pendingInterests },
-    { key: "chats", label: "Chats", icon: MessageCircle, badge: counts.unreadMessages },
+    { key: "interests", label: "Interests", icon: Heart, badge: counts.pendingInterests + bureauNews },
+    { key: "chats", label: "Chats", icon: MessageCircle, badge: counts.unreadMessages + unseen.filter((m) => m.canChat).length },
     { key: "saved", label: "Saved", icon: Bookmark },
     { key: "you", label: "You", icon: UserRound, dot: checkWaiting || (photoCount === 0 && !nudges.closed("photo")) },
   ] as const;
 
-  const shared = { onEditPreferences: () => go("preferences"), onBrowse: () => go("matches"), onMessage: message, onMatched: setMatch, onChanged: refresh, hidden: profile.profileStatus !== "ACTIVE" };
+  const shared = {
+    onEditPreferences: () => go("preferences"),
+    onBrowse: () => go("matches"),
+    onMessage: message,
+    onMatched: setMatch,
+    onChanged: refresh,
+    status: profile.profileStatus,
+    onShowProfile: showProfile,
+    onSettings: openSettings,
+  };
+  const looking = preference && {
+    gender: preference.gender && preference.gender !== "Any" ? preference.gender : profile.gender === "Male" ? "Female" : "Male",
+    minAge: preference.minAge,
+    maxAge: preference.maxAge,
+  };
+  const person = match ?? greeting;
+  const dismiss = () => (match ? setMatch(null) : setNews((list) => list.slice(1)));
   return (
     <ViewerContext.Provider value={{ profile, openBirth: () => openOnYou("birth") }}>
-    <AppShell<(typeof TABS)[number]>
+    <AppShell<Tab>
       nav={nav}
       active={tab === "preferences" ? "matches" : tab}
-      onNavigate={(key) => { if (key === "chats") setChatId(null); go(key); }}
+      onNavigate={go}
       userName={profile.fullName}
       context={profile.profileCode}
-      immersive={tab === "chats" && chatId !== null}
+      email={email}
+      immersive={tab === "chats" && inChat}
     >
-      {tab === "matches" && <MatchesView key="matches" next={next} onInterestSent={(c) => { if (photoCount === 0) nudges.interestSent(firstName(c.fullName)); }} strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />}
-      {tab === "saved" && <MatchesView key="saved" saved {...shared} />}
-      {tab === "interests" && <InterestsView onMessage={message} onMatched={setMatch} onChanged={refresh} onBrowse={() => go("matches")} />}
-      {tab === "chats" && <ChatsView myId={profile.id} activeId={chatId} onOpen={setChatId} onChanged={refresh} onBrowse={() => go("matches")} />}
-      {tab === "preferences" && <PreferencesView preference={preference} myGender={profile.gender} onSaved={(p) => { setPreference(p); go("matches"); }} onBack={() => window.history.back()} />}
-      {tab === "you" && <YouView profile={profile} email={email} onProfile={setProfile} onPreferences={() => go("preferences")} checkWaiting={checkWaiting} onCheck={onCheck} open={youOpen} onOpened={() => setYouOpen(null)} />}
-      {match && <MatchMoment me={profile} person={match} onMessage={() => message(match.id)} onClose={() => setMatch(null)} onAddPhone={() => openOnYou("contact")} />}
+      {matchesSeen && (
+        <div hidden={tab !== "matches"}>
+          <MatchesView key={matchesVersion} looking={looking} next={next} onInterestSent={(c) => { if (photoCount === 0) nudges.interestSent(firstName(c.fullName)); }} strip={strip} onCloseStrip={() => setStrip(null)} {...shared} />
+        </div>
+      )}
+      {tab === "saved" && <MatchesView scope="saved" {...shared} />}
+      {tab === "interests" && (
+        <InterestsView
+          view={view}
+          onView={setView}
+          viewCount={counts.profileViews}
+          viewed={<MatchesView scope="viewers" {...shared} />}
+          newIds={unseen.map((m) => m.id)}
+          onSeenAccepted={seenAccepted}
+          status={profile.profileStatus}
+          onSettings={openSettings}
+          onMessage={message}
+          onMatched={setMatch}
+          onChanged={refresh}
+          onBrowse={() => go("matches")}
+        />
+      )}
+      {tab === "chats" && <ChatsView myId={profile.id} activeId={chatId} onOpen={setChatId} onChanged={refresh} onBrowse={() => go("matches")} onImmersive={setInChat} />}
+      {tab === "preferences" && <PreferencesView preference={preference} myGender={profile.gender} onSaved={(p) => { setPreference(p); setMatchesVersion((v) => v + 1); go("matches"); }} onBack={() => window.history.back()} />}
+      {tab === "you" && <YouView profile={profile} email={email} view={view} onView={setView} onProfile={setProfile} onPreferences={() => go("preferences")} checkWaiting={checkWaiting} onCheck={onCheck} open={youOpen} onOpened={() => setYouOpen(null)} onPassesRestored={() => setMatchesVersion((v) => v + 1)} />}
+      {person && <MatchMoment key={person.id} me={profile} person={person} accepted={!match} onMessage={() => message(person.id)} onClose={dismiss} onAddPhone={() => { setNews([]); openOnYou("contact"); }} />}
     </AppShell>
     </ViewerContext.Provider>
   );
 }
 
-export function MemberApp({ initialProfile, initialPreference, email: initialEmail, firstStep, resumed }: { initialProfile: MyProfile; initialPreference: Preference | null; email: string; firstStep: FirstRunStep; resumed: boolean }) {
+type Address = { initialTab?: string | null; initialChat?: string | null; initialView?: string | null };
+
+export function MemberApp({ initialProfile, initialPreference, email: initialEmail, firstStep, resumed, ...address }: { initialProfile: MyProfile; initialPreference: Preference | null; email: string; firstStep: FirstRunStep; resumed: boolean } & Address) {
   const [profile, setProfile] = useState(initialProfile);
   const [preference, setPreference] = useState(initialPreference);
   const [email, setEmail] = useState(initialEmail);
@@ -178,7 +305,7 @@ export function MemberApp({ initialProfile, initialPreference, email: initialEma
           }}
         />
       ) : profile.onboardedAt ? (
-        <Workspace profile={profile} setProfile={update} initialPreference={preference} email={email} started={started} checkWaiting={waiting} onCheck={() => setLater(false)} />
+        <Workspace {...address} profile={profile} setProfile={update} initialPreference={preference} email={email} started={started} checkWaiting={waiting} onCheck={() => setLater(false)} />
       ) : (
         <Onboarding
           profile={profile}

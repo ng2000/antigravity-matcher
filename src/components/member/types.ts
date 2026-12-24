@@ -66,6 +66,7 @@ export interface Thread {
   profession: string;
   avatarTone: string;
   photos: PhotoReference[];
+  contactPhone?: string | null;
   contactPerson?: ContactPerson | null;
   lastMessage: string | null;
   lastMessageMine: boolean;

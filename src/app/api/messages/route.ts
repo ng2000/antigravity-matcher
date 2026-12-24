@@ -19,7 +19,7 @@ const between = (a: string, b: string) => ({
 });
 
 const RESTRICTED = "Sutra has restricted your profile, so chat is closed. Contact support.";
-const CLOSED = "Chat is only available with mutual matches.";
+const CLOSED = "This chat is closed because you are no longer matched.";
 
 /** Chat needs a mutual match, no block, and a visible member with a real account on the other side. */
 async function canChat(me: string, peerId: string): Promise<boolean> {
@@ -42,7 +42,6 @@ export async function GET(req: Request) {
 
   if (peerId) {
     if (user.candidate.profileStatus === "SUSPENDED") return fail(403, RESTRICTED);
-    if (!(await canChat(me, peerId))) return fail(403, CLOSED);
     const afterId = searchParams.get("afterId");
     const beforeId = searchParams.get("beforeId");
     const cursor = afterId || beforeId;
@@ -50,35 +49,31 @@ export async function GET(req: Request) {
       return fail(400, "Invalid message cursor.");
     }
 
-    let messages;
-    let hasOlder = false;
-    if (afterId) {
-      messages = await prisma.message.findMany({
+    // The three reads run together; nothing is sent unless the match still stands.
+    const [allowed, found, lastRead] = await Promise.all([
+      canChat(me, peerId),
+      prisma.message.findMany({
         where: between(me, peerId),
-        cursor: { id: afterId },
-        skip: 1,
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        take: 200,
-      });
-    } else {
-      const latest = await prisma.message.findMany({
-        where: between(me, peerId),
-        ...(beforeId ? { cursor: { id: beforeId }, skip: 1 } : {}),
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        orderBy: afterId ? [{ createdAt: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }],
+        take: afterId ? 200 : PAGE + 1,
+      }),
+      prisma.message.findFirst({
+        where: { fromCandidateId: me, toCandidateId: peerId, readAt: { not: null } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: PAGE + 1,
+        select: { id: true },
+      }),
+    ]);
+    if (!allowed) return fail(403, CLOSED);
+    const hasOlder = !afterId && found.length > PAGE;
+    const messages = afterId ? found : found.slice(0, PAGE).reverse();
+    // The read marker is written only when something is unread.
+    if (messages.some((m) => m.fromCandidateId === peerId && !m.readAt)) {
+      await prisma.message.updateMany({
+        where: { fromCandidateId: peerId, toCandidateId: me, readAt: null },
+        data: { readAt: new Date() },
       });
-      hasOlder = latest.length > PAGE;
-      messages = latest.slice(0, PAGE).reverse();
     }
-    await prisma.message.updateMany({
-      where: { fromCandidateId: peerId, toCandidateId: me, readAt: null },
-      data: { readAt: new Date() },
-    });
-    const lastRead = await prisma.message.findFirst({
-      where: { fromCandidateId: me, toCandidateId: peerId, readAt: { not: null } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true },
-    });
     return NextResponse.json({ messages, hasOlder, lastReadId: lastRead?.id ?? null });
   }
 
@@ -93,6 +88,7 @@ export async function GET(req: Request) {
       profession: true,
       avatarTone: true,
       managedByLabel: true,
+      contactPhone: true,
       user: { select: { fullName: true } },
       photos: { select: { id: true, sortOrder: true, isPrimary: true }, orderBy: { sortOrder: "asc" as const }, take: 1 },
     },
@@ -142,6 +138,8 @@ export async function GET(req: Request) {
           profession: other.profession,
           avatarTone: other.avatarTone,
           photos: other.photos,
+          // Every thread is a match, so the number is the member's to call.
+          contactPhone: other.contactPhone,
           contactPerson: contactPersonFor(other, other.user?.fullName, { matched: true, privileged: false }),
           lastMessage: last?.body ?? null,
           lastMessageMine: last?.mine ?? false,

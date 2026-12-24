@@ -1,17 +1,19 @@
 "use client";
 
-import { Ban, Bookmark, Building2, Check, FileText, Flag, Heart, Mail, MessageCircle, Minus, Phone, ShieldCheck, X } from "lucide-react";
+import { Ban, Bookmark, Building2, Check, FileText, Flag, Heart, HeartCrack, Mail, MessageCircle, Minus, Phone, ShieldCheck, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CREATED_BY_LABEL } from "@/lib/constants";
 import { safeJsonArray } from "@/lib/matching";
+import { SUPPORT_EMAIL } from "@/lib/branding";
 import { formatPhone } from "@/lib/phone";
 import { factRows, gunaPrompt } from "@/lib/profile-tiers";
 import { firstName } from "@/lib/voice";
 import { BiodataModal } from "../BiodataModal";
-import { PhotoCarousel } from "../PhotoGallery";
+import { Photo, PhotoCarousel } from "../PhotoGallery";
 import { Button, Field, FormError, Sheet, useToast, type SheetHandle } from "../ui";
 import { stored } from "./Checklist";
+import { ContactActions } from "./ContactActions";
 import type { Candidate, MyProfile } from "./types";
 
 /** The member who is looking. Only the member workspace provides it, so bureaus see no prompt. */
@@ -110,8 +112,69 @@ export function BlockSheet({ person, onClose, onBlocked }: { person: { id: strin
   );
 }
 
+/** Where "Contact Sutra" goes. */
+export const CONTACT_HREF = SUPPORT_EMAIL ? `mailto:${SUPPORT_EMAIL}` : "/safety";
+
+/** Accepting outside the Received list: what is shared is said before it happens. */
+export function AcceptSheet({ name, bureau, onClose, onAccept }: { name: string; bureau?: string | null; onClose: () => void; onAccept: () => void }) {
+  const sheet = useRef<SheetHandle>(null);
+  const first = firstName(name);
+  return (
+    <Sheet ref={sheet} title={`Accept ${first}'s interest?`} size="sm" onClose={onClose}>
+      <div className="space-y-5 p-5">
+        <p className="text-stone-700">
+          {bureau
+            ? `You will match straight away. ${bureau}, who represent ${first}, will see your phone and email, and you will see theirs.`
+            : "You will match straight away. Chat opens and you both see each other's phone, email, date of birth and clear photos."}
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => sheet.current?.close()}>Not now</Button>
+          <Button onClick={() => sheet.current?.close(onAccept)}>Accept</Button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** The one question before a match ends, from the chat, the Accepted card or a profile. */
+export function EndMatchSheet({ name, interestId, iSentInterest, onClose, onEnded }: { name: string; interestId: string; iSentInterest: boolean; onClose: () => void; onEnded: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const sheet = useRef<SheetHandle>(null);
+  async function end() {
+    setBusy(true);
+    try {
+      await request("/api/interests", { method: "PATCH", json: { id: interestId, status: iSentInterest ? "WITHDRAWN" : "DECLINED" } });
+      toast(`Your match with ${name} has ended.`);
+      sheet.current?.close(onEnded);
+    } catch (err) {
+      toast.error(messageOf(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet ref={sheet} title="End this match?" size="sm" onClose={onClose}>
+      <div className="space-y-5 p-5">
+        <p className="text-stone-700">The chat closes for both of you and {name} no longer sees your contact details in Sutra.</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => sheet.current?.close()}>Keep match</Button>
+          <Button variant="danger" busy={busy} onClick={end}>End match</Button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
 export interface ProfileActions {
   busy: string | null;
+  /** Why this member cannot send or accept interests right now. */
+  blocked?: string;
+  /** The daily limit on new interests is used up. */
+  limited?: boolean;
+  /** Declines an interest received from this person. */
+  onDecline?: (c: Candidate) => void;
+  /** After "End this match" on the profile. */
+  onEnded?: (c: Candidate) => void;
   onInterest: (c: Candidate) => void;
   onWithdraw: (c: Candidate) => void;
   onPass: (c: Candidate) => void;
@@ -138,8 +201,8 @@ export function InterestButton({ c, actions, className = "" }: { c: Candidate; a
   }
   const received = c.interest?.direction === "received" && status === "PENDING";
   return (
-    <Button busy={busy} disabled={actions.busy !== null} className={className} onClick={() => actions.onInterest(c)}>
-      {!busy && <Heart className="h-4 w-4" aria-hidden="true" />} {received ? "Accept interest" : "Send interest"}
+    <Button busy={busy} disabled={actions.busy !== null || Boolean(actions.blocked) || (!received && actions.limited)} title={actions.blocked} className={className} onClick={() => actions.onInterest(c)}>
+      {!busy && <Heart className="h-4 w-4" aria-hidden="true" />} {received ? "Accept" : "Send interest"}
     </Button>
   );
 }
@@ -205,7 +268,7 @@ export function ProfileBody({
   const met = c.criteria.filter((x) => x.met).length;
   const heading = "mb-3 text-lg font-semibold";
   return (
-    <div className="sm:grid sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+    <div className={edit || c.photos?.length ? "sm:grid sm:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]" : ""}>
       {edit ? (
         <div>
           <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[45dvh] w-full sm:max-h-none" />
@@ -219,15 +282,17 @@ export function ProfileBody({
             )}
           </div>
         </div>
-      ) : (
-        <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[62dvh] w-full sm:sticky sm:top-0 sm:max-h-none" />
-      )}
+      ) : c.photos?.length ? (
+        <PhotoCarousel photos={c.photos} name={c.fullName} tone={c.avatarTone} locked={locked} className="aspect-[4/5] max-h-[50dvh] w-full sm:sticky sm:top-0 sm:max-h-none" />
+      ) : null}
       <div className="space-y-7 p-5 sm:p-6">
         <div>
           <div className="flex items-start justify-between gap-3">
-            <h3 className="min-w-0 break-words font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
+            {!edit && !c.photos?.length && <span className="relative h-24 w-24 shrink-0 overflow-hidden rounded-full"><Photo name={c.fullName} tone={c.avatarTone} /></span>}
+            <h3 className="min-w-0 flex-1 self-center break-words font-serif text-3xl leading-tight">{c.fullName}, {c.age}</h3>
             {edit && <EditLink what="name and date of birth" onClick={edit.name} />}
           </div>
+          {!edit && c.profileCode && <p className="mt-1 text-sm text-stone-500">{c.profileCode}</p>}
           {edit && <p className="mt-1 text-stone-600">{c.gender === "Female" ? "Bride" : "Groom"}</p>}
           {(c.profession || c.city) && <p className="mt-1 text-stone-600">{[c.profession, c.city].filter(Boolean).join(", ")}</p>}
           <div className="mt-3 flex flex-wrap gap-2 text-sm">
@@ -261,12 +326,8 @@ export function ProfileBody({
         )}
         {!edit && c.contactUnlocked && (c.contactPhone || c.contactEmail || c.contactPerson) && (
           <section className="rounded-2xl bg-emerald-50 p-4">
-            <h4 className="font-semibold text-emerald-800">Contact details</h4>
-            <div className="mt-2 space-y-1.5 text-[15px]">
-              {c.contactPhone && <a href={`tel:${c.contactPhone.replace(/\s/g, "")}`} className="flex items-center gap-2 font-medium"><Phone className="h-4 w-4" aria-hidden="true" /> {c.contactPhone}</a>}
-              {c.contactEmail && <a href={`mailto:${c.contactEmail}`} className="flex items-center gap-2 break-all font-medium"><Mail className="h-4 w-4 shrink-0" aria-hidden="true" /> {c.contactEmail}</a>}
-              {c.contactPerson && <p className="font-medium">Contact: {c.contactPerson.name} ({c.contactPerson.relation})</p>}
-            </div>
+            <h4 className="mb-2 font-semibold text-emerald-800">Contact details</h4>
+            <ContactActions phone={c.contactPhone} email={c.contactEmail} person={c.contactPerson} />
           </section>
         )}
 
@@ -427,7 +488,7 @@ export function ProfileSheet({
   footer?: React.ReactNode;
   bureauName?: string;
 }) {
-  const [dialog, setDialog] = useState<"report" | "block" | "biodata" | null>(null);
+  const [dialog, setDialog] = useState<"report" | "block" | "biodata" | "end" | null>(null);
   const matched = c.interest?.status === "ACCEPTED";
   const viewer = useContext(ViewerContext);
   const sheet = useRef<SheetHandle>(null);
@@ -435,17 +496,24 @@ export function ProfileSheet({
   return (
     <Sheet
       ref={sheet}
-      title={c.profileCode}
+      title={`${c.fullName}, ${c.age}`}
       size="lg"
       onClose={onClose}
       footer={
         footer ?? (actions && (
-          <div className="flex items-center gap-2">
-            {!c.interest && <Button variant="secondary" disabled={actions.busy !== null} onClick={() => actions.onPass(c)}>Not for me</Button>}
-            <button type="button" onClick={() => actions.onSave(c)} disabled={actions.busy !== null} aria-pressed={c.shortlisted} aria-label={c.shortlisted ? "Remove from saved" : "Save profile"} className="icon-btn border border-stone-300">
-              <Bookmark className={`h-5 w-5 ${c.shortlisted ? "fill-current text-brand-600" : ""}`} />
-            </button>
-            <InterestButton c={c} actions={actions} className="flex-1" />
+          <div className="space-y-2">
+            {actions.blocked && !matched && <p className="text-sm text-stone-600">{actions.blocked}</p>}
+            <div className="flex items-center gap-2">
+              {!c.interest && <Button variant="secondary" disabled={actions.busy !== null} onClick={() => actions.onPass(c)}>Not for me</Button>}
+              {actions.onDecline && c.interest?.direction === "received" && c.interest.status === "PENDING" && (
+                <Button variant="secondary" disabled={actions.busy !== null} onClick={() => actions.onDecline!(c)}>Decline</Button>
+              )}
+              <button type="button" onClick={() => actions.onSave(c)} disabled={actions.busy !== null} aria-pressed={c.shortlisted} aria-label={c.shortlisted ? "Remove from saved" : "Save profile"} className="icon-btn border border-stone-300">
+                <Bookmark className={`h-5 w-5 ${c.shortlisted ? "fill-current text-brand-600" : ""}`} />
+              </button>
+              {/* The sheet closes first, so the chat opens on the right history entry. */}
+              <InterestButton c={c} actions={{ ...actions, onMessage: (id) => sheet.current?.close(() => actions.onMessage(id)) }} className="flex-1" />
+            </div>
           </div>
         ))
       }
@@ -454,6 +522,9 @@ export function ProfileSheet({
           {viewer && <GunaPrompt key={c.id} profile={viewer.profile} c={c} open={() => sheet.current?.close(viewer.openBirth)} />}
           <div className="flex flex-wrap gap-1 border-t border-stone-200 pt-4">
             <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata</Button>
+            {actions && matched && c.interest && (
+              <Button variant="quiet" onClick={() => setDialog("end")}><HeartCrack className="h-4 w-4" aria-hidden="true" /> End this match</Button>
+            )}
             {actions && (
               <>
                 <Button variant="quiet" onClick={() => setDialog("report")}><Flag className="h-4 w-4" aria-hidden="true" /> Report</Button>
@@ -462,6 +533,9 @@ export function ProfileSheet({
             )}
           </div>
       </ProfileBody>
+      {dialog === "end" && c.interest && (
+        <EndMatchSheet name={c.fullName} interestId={c.interest.id} iSentInterest={c.interest.direction === "sent"} onClose={() => setDialog(null)} onEnded={() => actions?.onEnded?.(c)} />
+      )}
       {dialog === "biodata" && <BiodataModal candidate={c} bureauBranding={bureauName} locked={locked} onClose={() => setDialog(null)} />}
       {dialog === "report" && <ReportSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}
       {dialog === "block" && <BlockSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}
