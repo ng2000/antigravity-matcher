@@ -12,7 +12,7 @@ export function SiteFooter() {
           <Link href="/privacy" className="hover:underline">Privacy</Link>
           <Link href="/terms" className="hover:underline">Terms</Link>
           <Link href="/login?mode=register&as=bureau" className="hover:underline">For marriage bureaus</Link>
-          {SUPPORT_EMAIL && <a href={`mailto:${SUPPORT_EMAIL}`} className="hover:underline">Contact</a>}
+          <FooterContact className="hover:underline" />
         </nav>
         <p className="w-full text-sm text-stone-500">{APP_NAME} is a matrimonial service, meant only for people looking to marry. It is not a dating service.</p>
       </div>
@@ -20,7 +20,12 @@ export function SiteFooter() {
   );
 }
 
-export function DocumentPage({ title, updated, children }: { title: string; updated: string; children: React.ReactNode }) {
+/** The support address when one is set, the contact page otherwise. */
+export function FooterContact({ className }: { className: string }) {
+  return SUPPORT_EMAIL ? <a href={`mailto:${SUPPORT_EMAIL}`} className={className}>Contact</a> : <Link href="/contact" className={className}>Contact</Link>;
+}
+
+export function DocumentPage({ title, updated, children }: { title: string; updated?: string; children: React.ReactNode }) {
   return (
     <>
       <header className="mx-auto max-w-3xl px-5 pt-[max(1.5rem,env(safe-area-inset-top))]">
@@ -28,7 +33,7 @@ export function DocumentPage({ title, updated, children }: { title: string; upda
       </header>
       <main className="mx-auto max-w-3xl px-5 pb-16 pt-10">
         <h1 className="font-serif text-4xl sm:text-5xl">{title}</h1>
-        <p className="mt-2 text-stone-500">Last updated {updated}</p>
+        {updated && <p className="mt-2 text-stone-500">Last updated {updated}</p>}
         <div className="mt-8 space-y-4 text-[17px] leading-relaxed text-stone-700 [&_h2]:pt-5 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-stone-900 [&_li]:ml-5 [&_li]:list-disc [&_ul]:space-y-2">
           {children}
         </div>
@@ -42,6 +47,6 @@ export function ContactLine() {
   return SUPPORT_EMAIL ? (
     <>write to <a className="link" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></>
   ) : (
-    <>use the Report option on any profile</>
+    <>use the <Link className="link" href="/contact">contact form</Link></>
   );
 }

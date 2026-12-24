@@ -1,10 +1,11 @@
 "use client";
 
-import { Building2, ChevronLeft, ChevronRight, Flag, KeyRound, LayoutDashboard, Pencil, Plus, Search, UserRound, Users } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, Flag, Inbox, KeyRound, LayoutDashboard, Pencil, Plus, Search, UserRound, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, CITY_STATE, COMMUNITIES, RELIGIONS } from "@/lib/constants";
 import { formatPhone } from "@/lib/phone";
+import { profilePhone } from "@/lib/support";
 import { communityRule } from "@/lib/profile-tiers";
 import { voice } from "@/lib/voice";
 import { AccountSettings } from "../AccountSettings";
@@ -13,10 +14,12 @@ import type { BiodataCandidate } from "../BiodataModal";
 import { ProfilePhotosManager } from "../ProfilePhotosManager";
 import { BirthDetails, birthPayload, birthValueOf, focusFirstError, type BirthHandle, type BirthValue } from "../member/BirthDetails";
 import { draftPayload, profileDraft, SECTION_KEYS, SECTIONS, SectionFields, sectionTitle, validateDraft } from "../member/ProfileFields";
-import { Button, EmptyState, ErrorState, Field, PasswordField, SelectField, Sheet, SheetCancel, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
+import { Button, EmptyState, ErrorState, Field, SelectField, Sheet, SheetCancel, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
+import { PasswordBox } from "./PasswordBox";
+import { Requests, type ResetTarget } from "./Requests";
 
 interface Overview {
-  kpis: { totalUsers: number; totalCandidates: number; totalBureaus: number; pendingBureaus: number; pendingProfiles: number; totalInterests: number; mutualMatches: number; openReports: number };
+  kpis: { totalUsers: number; totalCandidates: number; totalBureaus: number; pendingBureaus: number; pendingProfiles: number; totalInterests: number; mutualMatches: number; openReports: number; openRequests: number };
   bureaus: { id: string; businessName: string; licenseNumber: string | null; city: string; state: string; approvalStatus: string; description: string | null; contactPhone: string; user: { email: string; fullName: string }; _count: { clients: number; interestsSent: number } }[];
   candidates: { id: string; profileCode: string; fullName: string; gender: string; city: string; religion: string; community: string; managedByLabel: string; verificationStatus: string; profileStatus: string; managedByBureau: { businessName: string } | null }[];
   reports: { id: string; reason: string; details: string | null; status: string; createdAt: string; reporter: { fullName: string; role: string }; reportedCandidate: { id: string; profileCode: string; fullName: string; verificationStatus: string; profileStatus: string } }[];
@@ -37,7 +40,7 @@ interface Account {
   bureau: { businessName: string; licenseNumber: string | null; city: string; state: string; description: string | null } | null;
 }
 
-const TABS = ["overview", "reports", "profiles", "bureaus", "accounts"] as const;
+const TABS = ["overview", "reports", "profiles", "bureaus", "accounts", "requests"] as const;
 const GOOD = "bg-emerald-50 text-emerald-700";
 const WAIT = "bg-amber-100 text-amber-900";
 const BAD = "bg-rose-50 text-rose-700";
@@ -250,7 +253,7 @@ function CreateAccount({ onClose, onCreated }: { onClose: () => void; onCreated:
         <TextField label="Full name" value={form.fullName} onChange={(fullName) => set({ fullName })} required minLength={2} maxLength={100} autoComplete="off" />
         <TextField label="Email" type="email" value={form.email} onChange={(email) => set({ email })} required autoComplete="off" />
         <TextField label={form.role === "BUREAU" ? "Phone" : "Phone (optional)"} type="tel" value={form.phone} onChange={(phone) => set({ phone })} required={form.role === "BUREAU"} />
-        <PasswordField label="First password" value={form.password} onChange={(password) => set({ password })} required minLength={8} maxLength={72} autoComplete="new-password" hint="Ask them to change it after signing in." />
+        <PasswordBox label="First password" value={form.password} onChange={(password) => set({ password })} />
         {form.role === "USER" && (
           <>
             <SelectField label="Who is this profile for?" placeholder="Choose" required value={form.managedByLabel} options={PROFILE_FOR} onChange={(managedByLabel) => set({ managedByLabel })} />
@@ -329,12 +332,12 @@ function EditAccount({ account, isSelf, onClose, onSaved }: { account: Account; 
   );
 }
 
-function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; isSelf: boolean; onClose: () => void }) {
+function ResetAccountPassword({ account, isSelf, onClose, onDone }: { account: ResetTarget; isSelf: boolean; onClose: () => void; onDone?: () => void }) {
   const toast = useToast();
   const [password, setPassword] = useState("");
   const [called, setCalled] = useState(false);
   const member = account.role === "USER";
-  const phone = account.candidate?.contactPhone?.trim() ?? "";
+  const phone = profilePhone(account.candidate?.contactPhone);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
@@ -347,6 +350,7 @@ function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; 
           await request(`/api/admin/users/${account.id}/password`, { method: "POST", json: { password, ...(member ? { confirmedByCall: called } : {}) } });
           if (isSelf) window.location.assign("/login");
           toast("Password changed. They're signed out everywhere.");
+          onDone?.();
           onClose();
         } catch (err) {
           setError(messageOf(err));
@@ -354,7 +358,7 @@ function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; 
         }
       }}>
         <p className="text-stone-700">For {account.email}. Confirm who you&apos;re talking to first, then share the password securely.</p>
-        <PasswordField label="New password" required minLength={8} maxLength={72} autoComplete="new-password" value={password} onChange={setPassword} />
+        <PasswordBox label="New password" value={password} onChange={setPassword} />
         {member && (phone ? (
           <>
             <p>Call this number: <a className="link" href={`tel:${phone}`}>{formatPhone(phone)}</a></p>
@@ -367,7 +371,7 @@ function ResetAccountPassword({ account, isSelf, onClose }: { account: Account; 
           <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-amber-900">No phone on profile. Do not reset on these details alone.</p>
         ))}
         <FormError message={error} />
-        <Button type="submit" busy={busy} className="w-full" disabled={member && (!phone || !called)}>Change password</Button>
+        <Button type="submit" busy={busy} className="w-full" disabled={member && (!phone || !called)}>Set a new password</Button>
       </form>
     </Sheet>
   );
@@ -446,6 +450,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
   const [view, setView] = useState({ bureausStatus: "", candidatesStatus: "PENDING", candidatesQ: "", reportsStatus: "OPEN" });
   const [busy, setBusy] = useState<string | null>(null);
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [reset, setReset] = useState<{ account: ResetTarget; done: () => void } | null>(null);
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -492,6 +497,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
     { key: "profiles", label: "Profiles", icon: Users, badge: k?.pendingProfiles },
     { key: "bureaus", label: "Bureaus", icon: Building2, badge: k?.pendingBureaus },
     { key: "accounts", label: "Accounts", icon: UserRound },
+    { key: "requests", label: "Requests", icon: Inbox, badge: k?.openRequests },
   ] as const;
   const list = `card divide-y divide-stone-200 ${loading ? "opacity-60" : ""}`;
   const row = "flex flex-wrap items-center gap-x-4 gap-y-3 p-4";
@@ -501,6 +507,8 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
       {error && data && <p role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error} <Button variant="secondary" onClick={load}>Try again</Button></p>}
       {tab === "accounts" ? (
         <Accounts adminId={adminId} onChanged={load} onOpenProfile={setProfileId} />
+      ) : tab === "requests" ? (
+        <Requests onChanged={load} onReset={(account, done) => setReset({ account, done })} />
       ) : !data || !k ? (
         error ? <ErrorState message={error} onRetry={load} /> : <div role="status" aria-label="Loading" className="card h-80 animate-pulse bg-stone-200/60" />
       ) : tab === "overview" ? (
@@ -611,6 +619,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
           {pager("bureaus")}
         </>
       )}
+      {reset && <ResetAccountPassword account={reset.account} isSelf={false} onClose={() => setReset(null)} onDone={reset.done} />}
       {profileId && <ProfileEditor key={profileId} id={profileId} onClose={() => setProfileId(null)} onSaved={load} />}
     </AppShell>
   );

@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { clientIp, fail, readJson } from "@/lib/api";
 import { createSession, dashboardPathForRole } from "@/lib/auth";
+import { safeNext } from "@/lib/next-path";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -11,6 +12,7 @@ export const runtime = "nodejs";
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   password: z.string().min(1).max(200),
+  next: z.string().optional().catch(undefined),
 });
 
 // Compared against when the email is unknown, so response time doesn't reveal which emails exist.
@@ -29,13 +31,13 @@ export async function POST(req: Request) {
     const user = await prisma.user.findUnique({ where: { email } });
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok) return fail(401, "That email and password don't match.");
-    if (user.status !== "ACTIVE") return fail(403, "This account is unavailable. Contact support.");
+    if (user.status !== "ACTIVE") return fail(403, "This account is unavailable. Contact Sutra.", undefined, { support: true });
 
     await prisma.session.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } });
     await createSession(user.id);
     return NextResponse.json({
       user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role },
-      redirectTo: dashboardPathForRole(user.role),
+      redirectTo: safeNext(parsed.data.next) || dashboardPathForRole(user.role),
     });
   } catch (err) {
     console.error("Login error:", err);

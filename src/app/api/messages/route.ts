@@ -18,7 +18,7 @@ const between = (a: string, b: string) => ({
   ],
 });
 
-const RESTRICTED = "Sutra has restricted your profile, so chat is closed. Contact support.";
+const RESTRICTED = "Sutra has restricted your profile, so chat is closed. Contact Sutra.";
 const CLOSED = "Chat is only available with mutual matches.";
 
 /** Chat needs a mutual match, no block, and a visible member with a real account on the other side. */

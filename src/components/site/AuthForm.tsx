@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { APP_NAME } from "@/lib/branding";
 import { CITIES, CITY_STATE } from "@/lib/constants";
-import { Button, PasswordField, SelectField, TextField, FormError } from "../ui";
+import { Button, DateOfBirthField, Field, PasswordField, SelectField, TextField, FormError } from "../ui";
 import { SignUpFlow } from "./SignUpFlow";
 
 export type AuthMode = "login" | "register" | "bureau";
@@ -24,6 +24,12 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
     window.history.replaceState(null, "", next === "login" ? "/login" : `/login?mode=register${next === "bureau" ? "&as=bureau" : ""}`);
   }
 
+  // Kept from the first address, since switching mode rewrites it.
+  const next = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    next.current = new URLSearchParams(window.location.search).get("next") ?? undefined;
+  }, []);
+
   // The sign-up screens title themselves, one per step.
   useEffect(() => {
     if (mode !== "register") document.title = `${mode === "login" ? "Sign in" : "Register your bureau"} | ${APP_NAME}`;
@@ -37,7 +43,7 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
       const { email, password, fullName, businessName, licenseNumber, city, state, phone } = form;
       const { redirectTo } = await request<{ redirectTo: string }>(mode === "login" ? "/api/auth/login" : "/api/auth/register", {
         method: "POST",
-        json: mode === "login" ? { email, password } : { role: "BUREAU", fullName, email, password, businessName, licenseNumber, city, state, phone, acceptTerms: terms },
+        json: mode === "login" ? { email, password, next: next.current } : { role: "BUREAU", fullName, email, password, businessName, licenseNumber, city, state, phone, acceptTerms: terms },
       });
       // Replaced, so that Back from the workspace never returns here.
       window.location.replace(redirectTo);
@@ -113,6 +119,70 @@ export function ForgotForm() {
       <TextField label="Email" type="email" required autoComplete="username" value={email} onChange={setEmail} />
       <FormError message={error} />
       <Button type="submit" busy={state === "busy"} className="w-full">Email me a reset link</Button>
+    </form>
+  );
+}
+
+/** Shown where no email can be sent: an administrator calls the number on the profile. */
+export function ResetRequestForm() {
+  const [email, setEmail] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [dobProblem, setDobProblem] = useState("Enter the date of birth.");
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [error, setError] = useState("");
+  const [reply, setReply] = useState("");
+  if (reply) return <p role="status" className="mt-4 text-lg leading-relaxed text-stone-700">{reply}</p>;
+  return (
+    <form className="mt-6 space-y-4" onSubmit={async (e) => {
+      e.preventDefault();
+      setTried(true);
+      if (dobProblem) return;
+      setBusy(true);
+      setError("");
+      try {
+        setReply((await request<{ message: string }>("/api/support", { method: "POST", json: { kind: "PASSWORD_RESET", email, dateOfBirth, phone: phone.trim() } })).message);
+      } catch (err) {
+        setError(messageOf(err));
+        setBusy(false);
+      }
+    }}>
+      <TextField label="Email" type="email" required autoComplete="username" maxLength={254} value={email} onChange={setEmail} />
+      <DateOfBirthField label="Date of birth on the profile" value={dateOfBirth} onChange={(value, problem) => { setDateOfBirth(value); setDobProblem(problem); }} error={tried ? dobProblem : undefined} />
+      <TextField label="Phone number (optional)" type="tel" autoComplete="tel" maxLength={24} value={phone} onChange={setPhone} />
+      <FormError message={error} />
+      <Button type="submit" busy={busy} className="w-full">Send request</Button>
+    </form>
+  );
+}
+
+export function ContactForm() {
+  const [name, setName] = useState("");
+  const [replyOn, setReplyOn] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [reply, setReply] = useState("");
+  if (reply) return <p role="status" className="text-lg text-stone-700">{reply}</p>;
+  return (
+    <form className="space-y-4" onSubmit={async (e) => {
+      e.preventDefault();
+      setBusy(true);
+      setError("");
+      const at = replyOn.trim();
+      try {
+        setReply((await request<{ message: string }>("/api/support", { method: "POST", json: { kind: "CONTACT", name, ...(at.includes("@") ? { email: at } : { phone: at }), message } })).message);
+      } catch (err) {
+        setError(messageOf(err));
+        setBusy(false);
+      }
+    }}>
+      <TextField label="Your name" required minLength={2} maxLength={100} autoComplete="name" value={name} onChange={setName} />
+      <TextField label="Phone or email to reply on" required maxLength={254} value={replyOn} onChange={setReplyOn} />
+      <Field label="Message">{(id) => <textarea id={id} rows={6} required maxLength={2000} className="input" value={message} onChange={(e) => setMessage(e.target.value)} />}</Field>
+      <FormError message={error} />
+      <Button type="submit" busy={busy} className="w-full">Send message</Button>
     </form>
   );
 }

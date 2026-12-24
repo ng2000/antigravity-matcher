@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { MemberApp } from "@/components/member/MemberApp";
 import { dashboardPathForRole, getCurrentUser } from "@/lib/auth";
 import { computeCompletionScore } from "@/lib/matching";
+import { loginAddress } from "@/lib/next-path";
 import { prisma } from "@/lib/prisma";
 import { horoscopeView } from "@/lib/horoscope-fill";
 import { withoutCoordinates } from "@/lib/privacy";
@@ -11,9 +12,9 @@ import { FIRST_RUN_STEPS, firstRunStep, missingForLive } from "@/lib/profile-tie
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your matches" };
 
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ step?: string | string[] }> }) {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ step?: string | string[]; [key: string]: string | string[] | undefined }> }) {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect(loginAddress("/dashboard", await searchParams));
   if (user.role !== "USER") redirect(dashboardPathForRole(user.role));
   if (!user.candidate) redirect("/login");
 

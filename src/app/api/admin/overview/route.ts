@@ -34,7 +34,7 @@ export async function GET(req: Request) {
     ...(queue === "PENDING" ? awaitingReview : queue === "SUSPENDED" ? { profileStatus: "SUSPENDED" } : queue ? { verificationStatus: queue } : {}),
     ...(search ? { OR: [{ fullName: contains }, { profileCode: contains }, { city: contains }] } : {}),
   };
-  const [totalUsers, totalCandidates, totalBureaus, pendingBureaus, totalInterests, mutualMatches, openReports, totalReports, totalAuditLogs, pendingProfiles, matchingBureaus, matchingCandidates] = await Promise.all([
+  const [totalUsers, totalCandidates, totalBureaus, pendingBureaus, totalInterests, mutualMatches, openReports, totalReports, totalAuditLogs, pendingProfiles, matchingBureaus, matchingCandidates, openRequests] = await Promise.all([
     prisma.user.count({ where: { role: "USER" } }),
     prisma.candidateProfile.count(),
     prisma.bureauProfile.count(),
@@ -47,6 +47,7 @@ export async function GET(req: Request) {
     prisma.candidateProfile.count({ where: awaitingReview }),
     prisma.bureauProfile.count({ where: bureauWhere }),
     prisma.candidateProfile.count({ where: candidateWhere }),
+    prisma.supportRequest.count({ where: { status: "OPEN" } }),
   ]);
   const pages = {
     bureaus: Math.min(parsePage(searchParams.get("bureausPage")), Math.max(1, Math.ceil(matchingBureaus / PAGE_SIZE))),
@@ -118,6 +119,7 @@ export async function GET(req: Request) {
       mutualMatches,
       openReports,
       pendingProfiles,
+      openRequests,
     },
     bureaus,
     candidates,
