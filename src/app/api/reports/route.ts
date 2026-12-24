@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
+import { EVIDENCE_LIMIT, toEvidence } from "@/lib/report-records";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,8 @@ const reportSchema = z.object({
   reportedCandidateId: z.string().min(1),
   reason: z.string().min(3).max(200),
   details: z.string().max(1000).optional(),
+  /** Only says to attach them: the messages themselves are read here. */
+  includeMessages: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {
@@ -31,12 +34,24 @@ export async function POST(req: Request) {
   });
   if (!target) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
 
+  const me = user.candidate?.id;
+  const them = parsed.data.reportedCandidateId;
+  const messages = parsed.data.includeMessages && me
+    ? await prisma.message.findMany({
+        where: { OR: [{ fromCandidateId: me, toCandidateId: them }, { fromCandidateId: them, toCandidateId: me }] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: EVIDENCE_LIMIT,
+        select: { fromCandidateId: true, body: true, createdAt: true },
+      })
+    : [];
+
   const report = await prisma.report.create({
     data: {
       reporterUserId: user.id,
       reportedCandidateId: parsed.data.reportedCandidateId,
       reason: parsed.data.reason,
       details: parsed.data.details || null,
+      evidence: me ? toEvidence(messages, me) : null,
     },
   });
 
@@ -49,5 +64,6 @@ export async function POST(req: Request) {
     summary: `Report submitted: ${parsed.data.reason}`,
   });
 
-  return NextResponse.json({ report }, { status: 201 });
+  const { evidence: _evidence, ...sent } = report;
+  return NextResponse.json({ report: sent }, { status: 201 });
 }

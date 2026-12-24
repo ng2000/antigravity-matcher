@@ -21,6 +21,7 @@ import type { HoroscopeResult } from "@/lib/birth";
 import { draftPayload, profileDraft, SECTION_KEYS, SECTIONS, SectionFields, sectionTitle, validateDraft } from "../member/ProfileFields";
 import { Button, EmptyState, ErrorState, Field, SelectField, Sheet, SheetCancel, Spinner, Switch, TextField, useTab, useToast, FormError } from "../ui";
 import { DecideReport } from "./Decide";
+import { readEvidence } from "@/lib/report-records";
 import { PasswordBox } from "./PasswordBox";
 import { Requests, type ResetTarget } from "./Requests";
 
@@ -28,7 +29,7 @@ interface Overview {
   kpis: { totalUsers: number; totalCandidates: number; totalBureaus: number; pendingBureaus: number; pendingProfiles: number; totalInterests: number; mutualMatches: number; openReports: number; openRequests: number };
   bureaus: { id: string; businessName: string; licenseNumber: string | null; city: string; state: string; approvalStatus: string; description: string | null; contactPhone: string; user: { email: string; fullName: string }; _count: { clients: number; interestsSent: number } }[];
   candidates: { id: string; profileCode: string; fullName: string; gender: string; city: string; religion: string; community: string; managedByLabel: string; verificationStatus: string; profileStatus: string; managedByBureau: { businessName: string } | null; age: number; avatarTone: string; photos: { id: string }[] }[];
-  reports: { id: string; reason: string; details: string | null; status: string; resolutionNote: string | null; createdAt: string; reporter: { fullName: string; role: string }; reportedCandidate: { id: string; profileCode: string; fullName: string; verificationStatus: string; profileStatus: string }; earlier: { id: string; reason: string; status: string; resolutionNote: string | null; createdAt: string }[] }[];
+  reports: { id: string; reason: string; details: string | null; evidence: string | null; status: string; resolutionNote: string | null; createdAt: string; reporter: { fullName: string; role: string }; reportedCandidate: { id: string; profileCode: string; fullName: string; verificationStatus: string; profileStatus: string }; earlier: { id: string; reason: string; status: string; resolutionNote: string | null; createdAt: string }[] }[];
   auditLogs: { id: string; actorRole: string; action: string; summary: string; createdAt: string; actor: { fullName: string } | null }[];
   pagination: { pageSize: number } & Record<ListKey, { page: number; total: number }>;
 }
@@ -615,7 +616,7 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
             <h2 className="mb-3 text-lg font-semibold">Activity log</h2>
             {data.auditLogs.length === 0 ? <p className="text-stone-600">Nothing recorded yet.</p> : (
               <ul className={list}>
-                {data.auditLogs.map((log) => <li key={log.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3 text-[15px]"><span className="min-w-0 flex-1 basis-72">{log.summary}</span><span className="text-sm text-stone-500">{log.actor?.fullName ?? ROLES[log.actorRole] ?? log.actorRole}, {when(log.createdAt)}</span></li>)}
+                {data.auditLogs.map((log) => <li key={log.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3 text-[15px]"><span className="min-w-0 flex-1 basis-72 whitespace-pre-line break-words">{log.summary}</span><span className="text-sm text-stone-500">{log.actor?.fullName ?? ROLES[log.actorRole] ?? log.actorRole}, {when(log.createdAt)}</span></li>)}
               </ul>
             )}
             {pager("audit")}
@@ -633,6 +634,12 @@ function Workspace({ adminId, userName, email }: { adminId: string; userName: st
                     <p className="flex flex-wrap items-center gap-2 font-semibold">{r.reason} <Status value={r.status} /></p>
                     {r.details && <p className="mt-1 whitespace-pre-line text-[15px] text-stone-700">{r.details}</p>}
                     <p className="mt-1 text-sm text-stone-500">About {r.reportedCandidate.fullName} ({r.reportedCandidate.profileCode}), from {r.reporter.fullName}, {when(r.createdAt)}</p>
+                    {r.evidence && (
+                      <details className="mt-2 text-sm text-stone-700">
+                        <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Messages sent with the report: {readEvidence(r.evidence).length}</summary>
+                        <ul className="space-y-1">{readEvidence(r.evidence).map((m, i) => <li key={i} className="whitespace-pre-wrap break-words"><strong>{m.from === "reporter" ? r.reporter.fullName : r.reportedCandidate.fullName}</strong>, {when(m.at)}: {m.body}</li>)}</ul>
+                      </details>
+                    )}
                     {r.status !== "OPEN" && r.resolutionNote && <p className="mt-1 text-sm text-stone-600">Note: {r.resolutionNote}</p>}
                     {r.earlier.length > 0 && (
                       <div className="mt-2 text-sm text-stone-600">

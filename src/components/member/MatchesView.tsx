@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Layers, LayoutGrid, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, ClipboardCheck, Layers, LayoutGrid, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { messageOf, request, RequestError } from "@/lib/client";
@@ -56,7 +56,8 @@ function Card({ c, actions, saved, onOpen, priority }: { c: Candidate; actions: 
             {c.fullName}, {c.age}
             {c.verificationStatus === "VERIFIED" && (
               <>
-                <ShieldCheck className="h-5 w-5 shrink-0 text-marigold-soft" aria-hidden="true" />
+                {/* Above the open-profile button, so the title can be read. */}
+                <span className="pointer-events-auto relative z-10 shrink-0 cursor-pointer" title="Reviewed by Sutra" onClick={onOpen}><ClipboardCheck className="h-5 w-5 text-marigold-soft" aria-hidden="true" /></span>
                 <span className="sr-only">, Reviewed by Sutra</span>
               </>
             )}

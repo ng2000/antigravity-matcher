@@ -345,7 +345,7 @@ function Conversation({ thread, myId, onBack, onLeave, onClosedByOther, onActivi
         </Sheet>
       )}
       {dialog === "unmatch" && <EndMatchSheet name={thread.fullName} interestId={thread.interestId} iSentInterest={thread.iSentInterest} onClose={() => setDialog(null)} onEnded={onLeave} />}
-      {dialog === "report" && <ReportSheet person={{ id: peer, fullName: thread.fullName }} onClose={() => setDialog(null)} onBlocked={onLeave} />}
+      {dialog === "report" && <ReportSheet fromChat person={{ id: peer, fullName: thread.fullName }} onClose={() => setDialog(null)} onBlocked={onLeave} />}
       {dialog === "block" && <BlockSheet person={{ id: peer, fullName: thread.fullName }} onClose={() => setDialog(null)} onBlocked={onLeave} />}
       {profile && <ProfileSheet c={profile} onClose={() => setProfile(null)} />}
     </section>

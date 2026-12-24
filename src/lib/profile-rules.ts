@@ -40,9 +40,37 @@ type ReviewValues = Partial<Record<(typeof REVIEW_FIELDS)[number], string | numb
  * around text are ignored, and an empty value equals a missing one.
  */
 export function needsReviewAgain(before: ReviewValues, after: ReviewValues): boolean {
-  const plain = (value: string | number | null | undefined) => (typeof value === "string" ? value.trim() : value ?? "");
-  return REVIEW_FIELDS.some((key) => after[key] !== undefined && plain(after[key]) !== plain(before[key]));
+  return reviewChanges(before, after).length > 0;
 }
+
+/** The reviewed fields this save changes. */
+export function reviewChanges(before: ReviewValues, after: ReviewValues): (typeof REVIEW_FIELDS)[number][] {
+  const plain = (value: string | number | null | undefined) => (typeof value === "string" ? value.trim() : value ?? "");
+  return REVIEW_FIELDS.filter((key) => after[key] !== undefined && plain(after[key]) !== plain(before[key]));
+}
+
+const REVIEW_WORDS: Record<(typeof REVIEW_FIELDS)[number], string> = {
+  fullName: "name",
+  gender: "bride or groom answer",
+  dateOfBirth: "date of birth",
+  maritalStatus: "marital status",
+  religion: "religion",
+  community: "community",
+  education: "education",
+  profession: "profession",
+  company: "company",
+  annualIncomeLakhs: "income",
+  about: "introduction",
+};
+
+/** What the save toast says when a reviewed profile goes back into the queue. */
+export function reviewNotice(changed: (typeof REVIEW_FIELDS)[number][]): string {
+  const words = changed.map((key) => REVIEW_WORDS[key]);
+  const what = words.length > 2 ? "the main details changed" : `the ${words.join(" and ")} changed`;
+  return `Saved. The profile goes back for review because ${what}.`;
+}
+
+export const PHOTO_REVIEW_NOTICE = "Saved. The profile goes back for review because a photo was added.";
 
 /**
  * The profile fields every route validates the same way: the member's, the bureau's and the

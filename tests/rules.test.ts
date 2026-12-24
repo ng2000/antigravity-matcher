@@ -12,7 +12,8 @@ import { formatPhone, normalisePhone, PHONE_MESSAGE, whatsappDigits } from "../s
 import { gunaBetween } from "../src/lib/horoscope-fill";
 import { locationChanges } from "../src/lib/places";
 import { contactPersonFor, sanitizeCandidateForViewer } from "../src/lib/privacy";
-import { ageProblem, dateSchema, needsReviewAgain, newProfileCode, profileFields, refuseLoosening, storedBlanks } from "../src/lib/profile-rules";
+import { ageProblem, dateSchema, needsReviewAgain, newProfileCode, profileFields, refuseLoosening, reviewChanges, reviewNotice, storedBlanks } from "../src/lib/profile-rules";
+import { deletionRecords, readEvidence, toEvidence } from "../src/lib/report-records";
 
 const root = typeof __dirname === "string" ? join(__dirname, "..") : process.cwd();
 
@@ -504,4 +505,30 @@ test("a client with no number of its own uses the bureau's current one", () => {
 test("a decline can be undone by the person who declined, not by the sender", () => {
   assert.equal(canTransition("DECLINED", "PENDING", "recipient"), true);
   assert.equal(canTransition("DECLINED", "PENDING", "sender"), false);
+});
+
+test("the review notice names what changed", () => {
+  const stored = { fullName: "Asha Rao", profession: "Teacher", company: null, about: "" };
+  assert.deepEqual(reviewChanges(stored, { fullName: "Asha R", company: "" }), ["fullName"]);
+  assert.equal(reviewNotice(["fullName"]), "Saved. The profile goes back for review because the name changed.");
+  assert.equal(reviewNotice(["profession", "annualIncomeLakhs"]), "Saved. The profile goes back for review because the profession and income changed.");
+  assert.equal(reviewNotice(["fullName", "religion", "about"]), "Saved. The profile goes back for review because the main details changed.");
+});
+
+test("a report keeps the last 20 messages, oldest first", () => {
+  const newestFirst = Array.from({ length: 25 }, (_, i) => ({ fromCandidateId: i % 2 ? "them" : "me", body: `m${25 - i}`, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 25 - i)) }));
+  const kept = readEvidence(toEvidence(newestFirst, "me"));
+  assert.equal(kept.length, 20);
+  assert.deepEqual([kept[0].body, kept[19].body, kept[19].from, kept[18].from], ["m6", "m25", "reporter", "reported"]);
+  assert.equal(toEvidence([], "me"), null);
+  assert.deepEqual(readEvidence("not json"), []);
+});
+
+test("deleting an account writes down its open reports first", () => {
+  const report = (id: string, reason: string) => ({ reason, details: null, evidence: null, reportedCandidate: { id, profileCode: `SUT-${id}` } });
+  const records = deletionRecords([report("A", "Asking for money"), report("A", "Already married")], [{ ...report("B", "Something else"), details: "Rude" }], "SUT-A");
+  assert.deepEqual(records.map((r) => r.entityId), ["A", "B"]);
+  assert.equal(records[0].summary, "Profile SUT-A was deleted by its owner with 2 open reports about it: Asking for money; Already married.");
+  assert.equal(records[1].summary, "A deleted account (SUT-A) had an open report about SUT-B: Something else.\nDetails: Rude");
+  assert.deepEqual(deletionRecords([], [], "SUT-A"), []);
 });

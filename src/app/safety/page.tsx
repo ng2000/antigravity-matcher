@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { ContactLine, DocumentPage } from "@/components/site/SiteFrame";
-import { APP_URL } from "@/lib/branding";
+import { APP_URL, LEGAL_UPDATED } from "@/lib/branding";
 
 export const metadata: Metadata = { title: "Safety advice", alternates: { canonical: `${APP_URL}/safety` } };
 
 export default function SafetyPage() {
   return (
-    <DocumentPage title="Safety advice" updated="24 December 2026">
+    <DocumentPage title="Safety advice" updated={LEGAL_UPDATED}>
       <h2>Before you share your number</h2>
       <ul>
         <li>Talk in Sutra first. Accepting an interest shares the contact details on your profile, so accept only when you&apos;re comfortable with that.</li>

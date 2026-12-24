@@ -1,6 +1,7 @@
 "use client";
 
-import { Bookmark, Building2, ClipboardList, Heart, Mail, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, StickyNote, Trash2, Users, X } from "lucide-react";
+import { Bookmark, Building2, ClipboardCheck, ClipboardList, Heart, Mail, Pencil, Phone, Plus, Search, Send, SlidersHorizontal, StickyNote, Trash2, Users, X } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CITIES, COMMUNITY_CHOICES, DIETS, EDUCATIONS, MARITAL_STATUSES, maritalStatusLabel, MOTHER_TONGUES, PIPELINE_STAGES, RELIGIONS } from "@/lib/constants";
@@ -9,7 +10,7 @@ import { shownCommunity } from "@/lib/profile-tiers";
 import { AccountSettings } from "../AccountSettings";
 import { AppShell, PageTitle, SignOutButton, ToastProvider } from "../AppShell";
 import { Photo } from "../PhotoGallery";
-import { ProfileSheet, ReportSheet } from "../member/ProfileSheet";
+import { CONTACT_HREF, ProfileSheet, ReportSheet } from "../member/ProfileSheet";
 import { HEIGHTS } from "../member/ProfileFields";
 import { Button, EmptyState, ErrorState, Field, FormError, Segmented, SelectField, Sheet, TextField, useTab, useToast } from "../ui";
 import { BriefEditor, briefFor, briefStart, type Brief } from "./BriefEditor";
@@ -59,7 +60,7 @@ function PersonRow({ c, onOpen, children }: { c: BureauCandidate; onOpen: () => 
         <span className="min-w-0">
           <span className="flex items-center gap-1.5 text-[17px] font-semibold">
             <span className="truncate">{c.fullName}, {c.age}</span>
-            {c.verificationStatus === "VERIFIED" && <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" aria-label="Reviewed by Sutra" />}
+            {c.verificationStatus === "VERIFIED" && <span className="shrink-0" title="Reviewed by Sutra"><ClipboardCheck className="h-4 w-4 text-emerald-700" aria-label="Reviewed by Sutra" /></span>}
           </span>
           {work && <span className="block text-[15px] text-stone-700">{work}</span>}
           <span className="block text-sm text-stone-500">{facts}</span>
@@ -431,7 +432,7 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
             </div>
           )}
           {bureau.approvalStatus === "REJECTED" ? (
-            <EmptyState title="The directory is closed">Your bureau wasn&apos;t approved, so members can&apos;t see your clients. Contact support if you think this is a mistake.</EmptyState>
+            <EmptyState title="The directory is closed">Your bureau wasn&apos;t approved, so members can&apos;t see your clients. <Link href={CONTACT_HREF} className="link">Contact Sutra</Link> if you think this is a mistake.</EmptyState>
           ) : !approved ? (
             <EmptyState title="The directory opens after review" action={<Button onClick={() => go("clients")}>Add clients meanwhile</Button>}>Adding your registration number under Bureau helps us review you faster.</EmptyState>
           ) : state === "loading" && people.length === 0 ? (
@@ -536,6 +537,8 @@ function Workspace({ initialBureau, userName, email }: { initialBureau: BureauIn
         <ProfileSheet
           c={open}
           bureauName={bureau.businessName}
+          ownClient={isMine(open)}
+          bureauMatched={Boolean(open.matchedWithClient || open.introductions?.some((i) => i.status === "ACCEPTED"))}
           onClose={closeProfile}
           footer={answering?.status === "PENDING" && received.some((r) => r.id === answering.id) ? answerButtons(answering, closeProfile) : (
             <div className="flex flex-wrap justify-end gap-2">

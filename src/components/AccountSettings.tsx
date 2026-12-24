@@ -69,6 +69,7 @@ export function DeleteAccountSheet({ role = "USER", onClose }: { role?: "USER" |
         }
       }}>
         <p className="text-stone-700">{role === "BUREAU" ? "This permanently removes your bureau, your managed client profiles, their photos, notes and introductions." : "This permanently removes your profile, photos, matches and messages."} It can&apos;t be undone.</p>
+        <p className="text-stone-700">Reports made about this account are kept for safety checks.</p>
         <PasswordField label="Enter your password to confirm" autoComplete="current-password" required value={password} onChange={setPassword} />
         <FormError message={error} />
         <div className="flex justify-end gap-2">

@@ -110,7 +110,7 @@ export default async function HomePage() {
             {[
               { icon: Phone, title: "Phone and email", state: "Hidden until you match" },
               { icon: EyeOff, title: "Photos", state: "Blur them until you match" },
-              { icon: Lock, title: "Date of birth", state: "Others see only your age" },
+              { icon: Lock, title: "Date of birth", state: "Others see only your age until a match" },
               { icon: Check, title: "Marriage bureaus", state: "Allow introductions, or don't" },
               { icon: Sparkles, title: "Horoscope", state: "Shared only if you turn it on" },
             ].map(({ icon: Icon, title, state }) => (

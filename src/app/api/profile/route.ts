@@ -14,7 +14,7 @@ import { computeCompletionScore, safeJsonArray } from "@/lib/matching";
 import { prisma } from "@/lib/prisma";
 import { horoscopeChanges, horoscopeView } from "@/lib/horoscope-fill";
 import { withoutCoordinates } from "@/lib/privacy";
-import { ageProblem, dateSchema, profileFields, STORED_BLANK, storedBlanks } from "@/lib/profile-rules";
+import { ageProblem, dateSchema, profileFields, reviewChanges, reviewNotice, STORED_BLANK, storedBlanks } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
 
@@ -210,10 +210,8 @@ export async function PATCH(req: Request) {
     }
   }
 
-  // A verified badge vouches for identity, so changing identity details sends it back for review.
-  const identityChanged = (["fullName", "gender", "dateOfBirth"] as const).some(
-    (key) => fields[key] !== undefined && fields[key] !== current[key]
-  );
+  // "Reviewed by Sutra" means the team read these details, so changing one puts the profile back in the queue.
+  const changed = current.verificationStatus === "VERIFIED" ? reviewChanges(current, fields) : [];
   // The account carries the profile's name only when the member made it for themselves.
   const userName =
     merged.managedByLabel === "Self"
@@ -230,7 +228,7 @@ export async function PATCH(req: Request) {
         ...removed,
         hobbies: merged.hobbies,
         completionScore: computeCompletionScore(next, photoCount),
-        ...(identityChanged && current.verificationStatus === "VERIFIED" ? { verificationStatus: "PENDING" } : {}),
+        ...(changed.length ? { verificationStatus: "PENDING" } : {}),
         ...(completeOnboarding && !current.onboardedAt ? { onboardedAt, detailsConfirmedAt: new Date() } : {}),
         ...(confirmDetails ? { detailsConfirmedAt: new Date() } : {}),
       },
@@ -256,6 +254,7 @@ export async function PATCH(req: Request) {
   return NextResponse.json({
     profile: { id: current.id, ...withoutCoordinates(result), hobbiesList: safeJsonArray(result.hobbies) },
     horoscope: birth.result,
+    ...(changed.length ? { notice: reviewNotice(changed) } : {}),
     // What the first view of Matches says it is showing.
     ...(saved.preference
       ? {

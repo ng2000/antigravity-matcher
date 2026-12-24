@@ -6,7 +6,7 @@ import { isBirthStatus, type HoroscopeResult } from "@/lib/birth";
 import { NEVER_MARRIED } from "@/lib/constants";
 import { ANSWERED, factRows, isOldDefault, oldDefaultKeys, pickFacts } from "@/lib/profile-tiers";
 import { Logo } from "../ui/Logo";
-import { Button, ChoiceGroup, FormError, StickyActions, TextField } from "../ui";
+import { Button, ChoiceGroup, FormError, StickyActions, TextField, useToast } from "../ui";
 import { BirthDetails, BirthResult, birthPayload, birthValueOf, focusFirstError, type BirthBar, type BirthHandle } from "./BirthDetails";
 import { draftPayload, profileDraft, SectionFields, tierOf, validateDraft, type Errors, type FieldKey, type SectionKey } from "./ProfileFields";
 import type { MyProfile } from "./types";
@@ -21,7 +21,7 @@ const SECTION_OF: Record<string, SectionKey> = {
 const BUREAU_MESSAGE = "Select yes or no for marriage bureaus.";
 const FAMILY_MESSAGE = "Select These are correct or Not sure, remove them.";
 
-type Reply = { profile: MyProfile; horoscope: HoroscopeResult };
+type Reply = { profile: MyProfile; horoscope: HoroscopeResult; notice?: string };
 
 /** The one screen an existing member confirms, so nothing on a profile is a guess (spec 7.1). */
 export function DetailsCheck({ profile, onStart, onLater, onDone }: {
@@ -50,6 +50,7 @@ export function DetailsCheck({ profile, onStart, onLater, onDone }: {
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ message: string; field?: string }>({ message: "" });
+  const toast = useToast();
   const [reply, setReply] = useState<Reply | null>(null);
   const [bar, setBar] = useState<BirthBar | null>(null);
 
@@ -95,6 +96,7 @@ export function DetailsCheck({ profile, onStart, onLater, onDone }: {
     setBusy(true);
     try {
       const saved = await request<Reply>("/api/profile", { method: "PATCH", json: body });
+      if (saved.notice) toast(saved.notice);
       const next: MyProfile = {
         ...profile,
         ...saved.profile,

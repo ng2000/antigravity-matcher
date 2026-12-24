@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Heart, ShieldCheck, X } from "lucide-react";
+import { Bookmark, ClipboardCheck, Heart, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { activeLabel, formatHeightShort } from "@/lib/matching";
 import { shownCommunity } from "@/lib/profile-tiers";
@@ -41,7 +41,7 @@ function Face({ c, priority = false }: { c: Candidate; priority?: boolean }) {
           {c.fullName}, {c.age}
           {c.verificationStatus === "VERIFIED" && (
             <>
-              <ShieldCheck className="h-5 w-5 shrink-0 text-marigold-soft" aria-hidden="true" />
+              <span className="shrink-0" title="Reviewed by Sutra"><ClipboardCheck className="h-5 w-5 text-marigold-soft" aria-hidden="true" /></span>
               <span className="sr-only">, Reviewed by Sutra</span>
             </>
           )}

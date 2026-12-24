@@ -294,7 +294,7 @@ export function YouView({ view, onView, onPassesRestored, profile, email, onProf
           <InstallOnce profileId={profile.id} />
           {checkWaiting && <CheckCard onCheck={onCheck} />}
           <ChecklistCard profile={profile} photoCount={profile.photos?.length ?? 0} onOpen={openItem} />
-          <ProfilePhotosManager ref={picker} name={profile.fullName} tone={profile.avatarTone} onBlur={(blurPhotos) => onProfile({ blurPhotos })} onPhotos={(photos) => onProfile({ photos })} />
+          <ProfilePhotosManager ref={picker} name={profile.fullName} tone={profile.avatarTone} onBlur={(blurPhotos) => onProfile({ blurPhotos })} onReview={() => onProfile({ verificationStatus: "PENDING" })} onPhotos={(photos) => onProfile({ photos })} />
           <button type="button" onClick={onPreferences} className="card flex w-full items-center justify-between p-5 text-left hover:shadow-lift">
             <span><span className="block font-semibold">Partner preferences</span><span className="text-sm text-stone-600">Age, community, city and what matters to you</span></span>
             <ChevronRight className="h-5 w-5 text-stone-500" aria-hidden="true" />
@@ -322,11 +322,11 @@ export function YouView({ view, onView, onPassesRestored, profile, email, onProf
         <div className="max-w-2xl space-y-4">
           <section className="card divide-y divide-stone-200 px-5 py-2">
             <h2 className="py-3 text-lg font-semibold">Privacy</h2>
-            <Switch label="Show this profile" disabled={suspended || saving !== ""} description={suspended ? "Sutra has restricted your profile. Contact Sutra below." : "Members can find it and send interests."} checked={profile.profileStatus === "ACTIVE"} onChange={(on) => (on ? toggle({ profileStatus: "ACTIVE" }) : setAsking("hide"))} />
-            <Switch label="Blur photos until a match" disabled={saving !== ""} description="People see a soft preview until you accept each other." checked={profile.blurPhotos} onChange={(blurPhotos) => toggle({ blurPhotos })} />
+            <Switch label="Show this profile" disabled={suspended || saving !== ""} description={suspended ? "Sutra has restricted your profile. Contact Sutra below." : "Turn off to hide the profile from everyone, including matches, until you turn it back on. Nothing is deleted."} checked={profile.profileStatus === "ACTIVE"} onChange={(on) => (on ? toggle({ profileStatus: "ACTIVE" }) : setAsking("hide"))} />
+            <Switch label="Blur photos until a match" disabled={saving !== ""} description="Others see a heavily blurred version until a match." checked={profile.blurPhotos} onChange={(blurPhotos) => toggle({ blurPhotos })} />
             <Switch label="Hide contact details until a match" disabled={saving !== ""} description="Your phone and email open only after you both say yes." checked={profile.hideContactInfo} onChange={(on) => (on ? toggle({ hideContactInfo: true }) : setAsking("contacts"))} />
-            <Switch label="Share the horoscope" disabled={saving !== "" || (!canShare && !profile.shareHoroscope)} description={canShare ? "Shows rashi, nakshatra, manglik and gotra, and guna milan with people who share theirs." : "Add birth details or a gotra to share a horoscope."} checked={Boolean(profile.shareHoroscope)} onChange={(shareHoroscope) => toggle({ shareHoroscope })} />
-            <Switch label="Let approved marriage bureaus see this profile" disabled={saving !== ""} description="They can suggest introductions. You decide on each one." checked={profile.visibleToBureaus} onChange={(visibleToBureaus) => toggle({ visibleToBureaus })} />
+            <Switch label="Share the horoscope" disabled={saving !== "" || (!canShare && !profile.shareHoroscope)} description={canShare ? "Others see rashi, nakshatra, manglik and gotra. You see guna milan with people who share theirs." : "Add birth details or a gotra to share a horoscope."} checked={Boolean(profile.shareHoroscope)} onChange={(shareHoroscope) => toggle({ shareHoroscope })} />
+            <Switch label="Let approved marriage bureaus see this profile" disabled={saving !== ""} description="Bureaus that Sutra has approved can see the profile and photos, not the phone or email, and can suggest introductions. You decide on each one." checked={profile.visibleToBureaus} onChange={(visibleToBureaus) => toggle({ visibleToBureaus })} />
           </section>
           <Button variant="secondary" busy={restoring} onClick={restorePassed}>Bring back passed profiles</Button>
           <BlockedList />

@@ -21,7 +21,7 @@ import { AVATAR_TONES, citiesMatching, PREFER_NOT_TO_SAY } from "@/lib/constants
 import { refreshCompletionScore } from "@/lib/completion";
 import { rateLimit } from "@/lib/rate-limit";
 import { activeInterest } from "@/lib/interest-rules";
-import { ageProblem, dateSchema, newProfileCode, profileFields, storedBlanks } from "@/lib/profile-rules";
+import { ageProblem, dateSchema, newProfileCode, profileFields, reviewChanges, reviewNotice, storedBlanks } from "@/lib/profile-rules";
 import { notBlockedWith, notBlockedWithBureau, ownClient, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
@@ -71,12 +71,12 @@ export async function GET(req: Request) {
       nextPage: null,
       nextOffset: null,
       bureauPending: true,
-      message: "Your bureau account is awaiting admin verification before directory access is enabled.",
+      message: "Your bureau is waiting to be approved. The directory opens after that.",
     });
   }
 
   if (q) {
-    const limited = await rateLimit(`search:${user.id}`, 90, 600);
+    const limited = await rateLimit(`search:${user.id}`, 90, 600, "You are searching very quickly. Try again in a few minutes.");
     if (limited) return limited;
   }
 
@@ -605,7 +605,7 @@ export async function PATCH(req: Request) {
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
   if (parsed.data.profileStatus && existing.profileStatus === "SUSPENDED") {
-    return fail(403, "Sutra has restricted this profile. Contact support.");
+    return fail(403, "Sutra has restricted this profile. Contact Sutra.");
   }
   const { hobbies, birthPlaceId, birthPlaceCountry, cityId, ...sent } = parsed.data;
   const profileData = storedBlanks(sent);
@@ -637,7 +637,12 @@ export async function PATCH(req: Request) {
     }
   }
 
-  const candidate = await prisma.candidateProfile.update({ where: { id: existing.id }, data: updateData });
+  // The same rule as for members: a changed detail puts a reviewed client back in the queue.
+  const changed = existing.verificationStatus === "VERIFIED" ? reviewChanges(existing, profileData) : [];
+  const candidate = await prisma.candidateProfile.update({
+    where: { id: existing.id },
+    data: { ...updateData, ...(changed.length ? { verificationStatus: "PENDING" } : {}) },
+  });
   await refreshCompletionScore(candidate.id);
   const { completionScore } = await prisma.candidateProfile.findUniqueOrThrow({ where: { id: candidate.id }, select: { completionScore: true } });
 
@@ -650,5 +655,9 @@ export async function PATCH(req: Request) {
     summary: `${user.bureau.businessName} updated client profile ${candidate.fullName} (${candidate.profileCode}): ${Object.keys(parsed.data).join(", ")}.`,
   });
 
-  return NextResponse.json({ candidate: withoutCoordinates({ ...candidate, completionScore }), horoscope: birth.result });
+  return NextResponse.json({
+    candidate: withoutCoordinates({ ...candidate, completionScore }),
+    horoscope: birth.result,
+    ...(changed.length ? { notice: reviewNotice(changed) } : {}),
+  });
 }

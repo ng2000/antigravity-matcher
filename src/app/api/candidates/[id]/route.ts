@@ -97,9 +97,19 @@ export async function GET(
     });
   }
 
+  // A bureau's biodata button: an accepted match between this person and one of its clients.
+  const ofBureau = user.bureau ? { is: { managedByBureauId: user.bureau.id } } : null;
+  const matchedWithClient = ofBureau
+    ? Boolean(await prisma.interest.findFirst({
+        where: { status: "ACCEPTED", OR: [{ fromCandidateId: candidate.id, toCandidate: ofBureau }, { toCandidateId: candidate.id, fromCandidate: ofBureau }] },
+        select: { id: true },
+      }))
+    : undefined;
+
   return NextResponse.json({
     candidate: {
       ...safe,
+      matchedWithClient,
       managedByBureau: profile.managedByBureau,
       contactPerson: contactPersonFor(candidate, account?.fullName, {
         matched: hasMutualMatch,

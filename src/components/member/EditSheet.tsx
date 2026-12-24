@@ -47,11 +47,11 @@ export function EditSheet({ section, profile, onSaved, onClose, fields, startDra
     if (Object.keys(check).length > 0) return focusFirstError(form.current);
     setBusy(true);
     try {
-      const { profile: saved, horoscope } = await request<{ profile: MyProfile; horoscope: MyProfile["horoscope"] }>("/api/profile", { method: "PATCH", json: draftPayload(keys, draft) });
+      const { profile: saved, horoscope, notice } = await request<{ profile: MyProfile; horoscope: MyProfile["horoscope"]; notice?: string }>("/api/profile", { method: "PATCH", json: draftPayload(keys, draft) });
       // The account carries the profile's name only when the member made it for themselves.
       const holder = saved.managedByLabel === "Self" ? saved.fullName : draft.accountName.trim();
       onSaved({ ...saved, horoscope, ...(holder ? { accountName: holder } : {}) });
-      toast(savedMessage(profile, saved));
+      toast(notice ?? savedMessage(profile, saved));
       onClose();
     } catch (err) {
       setRefused({ message: messageOf(err), field: err instanceof RequestError ? err.field : undefined });

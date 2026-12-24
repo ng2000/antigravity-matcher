@@ -2,6 +2,8 @@ import type { Candidate } from "../member/types";
 
 export interface BureauCandidate extends Candidate {
   bureauNote: { pipelineStage: string; note: string; forClientId?: string | null } | null;
+  /** Set when the profile is opened: an accepted match with one of the bureau's clients. */
+  matchedWithClient?: boolean;
   /** Interests between this person and the bureau's clients. */
   introductions?: { clientId: string; clientName: string; status: string; sent: boolean }[];
   /** Sent for the bureau's own clients only. */

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
+import { APP_NAME } from "@/lib/branding";
 import { bureauMayList, notBlockedWith, PUBLIC_PROFILE } from "@/lib/visibility";
 
 export const runtime = "nodejs";
@@ -41,9 +42,20 @@ export async function POST(req: Request) {
           : { id: "" };
   const profile = await prisma.candidateProfile.findFirst({
     where: { AND: [{ id: parsed.data.entityId }, openable] },
-    select: { id: true, fullName: true, profileCode: true },
+    select: { id: true, fullName: true, profileCode: true, managedByBureauId: true },
   });
   if (!profile) return NextResponse.json({ ok: false }, { status: 404 });
+
+  // A biodata is for the member's own profile, a bureau's own client, or an accepted match.
+  if (parsed.data.action === "BIODATA_EXPORTED" && user.role !== "ADMIN") {
+    const own = user.bureau ? profile.managedByBureauId === user.bureau.id : profile.id === user.candidate?.id;
+    const mine = user.bureau ? { is: { managedByBureauId: user.bureau.id } } : { is: { id: user.candidate?.id ?? "" } };
+    const allowed = own || Boolean(await prisma.interest.findFirst({
+      where: { status: "ACCEPTED", OR: [{ fromCandidateId: profile.id, toCandidate: mine }, { toCandidateId: profile.id, fromCandidate: mine }] },
+      select: { id: true },
+    }));
+    if (!allowed) return NextResponse.json({ error: "Biodata opens after you match." }, { status: 403 });
+  }
 
   await logAudit({
     actorUserId: user.id,
@@ -54,5 +66,8 @@ export async function POST(req: Request) {
     summary: `${SUMMARIES[parsed.data.action]} ${profile.fullName} (${profile.profileCode}).`,
   });
 
-  return NextResponse.json({ ok: true });
+  // The line printed on the page says whose copy it is.
+  const viewer = user.candidate?.profileCode ?? user.bureau?.businessName ?? "an administrator";
+  const date = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  return NextResponse.json({ ok: true, savedFrom: `Saved from ${APP_NAME} by ${viewer} on ${date}` });
 }

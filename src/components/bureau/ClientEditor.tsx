@@ -153,8 +153,8 @@ export function ClientEditor({ client, bureau, onSaved, onClose }: Props) {
     try {
       const fields = draftPayload(KEYS, draft);
       if (client) {
-        await request("/api/candidates", { method: "PATCH", json: { id: client.id, ...changed(fields, draftPayload(KEYS, initialDraft)), ...privacy } });
-        toast("Client saved.");
+        const { notice } = await request<{ notice?: string }>("/api/candidates", { method: "PATCH", json: { id: client.id, ...changed(fields, draftPayload(KEYS, initialDraft)), ...privacy } });
+        toast(notice ?? "Client saved.");
         onSaved(client.id, false);
         return;
       }
@@ -253,7 +253,7 @@ export function ClientEditor({ client, bureau, onSaved, onClose }: Props) {
             {later("Privacy", false, (
               <div className="divide-y divide-stone-200">
                 <Switch label="Let approved marriage bureaus see this profile" description="Bureaus that Sutra has approved can see the profile and photos, not the phone or email, and can suggest introductions. You decide on each one." checked={privacy.visibleToBureaus} onChange={(visibleToBureaus) => setPrivacy({ ...privacy, visibleToBureaus })} />
-                <Switch label="Blur photos until a match" checked={privacy.blurPhotos} onChange={(blurPhotos) => setPrivacy({ ...privacy, blurPhotos })} />
+                <Switch label="Blur photos until a match" description="Others see a heavily blurred version until a match." checked={privacy.blurPhotos} onChange={(blurPhotos) => setPrivacy({ ...privacy, blurPhotos })} />
                 <Switch label="Hide contact details until a match" checked={privacy.hideContactInfo} onChange={(hideContactInfo) => setPrivacy({ ...privacy, hideContactInfo })} />
               </div>
             ))}

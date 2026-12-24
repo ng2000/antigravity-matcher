@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, logAudit } from "@/lib/auth";
 import { canManageCandidatePhotos } from "@/lib/candidate-photo-access";
 import { refreshCompletionScore } from "@/lib/completion";
+import { PHOTO_REVIEW_NOTICE } from "@/lib/profile-rules";
 
 export const runtime = "nodejs";
 
@@ -147,7 +148,7 @@ export async function POST(request: Request) {
     if (failed) throw failed.reason;
 
     // A member's first photo is blurred for everyone else until the member says who can see it.
-    const { photo, askVisibility } = await prisma.$transaction(async (tx) => {
+    const { photo, askVisibility, reviewAgain } = await prisma.$transaction(async (tx) => {
       const photo = await tx.candidatePhoto.create({
         data: {
           candidateId,
@@ -159,12 +160,17 @@ export async function POST(request: Request) {
         },
         select: { id: true, sortOrder: true, isPrimary: true, createdAt: true },
       });
-      if (existingCount > 0) return { photo, askVisibility: false };
+      // The review covered the photos too, so a new one from the member or bureau is looked at again.
+      const reviewAgain = user.role !== "ADMIN" && (await tx.candidateProfile.updateMany({
+        where: { id: candidateId, verificationStatus: "VERIFIED" },
+        data: { verificationStatus: "PENDING" },
+      })).count > 0;
+      if (existingCount > 0) return { photo, askVisibility: false, reviewAgain };
       const { count } = await tx.candidateProfile.updateMany({
         where: { id: candidateId, userId: { not: null } },
         data: { blurPhotos: true },
       });
-      return { photo, askVisibility: count > 0 };
+      return { photo, askVisibility: count > 0, reviewAgain };
     });
     // The photo is saved whatever happens here; the dashboard corrects a missed score on its next load.
     await refreshCompletionScore(candidateId).catch((error) => console.error("Could not update the completion score.", error));
@@ -180,7 +186,7 @@ export async function POST(request: Request) {
       summary: `Uploaded a profile photo for ${logged?.profileCode ?? "a removed profile"}.`,
     });
 
-    return NextResponse.json({ photo, askVisibility }, { status: 201 });
+    return NextResponse.json({ photo, askVisibility, ...(reviewAgain ? { notice: PHOTO_REVIEW_NOTICE } : {}) }, { status: 201 });
   } catch (error) {
     if (storedPaths.length > 0) {
       try {

@@ -7,6 +7,7 @@ import { destroySession, getCurrentUser, logAudit } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rate-limit";
 import { deletePhotos } from "@/lib/storage";
+import { deletionRecords } from "@/lib/report-records";
 
 export const runtime = "nodejs";
 
@@ -83,8 +84,18 @@ export async function DELETE(req: Request) {
     return fail(502, "We couldn't remove your photos just now, so nothing was deleted. Try again shortly.");
   }
 
+  // Deleting takes the reports with it, so what the administrator needs is written down first.
+  const select = { reason: true, details: true, evidence: true, reportedCandidate: { select: { id: true, profileCode: true } } } as const;
+  const [about, filed, own] = await Promise.all([
+    prisma.report.findMany({ where: { status: "OPEN", reportedCandidate: { is: profiles } }, select, orderBy: { createdAt: "asc" } }),
+    prisma.report.findMany({ where: { status: "OPEN", reporterUserId: user.id }, select, orderBy: { createdAt: "asc" } }),
+    prisma.candidateProfile.findFirst({ where: { userId: user.id }, select: { profileCode: true } }),
+  ]);
+  const records = deletionRecords(about, filed, own?.profileCode ?? (user.bureau ? user.bureau.businessName : "no profile"));
+
   await destroySession();
   await prisma.$transaction([
+    prisma.auditLog.createMany({ data: records.map((record) => ({ ...record, actorRole: user.role })) }),
     prisma.candidateProfile.deleteMany({ where: profiles }),
     prisma.user.delete({ where: { id: user.id } }),
   ]);

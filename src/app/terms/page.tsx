@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { ContactLine, DocumentPage } from "@/components/site/SiteFrame";
-import { APP_URL } from "@/lib/branding";
+import { APP_URL, LEGAL_UPDATED } from "@/lib/branding";
 
 export const metadata: Metadata = { title: "Terms of use", alternates: { canonical: `${APP_URL}/terms` } };
 
 export default function TermsPage() {
   return (
-    <DocumentPage title="Terms of use" updated="24 December 2026">
+    <DocumentPage title="Terms of use" updated={LEGAL_UPDATED}>
       <h2>What Sutra is for</h2>
       <p>Sutra is a matrimonial service. It is only for people who want to marry, and for family members or marriage bureaus acting with their consent. It is not a dating service.</p>
       <h2>Who can join</h2>

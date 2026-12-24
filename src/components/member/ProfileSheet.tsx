@@ -1,6 +1,7 @@
 "use client";
 
-import { Ban, Bookmark, Building2, Check, FileText, Flag, Heart, HeartCrack, Mail, MessageCircle, Minus, Phone, ShieldCheck, X } from "lucide-react";
+import { Ban, Bookmark, Building2, Check, ClipboardCheck, FileText, Flag, Heart, HeartCrack, Mail, MessageCircle, Minus, Phone, X } from "lucide-react";
+import Link from "next/link";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { messageOf, request } from "@/lib/client";
 import { CREATED_BY_LABEL } from "@/lib/constants";
@@ -33,11 +34,12 @@ export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
 
 const REASONS = ["Fake or misleading profile", "Inappropriate photos or messages", "Asking for money", "Already married", "Under legal marriage age", "Something else"];
 
-export function ReportSheet({ person, onClose, onBlocked, canBlock = true }: { person: { id: string; fullName: string }; onClose: () => void; onBlocked: () => void; /** A bureau reports but has no one to block. */ canBlock?: boolean }) {
+export function ReportSheet({ person, onClose, onBlocked, canBlock = true, fromChat = false }: { person: { id: string; fullName: string }; onClose: () => void; onBlocked: () => void; /** A bureau reports but has no one to block. */ canBlock?: boolean; /** Offers to send the recent messages with the report. */ fromChat?: boolean }) {
   const toast = useToast();
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
   const [block, setBlock] = useState(canBlock);
+  const [includeMessages, setIncludeMessages] = useState(fromChat);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(e: React.FormEvent) {
@@ -45,9 +47,9 @@ export function ReportSheet({ person, onClose, onBlocked, canBlock = true }: { p
     setBusy(true);
     setError("");
     try {
-      await request("/api/reports", { method: "POST", json: { reportedCandidateId: person.id, reason, details: details.trim() || undefined } });
+      await request("/api/reports", { method: "POST", json: { reportedCandidateId: person.id, reason, details: details.trim() || undefined, includeMessages: includeMessages || undefined } });
       if (block) await request("/api/blocks", { method: "POST", json: { candidateId: person.id } });
-      toast(block ? "Report sent and profile blocked." : "Report sent. Our team will review it.");
+      toast("Report sent. We may suspend the profile while we check.");
       onClose();
       if (block) onBlocked();
     } catch (err) {
@@ -58,7 +60,7 @@ export function ReportSheet({ person, onClose, onBlocked, canBlock = true }: { p
   return (
     <Sheet title={`Report ${person.fullName}`} size="sm" onClose={onClose} dirty={details.trim() !== ""}>
       <form onSubmit={submit} className="space-y-4 p-5">
-        <p className="text-sm text-stone-600">They won&apos;t be told who reported them.</p>
+        <p className="text-sm text-stone-600">They won&apos;t be told who reported them. We read every report. If you have lost money call 1930, and in an emergency call 112.</p>
         <fieldset className="space-y-1">
           <legend className="label">What&apos;s wrong?</legend>
           {REASONS.map((r) => (
@@ -70,6 +72,11 @@ export function ReportSheet({ person, onClose, onBlocked, canBlock = true }: { p
         <Field label="Details (optional)">
           {(id) => <textarea id={id} rows={3} maxLength={1000} className="input" value={details} onChange={(e) => setDetails(e.target.value)} />}
         </Field>
+        {fromChat && (
+          <label className="flex items-center gap-3 text-[15px]">
+            <input type="checkbox" checked={includeMessages} onChange={(e) => setIncludeMessages(e.target.checked)} className="h-4 w-4 shrink-0 accent-primary" /> Include the last 20 messages so our team can see what happened
+          </label>
+        )}
         {canBlock && (
           <label className="flex items-center gap-3 text-[15px]">
             <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} className="h-4 w-4 accent-primary" /> Also block this person
@@ -102,7 +109,7 @@ export function BlockSheet({ person, onClose, onBlocked }: { person: { id: strin
   return (
     <Sheet title={`Block ${person.fullName}?`} size="sm" onClose={onClose}>
       <div className="space-y-5 p-5">
-        <p className="text-stone-700">You won&apos;t see each other anywhere on Sutra, and any match or chat between you ends. They aren&apos;t notified.</p>
+        <p className="text-stone-700">You won&apos;t see each other anywhere on Sutra, and any match or chat between you ends. They aren&apos;t notified. You can unblock them in You, under Settings.</p>
         <FormError message={error} />
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -227,6 +234,26 @@ function EditLink({ what, onClick, children = "Change" }: { what?: string; onCli
   );
 }
 
+/** The badge says what was checked, and what was not, when pressed. */
+function ReviewedPill() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-700">
+        <ClipboardCheck className="h-4 w-4" aria-hidden="true" /> Reviewed by Sutra
+      </button>
+      {open && (
+        <Sheet title="Reviewed by Sutra" size="sm" onClose={() => setOpen(false)}>
+          <div className="space-y-4 p-5">
+            <p className="text-stone-700">Our team has read this profile and looked at its photos. We have not checked identity documents, income or marital status, so please make your own enquiries.</p>
+            <Link href="/safety" className="link inline-flex min-h-[44px] items-center">Safety advice</Link>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
 /**
  * Photos and every section of a profile, as one reader sees it. The full profile and the member's
  * preview of their own both draw it, so the preview cannot differ from what others get.
@@ -296,10 +323,9 @@ export function ProfileBody({
           {!edit && c.profileCode && <p className="mt-1 text-sm text-stone-500">{c.profileCode}</p>}
           {edit && <p className="mt-1 text-stone-600">{c.gender === "Female" ? "Bride" : "Groom"}</p>}
           {(c.profession || c.city) && <p className="mt-1 text-stone-600">{[c.profession, c.city].filter(Boolean).join(", ")}</p>}
-          <div className="mt-3 flex flex-wrap gap-2 text-sm">
-            {c.verificationStatus === "VERIFIED" && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-medium text-emerald-700"><ShieldCheck className="h-4 w-4" aria-hidden="true" /> Reviewed by Sutra</span>
-            )}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            {c.verificationStatus === "VERIFIED" && <ReviewedPill />}
+            {c.verificationStatus === "PENDING" && <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">New profile, not yet reviewed</span>}
             {c.managedByBureau ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 font-medium text-amber-800"><Building2 className="h-4 w-4" aria-hidden="true" /> Represented by {c.managedByBureau.businessName}</span>
             ) : (
@@ -432,7 +458,7 @@ export function ProfileBody({
                 </tr>
               </tfoot>
             </table>
-            <p className="mt-2 text-sm text-stone-500">Worked out from both birth details with the Ashtakoot method. 18 or more is traditionally considered a match. Astrologers and traditions differ on some rules, so treat it as a guide.</p>
+            <p className="mt-2 text-sm text-stone-500">A total of 18 or more is traditionally considered compatible.</p>
           </section>
         )}
         {children}
@@ -481,6 +507,8 @@ export function ProfileSheet({
   onClose,
   footer,
   bureauName,
+  ownClient = false,
+  bureauMatched = false,
 }: {
   c: Candidate;
   actions?: ProfileActions;
@@ -488,11 +516,17 @@ export function ProfileSheet({
   /** Replaces the member actions, e.g. in the bureau workspace. */
   footer?: React.ReactNode;
   bureauName?: string;
+  /** The bureau looking manages this profile. */
+  ownClient?: boolean;
+  /** One of the bureau's clients has an accepted match with this person. */
+  bureauMatched?: boolean;
 }) {
   const [dialog, setDialog] = useState<"report" | "block" | "biodata" | "end" | null>(null);
   const matched = c.interest?.status === "ACCEPTED";
   const viewer = useContext(ViewerContext);
   const sheet = useRef<SheetHandle>(null);
+  // A biodata is for your own profile, a bureau's own client, or an accepted match.
+  const biodata = ownClient || matched || bureauMatched || c.id === viewer?.profile.id;
   const locked = c.blurPhotos && !matched && !(bureauName && c.contactUnlocked);
   return (
     <Sheet
@@ -527,7 +561,11 @@ export function ProfileSheet({
       <ProfileBody c={c} matched={matched} locked={locked} bureauName={bureauName}>
           {viewer && <GunaPrompt key={c.id} profile={viewer.profile} c={c} open={() => sheet.current?.close(viewer.openBirth)} />}
           <div className="flex flex-wrap gap-1 border-t border-stone-200 pt-4">
-            <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata</Button>
+            {biodata ? (
+              <Button variant="quiet" onClick={() => setDialog("biodata")}><FileText className="h-4 w-4" aria-hidden="true" /> Biodata</Button>
+            ) : (
+              <p className="w-full text-sm text-stone-500">Biodata opens after you match.</p>
+            )}
             {actions && matched && c.interest && (
               <Button variant="quiet" onClick={() => setDialog("end")}><HeartCrack className="h-4 w-4" aria-hidden="true" /> End this match</Button>
             )}
@@ -542,7 +580,7 @@ export function ProfileSheet({
       {dialog === "end" && c.interest && (
         <EndMatchSheet name={c.fullName} interestId={c.interest.id} iSentInterest={c.interest.direction === "sent"} onClose={() => setDialog(null)} onEnded={() => actions?.onEnded?.(c)} />
       )}
-      {dialog === "biodata" && <BiodataModal candidate={c} bureauBranding={bureauName} locked={locked} onClose={() => setDialog(null)} />}
+      {dialog === "biodata" && <BiodataModal candidate={c} bureauBranding={ownClient ? bureauName : undefined} locked={locked} onClose={() => setDialog(null)} />}
       {dialog === "report" && <ReportSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}
       {dialog === "block" && <BlockSheet person={c} onClose={() => setDialog(null)} onBlocked={() => actions?.onRemoved(c.id)} />}
     </Sheet>

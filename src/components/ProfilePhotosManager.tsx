@@ -58,6 +58,7 @@ export function ProfilePhotosManager({
   onSaving,
   onState,
   onBlur,
+  onReview,
   questionError,
   onPhotos,
   ref,
@@ -79,6 +80,8 @@ export function ProfilePhotosManager({
   onState?: (state: { count: number; unanswered: boolean }) => void;
   /** The stored blur setting changed. */
   onBlur?: (blurPhotos: boolean) => void;
+  /** A new photo sent a reviewed profile back for review. */
+  onReview?: () => void;
   questionError?: string;
 }) {
   // The id of a first photo that is still waiting for the answer, kept across a refresh.
@@ -151,6 +154,7 @@ export function ProfilePhotosManager({
   /** One at a time, so the order is kept. A failure does not stop the files after it. */
   async function upload(items: Pending[]) {
     let added = 0;
+    let notice = "";
     for (const [index, item] of items.entries()) {
       setProgress({ at: index + 1, of: items.length });
       mark(item.key, { state: "uploading", message: undefined });
@@ -160,10 +164,14 @@ export function ProfilePhotosManager({
         const body = new FormData();
         body.append("file", file);
         if (candidateId) body.append("candidateId", candidateId);
-        const data = await request<{ photo: ProfilePhoto; askVisibility?: boolean }>("/api/profile/photos", { method: "POST", body });
+        const data = await request<{ photo: ProfilePhoto; askVisibility?: boolean; notice?: string }>("/api/profile/photos", { method: "POST", body });
         setPhotos((current) => [...current, data.photo]);
         drop(item);
         added += 1;
+        if (data.notice) {
+          notice = data.notice;
+          onReview?.();
+        }
         if (data.askVisibility && !candidateId) {
           window.sessionStorage.setItem(ASKED, data.photo.id);
           setAsked(data.photo.id);
@@ -175,7 +183,7 @@ export function ProfilePhotosManager({
       }
     }
     setProgress(null);
-    if (added) toast(staff ? (added === 1 ? "Photo added." : "Photos added.") : `${added === 1 ? "Photo" : "Photos"} added to your profile.`);
+    if (added) toast(notice || (staff ? (added === 1 ? "Photo added." : "Photos added.") : `${added === 1 ? "Photo" : "Photos"} added to your profile.`));
   }
 
   function uploadSelected(event: React.ChangeEvent<HTMLInputElement>) {

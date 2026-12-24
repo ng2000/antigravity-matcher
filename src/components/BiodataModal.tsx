@@ -2,12 +2,14 @@
 
 import { Printer } from "lucide-react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { APP_NAME } from "@/lib/branding";
+import { messageOf, request } from "@/lib/client";
 import { CREATED_BY_LABEL } from "@/lib/constants";
 import { calcAge, formatHeight, safeJsonArray } from "@/lib/matching";
 import { factRows } from "@/lib/profile-tiers";
 import { Photo, type PhotoReference } from "./PhotoGallery";
-import { Button, Sheet, Switch } from "./ui";
+import { Button, Sheet, Switch, useToast } from "./ui";
 
 export interface BiodataCandidate {
   id: string;
@@ -104,6 +106,8 @@ export function BiodataModal({
 }) {
   const [busy, setBusy] = useState(false);
   const [includeContact, setIncludeContact] = useState(true);
+  const [savedFrom, setSavedFrom] = useState("");
+  const toast = useToast();
   const age = c.age ?? calcAge(c.dateOfBirth);
   const cover = [...(c.photos ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0];
   const hobbies = safeJsonArray(c.hobbies);
@@ -119,13 +123,18 @@ export function BiodataModal({
 
   async function print() {
     setBusy(true);
-    await fetch("/api/audit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "BIODATA_EXPORTED", entityId: c.id }),
-    }).catch(() => {});
-    setBusy(false);
-    window.print();
+    try {
+      // The server checks that this copy is allowed and writes the line that says whose it is.
+      const reply = await request<{ savedFrom: string }>("/api/audit", { method: "POST", json: { action: "BIODATA_EXPORTED", entityId: c.id } });
+      flushSync(() => {
+        setSavedFrom(reply.savedFrom);
+        setBusy(false);
+      });
+      window.print();
+    } catch (err) {
+      toast.error(messageOf(err));
+      setBusy(false);
+    }
   }
 
   return (
@@ -171,6 +180,8 @@ export function BiodataModal({
           )}
         </section>
         <p className="mt-6 text-sm text-stone-500">{[createdBy, APP_NAME].filter(Boolean).join(" · ")}</p>
+        <p className="mt-2 text-sm text-stone-500">For your family only. Sharing it further breaks our terms.</p>
+        {savedFrom && <p className="text-sm text-stone-500">{savedFrom}</p>}
       </div>
     </Sheet>
   );
